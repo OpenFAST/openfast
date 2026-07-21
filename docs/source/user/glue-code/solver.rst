@@ -49,7 +49,8 @@ All solver parameters are set in the main OpenFAST input file
        Range [0, 1]; 1 = no numerical damping (second-order accurate), 0 =
        maximum damping (first-order accurate).  Typical value: **0.9**.
        Reducing ``RhoInf`` below 1 damps high-frequency numerical noise at the
-       cost of slightly reduced accuracy.
+       cost of slightly reduced accuracy and period elongation, especially
+       of the higher-frequency modes.
    * - ``MaxConvIter``
      - integer
      - Maximum number of Newton convergence iterations per time step before the
@@ -75,8 +76,9 @@ All solver parameters are set in the main OpenFAST input file
        requires.
    * - ``DT_UJac``
      - real
-     - Time interval (seconds) between Jacobian rebuilds when
-       ``ModCoupling=2``.
+     - Time interval (seconds) between scheduled Jacobian rebuilds.  Applies
+       for all values of ``ModCoupling``; with ``ModCoupling=3`` the Jacobian
+       is additionally rebuilt when convergence fails.
 
        * If ``DT_UJac < DT``: the Jacobian is rebuilt at a fraction of the
          convergence-iteration budget.
@@ -90,9 +92,10 @@ All solver parameters are set in the main OpenFAST input file
      - Conditioning scale factor applied to load rows and columns of the
        Jacobian.  Force and moment variables are divided by this factor before
        the linear solve and multiplied back afterwards, equalising the magnitude
-       of load entries relative to displacement/velocity entries.  Typical
-       value: **1.0e5** for offshore systems; may need adjustment for very
-       large or very small turbines.
+       of load entries relative to acceleration entries.  A good starting value
+       is the full-system mass (total mass of rotor + nacelle + tower +
+       substructure), e.g. **1.0e5** kg for a typical offshore system; may need
+       adjustment for very large or very small turbines.
    * - ``CompElast``
      - integer
      - Select the structural dynamics module: ``1`` = ElastoDyn,
@@ -101,16 +104,17 @@ All solver parameters are set in the main OpenFAST input file
        ``ModCoupling ≥ 2``.
    * - ``CompSub``
      - integer
-     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm,
-       ``3`` = SlD (SoilDyn).  SubDyn joins the TC set when
-       ``ModCoupling ≥ 2``.
+     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm.
+       SubDyn joins the TC set when ``ModCoupling ≥ 2``.  Note: SoilDyn
+       is enabled separately via ``CompSoil``, not ``CompSub``.
    * - ``CompHydro``
      - integer
      - ``0`` = none, ``1`` = HydroDyn.  HydroDyn is always Option 1.
    * - ``CompMooring``
      - integer
      - ``0`` = none, ``1`` = MAP++, ``2`` = FEAMooring, ``3`` = MoorDyn,
-       ``4`` = OrcaFlex.  Mooring modules are always Option 1.
+       ``4`` = OrcaFlex.  MoorDyn and OrcaFlex are Option 1; MAP++ and
+       FEAMooring are Option 2 (explicit loose coupling).
    * - ``CompAero``
      - integer
      - Aerodynamics module: ``0`` = none, ``1`` = AeroDisk, ``2`` = AeroDyn.
@@ -128,7 +132,7 @@ The tight-coupling solver integrates second-order ODEs of the form
 
 .. math::
 
-   \mathbf{M}\,\ddot{\mathbf{q}} + \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t) = 0
+   \mathbf{M}\,\ddot{\mathbf{q}} = \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t)
 
 using the **generalized-alpha method** (Chung & Hulbert, 1993).  Given the
 spectral radius ρ∞ specified by ``RhoInf``, the method parameters are:
@@ -246,7 +250,9 @@ the variables that must appear in the Jacobian:
 * **Load mesh** displacement outputs of the destination module when the mapping
   carries moments (needed for moment-arm Jacobian terms).
 * **Variable-to-variable** mapped inputs/outputs of TC/Option1 modules.
-* Any variable with ``VF_NoLin`` is excluded from ``VF_Solve``.
+
+Any variable with ``VF_NoLin`` is excluded from ``VF_Solve`` regardless
+of the above criteria.
 
 Jacobian structure (TC Jacobian)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -276,9 +282,14 @@ where
 * **J₁₂** (``NumQ × NumU_T``) — derivative of the acceleration residual with
   respect to TC inputs (from ``dXdu``).
 * **J₂₁** (``NumU_T × NumQ``) — derivative of the input residual with
-  respect to TC states (from ``dUdx = dUdy · dydx``).
+  respect to TC states (from ``dUdx = dUdy · dYdx``).
 * **J₂₂** (``NumU × NumU``) — derivative of the input residual with
-  respect to inputs, including load conditioning rows/columns.
+  respect to inputs.
+
+Load conditioning (preconditioning) is applied to all Jacobian rows and columns
+corresponding to load variables (forces and moments), not only to J₂₂.  The
+load rows of J are divided by ``UJacSclFact`` and the load columns are
+multiplied by ``UJacSclFact``, affecting entries in J₁₂ and J₂₁ as well.
 
 The right-hand side (XB) contains the residuals:
 
@@ -287,8 +298,8 @@ The right-hand side (XB) contains the residuals:
 * **Input residual** (rows ``iJU``): difference between the inputs computed
   from mesh mappings (``FAST_InputSolve``) and the current iterate.
 
-The loads portion (rows ``iJL``) is pre-divided by ``UJacSclFact`` before the
-factorisation to improve conditioning.
+The loads portion of the right-hand side (rows ``iJL``) is also divided by
+``UJacSclFact`` before the solve and multiplied back afterwards.
 
 Jacobian update strategy
 ~~~~~~~~~~~~~~~~~~~~~~~~

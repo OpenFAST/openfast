@@ -71,7 +71,7 @@ Each module is assigned to exactly one coupling category during initialisation i
        when ``ModCoupling`` ≥ 2.
    * - Option 1
      - ``MC_Option1``
-     - Modules whose inputs depend on TC outputs and are converged in the same
+     - Modules that are implicitly coupled and converged in the same
        Newton loop (e.g. HydroDyn, MoorDyn, ServoDyn with structural controllers).
    * - Option 2
      - ``MC_Option2``
@@ -79,8 +79,9 @@ Each module is assigned to exactly one coupling category during initialisation i
        loop (InflowWind, SeaState, AeroDyn, etc.).
    * - Post
      - ``MC_Post``
-     - Modules whose input solve is deferred until after the convergence loop
-       (ServoDyn, ExternalInflow).
+     - Explicitly coupled modules whose inputs depend on the outputs of
+       implicitly coupled modules; input solve is deferred until after the
+       convergence loop (ServoDyn, ExternalInflow).
 
 Time-stepping loop (overview)
 ------------------------------
