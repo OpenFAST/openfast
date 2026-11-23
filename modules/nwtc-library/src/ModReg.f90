@@ -234,11 +234,22 @@ contains
          return
       end if
 
+      ! InitRegFile writes -1, which CloseRegFile replaces only if no error occurred while writing the file
+      if (RF%NumPointers < 0) then
+         call SetErrStat(ErrID_Fatal, "File is incomplete because an error occurred while it was being written", &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+
       ! If pointers are allocated, deallocate
       if (allocated(RF%Pointers)) deallocate (RF%Pointers)
 
       ! Allocate pointer index and initialize pointers to null
-      allocate (RF%Pointers(1:RF%NumPointers), stat=ErrStat)
+      allocate (RF%Pointers(1:RF%NumPointers), stat=iostat)
+      if (iostat /= 0) then
+         call SetErrStat(ErrID_Fatal, "Error allocating pointer index", ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       RF%Pointers = c_null_ptr
 
       ! initialize the number of data
