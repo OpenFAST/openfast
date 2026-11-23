@@ -728,7 +728,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -904,7 +904,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -1080,7 +1080,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -1256,7 +1256,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -1432,7 +1432,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -1769,7 +1769,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -1945,7 +1945,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -2121,7 +2121,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -2297,7 +2297,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -2473,7 +2473,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -2810,7 +2810,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -2986,7 +2986,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -3162,7 +3162,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -3338,7 +3338,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -3514,7 +3514,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -3851,7 +3851,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -4027,7 +4027,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -4203,7 +4203,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -4379,7 +4379,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -4555,7 +4555,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -4892,7 +4892,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -5068,7 +5068,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -5244,7 +5244,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -5420,7 +5420,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -5596,7 +5596,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -5933,7 +5933,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -6109,7 +6109,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -6285,7 +6285,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -6461,7 +6461,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -6637,7 +6637,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if

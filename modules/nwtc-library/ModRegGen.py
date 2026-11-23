@@ -546,7 +546,7 @@ def gen_unpack_ptr(w, dt, decl, rank):
    else:
       alloc_dims = '(' + ','.join([f'LB({d+1}):UB({d+1})' for d in range(rank)]) + ')'
       remap_dims = ",".join([f'LB({d+1}):' for d in range(rank)])
-      w.write(f'\n         call c_f_pointer(Ptr, Data, UB - LB)')   # Specify shape
+      w.write(f'\n         call c_f_pointer(Ptr, Data, UB - LB + 1)')   # Specify shape
       w.write(f'\n         Data({remap_dims}) => Data')        # Remap bounds
    w.write(f'\n         return')
    w.write(f'\n      end if')
