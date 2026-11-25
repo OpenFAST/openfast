@@ -21,6 +21,7 @@
 from functools import reduce
 import operator
 import copy
+from openfast_io.parsing import readline_skipBlank
 
 
 def set_outlist(fst_vt, vartree_head, channel_list):
@@ -58,13 +59,9 @@ def read_outlist_freeForm(fst_vt, f, module):
             module - of OpenFAST, e.g. SubDyn, SeaState (these modules use this)
     '''
     all_channels = []
-    data = f.readline()
-        
-    # Handle the case if there are blank lines before actual data
-    while data.strip() == '':
-        data = f.readline()
-        
-    while not data.strip().startswith('END'):
+    data = readline_skipBlank(f)
+
+    while data != '' and not data.strip().startswith('END'):
         # Get part before the dash (comment)
         line = data.split('-')[0]
             
@@ -77,13 +74,17 @@ def read_outlist_freeForm(fst_vt, f, module):
         if line_channels:
             all_channels.extend(line_channels)
             
-        # Read next line
-        data = f.readline()
-            
-        # Handle the case if there are blank lines
-        while data.strip() == '':
-            data = f.readline()
-        
+        # Read next line, skipping blank lines; readline_skipBlank returns '' at true EOF
+        data = readline_skipBlank(f)
+
+    if data == '':
+        # NWTC_IO.f90 ReadOutputList loops on ReadVar until a line starting
+        # with 'END'; ReadVar->CheckIOS treats IOS<0 (true EOF) as ErrID_Fatal
+        # ('Premature EOF...'), which aborts the run. A missing END before EOF is an error,
+        # not an accepted end-of-list, so match that here instead of accepting/looping.
+        fname = getattr(f, "name", "?")
+        raise Exception(f"Premature EOF for file '{fname}' while trying to read the OutList for module '{module}' (no END line).")
+
     # Store all channels in the outlist
     for channel in all_channels:
         fst_vt['outlist'][module][channel] = True
@@ -99,13 +100,9 @@ def read_outlist(fst_vt, f, module):
     Returns: List of channel names
     '''
     all_channels = []
-    data = f.readline()
-        
-    # Handle the case if there are blank lines before actual data
-    while data.strip() == '':
-        data = f.readline()
-        
-    while not data.strip().startswith('END'):
+    data = readline_skipBlank(f)
+
+    while data != '' and not data.strip().startswith('END'):
         # Get part before the dash (comment)
         line = data.split('-')[0]
             
@@ -118,13 +115,15 @@ def read_outlist(fst_vt, f, module):
         if line_channels:
             all_channels.extend(line_channels)
             
-        # Read next line
-        data = f.readline()
-            
-        # Handle the case if there are blank lines
-        while data.strip() == '':
-            data = f.readline()
-        
+        # Read next line, skipping blank lines; readline_skipBlank returns '' at true EOF
+        data = readline_skipBlank(f)
+
+    if data == '':
+        # See read_outlist_freeForm above: NWTC_IO.f90 ReadOutputList / CheckIOS treats a
+        # missing END before true EOF as a fatal error, not an accepted end-of-list.
+        fname = getattr(f, "name", "?")
+        raise Exception(f"Premature EOF for file '{fname}' while trying to read the OutList for module '{module}' (no END line).")
+
     # Store all channels in the outlist
     if all_channels:
         set_outlist(fst_vt, fst_vt['outlist'][module], all_channels)

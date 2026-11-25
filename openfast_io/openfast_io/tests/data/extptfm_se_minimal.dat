@@ -1,0 +1,22 @@
+!Comment
+!Comment Flex 5 Format
+!Dimension: 2
+
+!Mass Matrix
+1.0 0.0
+0.0 1.0
+
+!Stiffness Matrix
+1.0 0.0
+0.0 1.0
+
+!Damping Matrix
+1.0 0.0
+0.0 1.0
+
+!Weight constant
+0.0 0.0
+
+!Weight stiffness matrix
+0.0 0.0
+0.0 0.0

@@ -18,7 +18,7 @@
 # limitations under the License.
 #*********************************************************************************************************************************
 
-from openfast_io.parsing import bool_read, float_read, int_read, quoted_read, read_array
+from openfast_io.parsing import bool_read, float_read, int_read, quoted_read, read_array, readline_skipBlank
 from openfast_io.io.outlist import get_outlist, set_outlist
 import os
 import numpy as np
@@ -70,13 +70,10 @@ def read_ExtPtfm(fst_vt, ep_file):
 
     # Loop through output channel lines
     f.readline()
-    data = f.readline()
+    data = readline_skipBlank(f)
 
-    # Handle the case if there are blank lines before the END statement, check if blank line
-    while data.split().__len__() == 0:
-        data = f.readline()
-
-    while data.split()[0] != 'END':
+    # readline_skipBlank skips blank lines before the END statement and returns '' at true EOF
+    while data != '' and data.split()[0] != 'END':
         if data.find('"')>=0:
             channels = data.split('"')
             channel_list = channels[1].split(',')
@@ -87,7 +84,13 @@ def read_ExtPtfm(fst_vt, ep_file):
             else:
                 channel_list = row_string
         set_outlist(fst_vt, fst_vt['outlist']['ExtPtfm'], channel_list) # TODO: Need to figure this out as we dont have a full outlist for now, similar to MoorDyn
-        data = f.readline()
+        data = readline_skipBlank(f)
+
+    if data == '':
+        # NWTC_IO.f90 ReadOutputList / CheckIOS: a missing END before
+        # true EOF is a fatal "Premature EOF" error in the Fortran reader, not an accepted end-of-list.
+        fname = getattr(f, "name", "?")
+        raise Exception(f"Premature EOF for file '{fname}' while trying to read the ExtPtfm OutList (no END line).")
 
     fst_vt['ExtPtfm']['FlexASCII'] = {}
     read_Superelement(fst_vt, fst_vt['ExtPtfm']['Red_FileName'])
