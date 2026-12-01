@@ -598,6 +598,7 @@ py_md_regression("py_md_5MW_OC4Semi"                          "moordyn;python")
 md_regression("md_viscoelastic"                               "moordyn")
 md_regression("md_syrope"                                     "moordyn")
 md_regression("md_SlipSupport_LuGre"                          "moordyn")
+md_regression("md_attachment"                                 "moordyn")
 
 #  OpenFAST IO Library regression tests
 py_openfast_io_library_pytest("openfast_io_library" "openfast_io;python")
