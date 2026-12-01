@@ -443,45 +443,47 @@ CONTAINS
          
             TopOfLine = Point%Top(l);                ! record which end of the line was attached
             
-            DO m = l,Point%nAttached 
-            
+            DO m = l,Point%nAttached-1 ! remove line from lists
+
                Point%Attached(m) = Point%Attached(m+1)  ! move subsequent line links forward one spot in the list to eliminate this line link
                Point%Top(     m) =      Point%Top(m+1)
-
-               ! the attachment event data is indexed like Attached, so it has to move with it
+               ! move attachment event info as well
                Point%AttachHasEvent(m) = Point%AttachHasEvent(m+1)
                Point%AttachTime(    m) = Point%AttachTime(    m+1)
                Point%AttachRampTime(m) = Point%AttachRampTime(m+1)
                Point%AttachRampFcn( m) = Point%AttachRampFcn( m+1)
                Point%AttachRampCoef(m) = Point%AttachRampCoef(m+1)
 
-               Point%nAttached = Point%nAttached - 1                      ! reduce attached line counter by 1
-
-               ! clear the vacated slot so a line added here later does not inherit a stale event
-               Point%AttachHasEvent(Point%nAttached+1) = .FALSE.
-               Point%AttachTime(    Point%nAttached+1) = 0.0_DbKi
-               Point%AttachRampTime(Point%nAttached+1) = 0.0_DbKi
-               Point%AttachRampFcn( Point%nAttached+1) = MD_RampLinear
-               Point%AttachRampCoef(Point%nAttached+1) = 0.0_DbKi
-
-               ! also pass back the kinematics at the end
-               DO J = 1,3
-                  rEnd( J) = Point%r( J)
-                  rdEnd(J) = Point%rd(J)
-               END DO
-               
-               call WrScr( "Detached line "//trim(num2lstr(lineID))//" from Point "//trim(num2lstr(Point%IdNum)))
-               
-               EXIT
             END DO
-            
+
+            Point%nAttached = Point%nAttached - 1       ! reduce attached line counter by 1
+
+            ! clear now empty line entry
+            Point%Attached(      Point%nAttached+1) = 0
+            Point%Top(           Point%nAttached+1) = 0
+            Point%AttachHasEvent(Point%nAttached+1) = .FALSE.
+            Point%AttachTime(    Point%nAttached+1) = 0.0_DbKi
+            Point%AttachRampTime(Point%nAttached+1) = 0.0_DbKi
+            Point%AttachRampFcn( Point%nAttached+1) = MD_RampLinear
+            Point%AttachRampCoef(Point%nAttached+1) = 0.0_DbKi
+
+            ! also pass back the kinematics at the end
+            DO J = 1,3
+               rEnd( J) = Point%r( J)
+               rdEnd(J) = Point%rd(J)
+            END DO
+
+            call WrScr( "Detached line "//trim(num2lstr(lineID))//" from Point "//trim(num2lstr(Point%IdNum)))
+
             found = .true.
-         
+
+            EXIT   ! the line is removed, so stop scanning the list (which has now shifted)
+
          END IF
-         
+
       END DO
 
-      IF (.not. found) THEN   ! detect if line not found TODO: fix this, its wrong. If pointNnattached is oprginally 2, then it will be 1 after one run of the loop and l will also be 1
+      IF (.not. found) THEN   ! detect if line not found
          CALL WrScr("Error: failed to find line to remove during RemoveLine call to Point "//trim(num2lstr(Point%IdNum))//". Line "//trim(num2lstr(lineID)))
       END IF
       

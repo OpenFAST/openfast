@@ -389,6 +389,8 @@ CONTAINS
       CHARACTER(1024)                  :: Line2
       CHARACTER(1024)                  :: FileName
 
+      INTEGER(IntKi), PARAMETER        :: MaxSteps = 1e6  ! cap on lines read
+
       ErrStat3 = ErrID_None
       ErrMsg3  = ""
       nSteps  = 0
@@ -419,7 +421,8 @@ CONTAINS
          END IF
       END DO
 
-      DO
+      DO nSteps = 1, MaxSteps
+
          READ(UnSeries,'(A)',IOSTAT=ErrStat4) Line2
          IF (ErrStat4 < 0) EXIT     ! end of file (0 means more lines to read)
          IF (ErrStat4 > 0) THEN
@@ -428,16 +431,25 @@ CONTAINS
             Close ( UnSeries )
             RETURN
          END IF
-         IF (LEN_TRIM(Line2) == 0) THEN
-            ErrStat3 = ErrID_Fatal
-            ErrMsg3  = "External loads "//TRIM(FileName)//" has a blank line in the time series data."
-            Close ( UnSeries )
-            RETURN
+         IF (LEN_TRIM(Line2) == 0) then   ! blank line: treat as the end of the file
+            CALL WrScr("Read "//trim(Int2LStr(nSteps-1))//" data lines from force time series file")
+            EXIT
          END IF
-         nSteps = nSteps + 1
       END DO
 
+      ! check for more rows and warn if so
+      if (nSteps > MaxSteps) then   ! check if file has more lines
+            READ(UnSeries,'(A)',IOSTAT=ErrStat4) Line2
+            if ((ErrStat4 == 0) .and. (LEN_TRIM(Line2) > 0)) then
+               ErrStat3 = ErrID_Warn
+               ErrMsg3  = TRIM(FileName)//" contains >"// &
+                          trim(Int2LStr(MaxSteps))//" lines. Only the first "// &
+                          trim(Int2LStr(MaxSteps))//" were used."
+            end if
+      end if
+
       Close ( UnSeries )
+      nSteps = nSteps - 1 ! adjust counter (remove exit line of file)
 
       IF (nSteps < 1) THEN
          ErrStat3 = ErrID_Fatal
@@ -480,6 +492,16 @@ CONTAINS
          IF (LEN_TRIM(Line2) == 0) CYCLE
          i = i + 1
 
+         ! check that line has correct number of columns
+         IF (CountWords(Line2) /= nComp + 1) THEN
+            ErrStat3 = ErrID_Fatal
+            ErrMsg3  = "Line "// trim(Int2LStr(i))//" of external loads file "//TRIM(FileName)//" has "// &
+                       trim(Int2LStr(CountWords(Line2)))//" columns. Must be "//trim(Int2LStr(nComp+1))// &
+                       " columns."
+            Close ( UnSeries )
+            RETURN
+         END IF
+
          READ(Line2,*,IOSTAT=ErrStat4) ts(i), fs(1:nComp,i)
          IF (ErrStat4 /= 0) THEN
             ErrStat3 = ErrID_Fatal
@@ -500,7 +522,7 @@ CONTAINS
 
       Close ( UnSeries )
 
-      ! warn if data rows are less than file rows (indicates blank lines at the end)
+      ! warn if data rows are less than file rows (indicates blank lines). Should not be triggered because of exit above
       IF (i < nSteps) THEN
          ErrStat3 = ErrID_Warn
          ErrMsg3  = trim(Int2LStr(i))//" of the "//trim(Int2LStr(nSteps))// &
