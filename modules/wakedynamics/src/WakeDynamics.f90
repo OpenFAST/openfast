@@ -48,6 +48,8 @@ module WakeDynamics
 
    public :: AddVelocityCurl                  ! Exposed for unit testing
    public :: Axisymmetric2CartesianVel         ! Exposed for unit testing
+   public :: WD_ClassifyPlaneRemoval          ! Exposed for unit testing
+   public :: WD_CapSummary                    ! Exposed for unit testing
    contains  
 
 function  WD_Interp ( yVal, xArr, yArr )
@@ -563,6 +565,13 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
    xd%Cq_azavg_filt       = 0.0_ReKi
    OtherState%firstPass   = .true.     
    OtherState%MaxPlanesWarned = .false.
+   OtherState%NumCapRemoved           = 0
+   OtherState%NumCapRemovedDownstream = 0
+   OtherState%CapMinX                 = huge(1.0_ReKi)
+   OtherState%CapMinP                 = 0.0_ReKi
+   OtherState%CapMinT                 = 0.0_DbKi
+   OtherState%CapDownstreamFace       = ''
+   u%Ufarm                            = 0.0_ReKi
    
       ! miscvars to avoid the allocation per timestep
       ! Cartesian eddy viscosity (allocated even for polar if plane outputs are requested)
@@ -679,9 +688,15 @@ subroutine WD_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
       integer(IntKi),               intent(  out)  :: errStat     !< Error status of the operation
       character(*),                 intent(  out)  :: errMsg      !< Error message if errStat /= ErrID_None
 
+      character(1024)                              :: capMsg      ! End-of-run summary of planes removed at the MaxNumPlanes cap
+
          ! Initialize errStat
       errStat = ErrID_None
       errMsg  = ""
+
+         ! Report planes removed at the MaxNumPlanes cap (before the data are destroyed; errStat is overwritten by the destroy calls)
+      capMsg = WD_CapSummary(p, OtherState)
+      if (len_trim(capMsg) > 0) call WrScr(trim(capMsg))
 
          ! Destroy the input data:
       call WD_DestroyInput( u, errStat, errMsg )
@@ -700,6 +715,103 @@ subroutine WD_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
       call WD_DestroyOutput( y, errStat, errMsg )
 end subroutine WD_End
 !----------------------------------------------------------------------------------------------------------------------------------
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Format a real with one decimal place, left-justified
+pure function Real1Str(x) result(str)
+   real(ReKi), intent(in) :: x
+   character(32)          :: str
+   write(str,'(F0.1)') x
+   if (str(1:1) == '.') str = '0'//trim(str)
+   if (str(1:2) == '-.') str = '-0'//trim(str(2:))
+end function Real1Str
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Text describing where a removed plane is, for the cap warning
+pure function RemovalLocationStr(isDownstream, dirFace, outFace) result(str)
+   logical,      intent(in) :: isDownstream
+   character(2), intent(in) :: dirFace
+   character(2), intent(in) :: outFace
+   character(128)           :: str
+   if (isDownstream) then
+      str = 'beyond the '//dirFace//' end of the low-resolution domain'
+   else if (len_trim(outFace) > 0) then
+      str = 'outside the '//outFace//' boundary of the low-resolution domain'
+   else
+      str = 'inside the low-resolution domain'
+   end if
+end function RemovalLocationStr
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Classify a wake plane removed at the MaxNumPlanes cap.
+!! The dominant horizontal flow direction is taken from Ufarm (the larger of the X and Y components); if Ufarm is
+!! effectively zero, the plane's own propagation direction xhat is used instead.
+!! isDownstream is true if the plane is beyond the low-res domain face in the dominant flow direction.
+!! dirFace is that face's label ('+X','-X','+Y','-Y'). outFace is the label of the first face (X, Y, then Z) the plane
+!! is beyond, or blank if the plane is inside the low-res domain.
+pure subroutine WD_ClassifyPlaneRemoval(P, xhat, Ufarm, LowResBounds, isDownstream, dirFace, outFace)
+   real(ReKi),   intent(in   ) :: P(3)                !< Global position of the removed plane, m
+   real(ReKi),   intent(in   ) :: xhat(3)             !< Propagation direction of the removed plane (fallback)
+   real(ReKi),   intent(in   ) :: Ufarm(3)            !< Farm-average ambient velocity, m/s
+   real(ReKi),   intent(in   ) :: LowResBounds(3,2)   !< Low-res domain bounds (min, max) in each dimension, m
+   logical,      intent(  out) :: isDownstream
+   character(2), intent(  out) :: dirFace
+   character(2), intent(  out) :: outFace
+   real(ReKi)                  :: Vdir(2), s
+   integer(IntKi)              :: k, d
+   character(1), parameter     :: dimLabel(3) = (/'X','Y','Z'/)
+
+   Vdir = Ufarm(1:2)
+   if (norm2(Vdir) <= epsilon(1.0_ReKi)) Vdir = xhat(1:2)    ! Ufarm not yet populated: use the plane's own direction
+   ! Ufarm is the mean ambient velocity over all rotor disks at the current step. In principle it can change direction
+   ! during a simulation, but in practice this is almost never done (wind precursor generation does not support it),
+   ! so the direction at the time of each removal is a good proxy for the dominant flow direction of the whole simulation.
+   k = maxloc(abs(Vdir), 1)
+   s = sign(1.0_ReKi, Vdir(k))
+   if (s > 0.0_ReKi) then
+      dirFace = '+'//dimLabel(k)
+      isDownstream = P(k) > LowResBounds(k,2)
+   else
+      dirFace = '-'//dimLabel(k)
+      isDownstream = P(k) < LowResBounds(k,1)
+   end if
+
+   outFace = ''
+   do d = 1, 3
+      if (P(d) < LowResBounds(d,1)) then
+         outFace = '-'//dimLabel(d)
+         exit
+      else if (P(d) > LowResBounds(d,2)) then
+         outFace = '+'//dimLabel(d)
+         exit
+      end if
+   end do
+end subroutine WD_ClassifyPlaneRemoval
+!----------------------------------------------------------------------------------------------------------------------------------
+!> End-of-run summary of the wake planes removed at the MaxNumPlanes cap. Returns an empty string if none were removed.
+function WD_CapSummary(p, OtherState) result(msg)
+   type(WD_ParameterType),  intent(in) :: p
+   type(WD_OtherStateType), intent(in) :: OtherState
+   character(1024)                     :: msg
+   character(:), allocatable           :: head
+
+   msg = ''
+   if (OtherState%NumCapRemoved <= 0) return
+   head = 'Turbine '//trim(num2lstr(p%TurbNum))//': '//trim(num2lstr(OtherState%NumCapRemoved))// &
+          ' wake planes were removed at the MaxNumPlanes limit ('//trim(num2lstr(p%MaxNumPlanes))//')'
+   if (OtherState%NumCapRemovedDownstream == OtherState%NumCapRemoved) then
+      msg = head//', all beyond the '//OtherState%CapDownstreamFace//' end of the low-resolution domain (dominant flow direction). '// &
+            'The wake inside the domain was not affected.'
+   else
+      if (OtherState%NumCapRemovedDownstream > 0) then
+         msg = head//'; '//trim(num2lstr(OtherState%NumCapRemovedDownstream))//' beyond the '//OtherState%CapDownstreamFace// &
+               ' end of the low-resolution domain, '//trim(num2lstr(OtherState%NumCapRemoved-OtherState%NumCapRemovedDownstream))//' elsewhere.'
+      else
+         msg = head//'; none beyond the downstream end of the low-resolution domain.'
+      end if
+      msg = trim(msg)//' Closest removal to the turbine: '//trim(Real1Str(OtherState%CapMinX))//' m downstream at T = '// &
+            trim(Real1Str(real(OtherState%CapMinT,ReKi)))//' s, global position ('//trim(Real1Str(OtherState%CapMinP(1)))//', '// &
+            trim(Real1Str(OtherState%CapMinP(2)))//', '//trim(Real1Str(OtherState%CapMinP(3)))//') m.'// &
+            ' Consider increasing the wake extent (NumDFull/NumDBuff) or reviewing the domain size.'
+   end if
+end function WD_CapSummary
 !> Loose coupling routine for solving for constraint states, integrating continuous states, and updating discrete and other states.
 !! Continuous, constraint, discrete, and other states are updated for t + Interval
 subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg )
@@ -736,6 +848,11 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    integer(IntKi)                               :: oobIdx(0:p%MaxNumPlanes)  ! One extra slot: allows all p%MaxNumPlanes planes can be simultaneously out-of-bounds (corner case)
    integer(IntKi)                               :: nOOB, iOOB, jOOB
    logical                                      :: merged
+   logical                                      :: CapDrop           ! A plane in slot MaxNumPlanes-1 will be lost to the MaxNumPlanes cap this step
+   real(ReKi)                                   :: CapX              ! x_plane of the plane lost to the cap
+   real(ReKi)                                   :: CapP(3), CapXh(3) ! Position and propagation direction of the plane lost to the cap
+   logical                                      :: CapIsDownstream
+   character(2)                                 :: CapDirFace, CapOutFace
 
    errStat = ErrID_None
    errMsg  = ""
@@ -770,6 +887,15 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    xd%V_plane_filt   (:,maxPln+1) =                                    u%V_plane(:,maxPln+1)
 
    maxPln = min( NINT(xd%NumPlanes) , p%MaxNumPlanes-1 )
+
+   ! If the plane count is already at the cap, the plane in the last slot is overwritten by the advection below
+   ! and then lost to the cap. Capture it first so its location can be reported.
+   CapDrop = NINT(xd%NumPlanes) >= p%MaxNumPlanes
+   if (CapDrop) then
+      CapX  = xd%x_plane(p%MaxNumPlanes-1)
+      CapP  = xd%p_plane(:,p%MaxNumPlanes-1)
+      CapXh = xd%xhat_plane(:,p%MaxNumPlanes-1)
+   end if
 
 
    ! --- Compute eddy viscosity terms
@@ -979,7 +1105,31 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    xd%NumPlanes = xd%NumPlanes + 1.0
    if ( NINT(xd%NumPlanes) > p%MaxNumPlanes ) then
       xd%NumPlanes = real(p%MaxNumPlanes,ReKi)
-      if (.not. OtherState%MaxPlanesWarned) then
+      if (CapDrop) then
+         ! Ufarm is the mean ambient velocity over all rotor disks at the current step. In principle it can change direction
+         ! during a simulation, but in practice this is almost never done (wind precursor generation does not support it),
+         ! so the direction at the time of each removal is a good proxy for the dominant flow direction of the whole simulation.
+         call WD_ClassifyPlaneRemoval(CapP, CapXh, u%Ufarm, p%LowResBounds, CapIsDownstream, CapDirFace, CapOutFace)
+
+         ! Bookkeeping for the end-of-run summary
+         OtherState%NumCapRemoved = OtherState%NumCapRemoved + 1
+         if (CapIsDownstream) then
+            if (OtherState%NumCapRemovedDownstream == 0) OtherState%CapDownstreamFace = CapDirFace
+            OtherState%NumCapRemovedDownstream = OtherState%NumCapRemovedDownstream + 1
+         end if
+         if (CapX < OtherState%CapMinX) then
+            OtherState%CapMinX = CapX
+            OtherState%CapMinP = CapP
+            OtherState%CapMinT = t
+         end if
+
+         if (.not. OtherState%MaxPlanesWarned) then
+            call SetErrStat(ErrID_Warn, ' The number of wake planes of turbine '//trim(num2lstr(p%TurbNum))//' exceeded the allowed number ('//trim(num2lstr(p%MaxNumPlanes))//'). First plane removed at T = '// &
+               trim(Real1Str(real(t,ReKi)))//' s: '//trim(Real1Str(CapX))//' m downstream of the rotor, global position ('//trim(Real1Str(CapP(1)))//', '//trim(Real1Str(CapP(2)))//', '//trim(Real1Str(CapP(3)))//') m, '// &
+               trim(RemovalLocationStr(CapIsDownstream, CapDirFace, CapOutFace))//'. Further removals are counted and summarized at the end of the simulation. ', errStat, errMsg, RoutineName)
+            OtherState%MaxPlanesWarned = .true.
+         end if
+      else if (.not. OtherState%MaxPlanesWarned) then
          call SetErrStat(ErrID_Warn, ' The number of wake planes of turbine '//trim(num2lstr(p%TurbNum))//' exceeded the allowed number ('//trim(num2lstr(p%MaxNumPlanes))//'). Excess plane(s) removed. ', errStat, errMsg, RoutineName)
          OtherState%MaxPlanesWarned = .true.
       end if

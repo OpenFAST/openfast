@@ -139,6 +139,12 @@ IMPLICIT NONE
   TYPE, PUBLIC :: WD_OtherStateType
     LOGICAL  :: firstPass = .false.      !< Flag indicating whether or not the states have been initialized with proper inputs [-]
     LOGICAL  :: MaxPlanesWarned = .false.      !< Flag indicating the MaxNumPlanes-exceeded warning has already been issued for this turbine [-]
+    INTEGER(IntKi)  :: NumCapRemoved = 0_IntKi      !< Total number of wake planes removed at the MaxNumPlanes cap [-]
+    INTEGER(IntKi)  :: NumCapRemovedDownstream = 0_IntKi      !< Number of cap-removed planes that were beyond the downstream end of the low-resolution domain [-]
+    REAL(ReKi)  :: CapMinX = 0.0_ReKi      !< Smallest downwind distance from the rotor among planes removed at the cap [m]
+    REAL(ReKi) , DIMENSION(1:3)  :: CapMinP = 0.0_ReKi      !< Global position of the plane with the smallest downwind distance removed at the cap [m]
+    REAL(DbKi)  :: CapMinT = 0.0_R8Ki      !< Time of the removal of the plane with the smallest downwind distance [s]
+    CHARACTER(2)  :: CapDownstreamFace      !< Label (+X, -X, +Y, -Y) of the downstream end face for the first downstream-end removal [-]
   END TYPE WD_OtherStateType
 ! =======================
 ! =========  WD_MiscVarType  =======
@@ -234,6 +240,7 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: V_plane      !< Advection, deflection, and meandering velocity of wake planes [m/s]
     REAL(ReKi)  :: Vx_wind_disk = 0.0_ReKi      !< Rotor-disk-averaged ambient wind speed, normal to planes [m/s]
     REAL(ReKi)  :: TI_amb = 0.0_ReKi      !< Ambient turbulence intensity of wind at rotor disk [-]
+    REAL(ReKi) , DIMENSION(1:3)  :: Ufarm = 0.0_ReKi      !< Farm-average ambient flow velocity, used to identify the dominant flow direction [m/s]
     REAL(ReKi)  :: D_rotor = 0.0_ReKi      !< Rotor diameter [m]
     REAL(ReKi)  :: Vx_rel_disk = 0.0_ReKi      !< Rotor-disk-averaged relative wind speed (ambient + deficits + motion), normal to disk [m/s]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Ct_azavg      !< Azimuthally averaged thrust force coefficient (normal to disk), distributed radially [-]
@@ -264,21 +271,22 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: WD_u_V_plane                     =   7 ! WD%V_plane
    integer(IntKi), public, parameter :: WD_u_Vx_wind_disk                =   8 ! WD%Vx_wind_disk
    integer(IntKi), public, parameter :: WD_u_TI_amb                      =   9 ! WD%TI_amb
-   integer(IntKi), public, parameter :: WD_u_D_rotor                     =  10 ! WD%D_rotor
-   integer(IntKi), public, parameter :: WD_u_Vx_rel_disk                 =  11 ! WD%Vx_rel_disk
-   integer(IntKi), public, parameter :: WD_u_Ct_azavg                    =  12 ! WD%Ct_azavg
-   integer(IntKi), public, parameter :: WD_u_Cq_azavg                    =  13 ! WD%Cq_azavg
-   integer(IntKi), public, parameter :: WD_y_NumPlanes                   =  14 ! WD%NumPlanes
-   integer(IntKi), public, parameter :: WD_y_xhat_plane                  =  15 ! WD%xhat_plane
-   integer(IntKi), public, parameter :: WD_y_p_plane                     =  16 ! WD%p_plane
-   integer(IntKi), public, parameter :: WD_y_Vx_wake                     =  17 ! WD%Vx_wake
-   integer(IntKi), public, parameter :: WD_y_Vr_wake                     =  18 ! WD%Vr_wake
-   integer(IntKi), public, parameter :: WD_y_Vx_wake2                    =  19 ! WD%Vx_wake2
-   integer(IntKi), public, parameter :: WD_y_Vy_wake2                    =  20 ! WD%Vy_wake2
-   integer(IntKi), public, parameter :: WD_y_Vz_wake2                    =  21 ! WD%Vz_wake2
-   integer(IntKi), public, parameter :: WD_y_D_wake                      =  22 ! WD%D_wake
-   integer(IntKi), public, parameter :: WD_y_x_plane                     =  23 ! WD%x_plane
-   integer(IntKi), public, parameter :: WD_y_WAT_k                       =  24 ! WD%WAT_k
+   integer(IntKi), public, parameter :: WD_u_Ufarm                       =  10 ! WD%Ufarm
+   integer(IntKi), public, parameter :: WD_u_D_rotor                     =  11 ! WD%D_rotor
+   integer(IntKi), public, parameter :: WD_u_Vx_rel_disk                 =  12 ! WD%Vx_rel_disk
+   integer(IntKi), public, parameter :: WD_u_Ct_azavg                    =  13 ! WD%Ct_azavg
+   integer(IntKi), public, parameter :: WD_u_Cq_azavg                    =  14 ! WD%Cq_azavg
+   integer(IntKi), public, parameter :: WD_y_NumPlanes                   =  15 ! WD%NumPlanes
+   integer(IntKi), public, parameter :: WD_y_xhat_plane                  =  16 ! WD%xhat_plane
+   integer(IntKi), public, parameter :: WD_y_p_plane                     =  17 ! WD%p_plane
+   integer(IntKi), public, parameter :: WD_y_Vx_wake                     =  18 ! WD%Vx_wake
+   integer(IntKi), public, parameter :: WD_y_Vr_wake                     =  19 ! WD%Vr_wake
+   integer(IntKi), public, parameter :: WD_y_Vx_wake2                    =  20 ! WD%Vx_wake2
+   integer(IntKi), public, parameter :: WD_y_Vy_wake2                    =  21 ! WD%Vy_wake2
+   integer(IntKi), public, parameter :: WD_y_Vz_wake2                    =  22 ! WD%Vz_wake2
+   integer(IntKi), public, parameter :: WD_y_D_wake                      =  23 ! WD%D_wake
+   integer(IntKi), public, parameter :: WD_y_x_plane                     =  24 ! WD%x_plane
+   integer(IntKi), public, parameter :: WD_y_WAT_k                       =  25 ! WD%WAT_k
 
 contains
 
@@ -979,6 +987,12 @@ subroutine WD_CopyOtherState(SrcOtherStateData, DstOtherStateData, CtrlCode, Err
    ErrMsg  = ''
    DstOtherStateData%firstPass = SrcOtherStateData%firstPass
    DstOtherStateData%MaxPlanesWarned = SrcOtherStateData%MaxPlanesWarned
+   DstOtherStateData%NumCapRemoved = SrcOtherStateData%NumCapRemoved
+   DstOtherStateData%NumCapRemovedDownstream = SrcOtherStateData%NumCapRemovedDownstream
+   DstOtherStateData%CapMinX = SrcOtherStateData%CapMinX
+   DstOtherStateData%CapMinP = SrcOtherStateData%CapMinP
+   DstOtherStateData%CapMinT = SrcOtherStateData%CapMinT
+   DstOtherStateData%CapDownstreamFace = SrcOtherStateData%CapDownstreamFace
 end subroutine
 
 subroutine WD_DestroyOtherState(OtherStateData, ErrStat, ErrMsg)
@@ -997,6 +1011,12 @@ subroutine WD_PackOtherState(RF, Indata)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%firstPass)
    call RegPack(RF, InData%MaxPlanesWarned)
+   call RegPack(RF, InData%NumCapRemoved)
+   call RegPack(RF, InData%NumCapRemovedDownstream)
+   call RegPack(RF, InData%CapMinX)
+   call RegPack(RF, InData%CapMinP)
+   call RegPack(RF, InData%CapMinT)
+   call RegPack(RF, InData%CapDownstreamFace)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1007,6 +1027,12 @@ subroutine WD_UnPackOtherState(RF, OutData)
    if (RF%ErrStat /= ErrID_None) return
    call RegUnpack(RF, OutData%firstPass); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%MaxPlanesWarned); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumCapRemoved); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumCapRemovedDownstream); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CapMinX); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CapMinP); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CapMinT); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CapDownstreamFace); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine WD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
@@ -1680,6 +1706,7 @@ subroutine WD_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
    end if
    DstInputData%Vx_wind_disk = SrcInputData%Vx_wind_disk
    DstInputData%TI_amb = SrcInputData%TI_amb
+   DstInputData%Ufarm = SrcInputData%Ufarm
    DstInputData%D_rotor = SrcInputData%D_rotor
    DstInputData%Vx_rel_disk = SrcInputData%Vx_rel_disk
    if (allocated(SrcInputData%Ct_azavg)) then
@@ -1739,6 +1766,7 @@ subroutine WD_PackInput(RF, Indata)
    call RegPackAlloc(RF, InData%V_plane)
    call RegPack(RF, InData%Vx_wind_disk)
    call RegPack(RF, InData%TI_amb)
+   call RegPack(RF, InData%Ufarm)
    call RegPack(RF, InData%D_rotor)
    call RegPack(RF, InData%Vx_rel_disk)
    call RegPackAlloc(RF, InData%Ct_azavg)
@@ -1762,6 +1790,7 @@ subroutine WD_UnPackInput(RF, OutData)
    call RegUnpackAlloc(RF, OutData%V_plane); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Vx_wind_disk); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%TI_amb); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Ufarm); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%D_rotor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Vx_rel_disk); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Ct_azavg); if (RegCheckErr(RF, RoutineName)) return
@@ -2112,6 +2141,8 @@ subroutine WD_VarPackInput(V, u, ValAry)
          VarVals(1) = u%Vx_wind_disk                                          ! Scalar
       case (WD_u_TI_amb)
          VarVals(1) = u%TI_amb                                                ! Scalar
+      case (WD_u_Ufarm)
+         VarVals = u%Ufarm(V%iLB:V%iUB)                                       ! Rank 1 Array
       case (WD_u_D_rotor)
          VarVals(1) = u%D_rotor                                               ! Scalar
       case (WD_u_Vx_rel_disk)
@@ -2158,6 +2189,8 @@ subroutine WD_VarUnpackInput(V, ValAry, u)
          u%Vx_wind_disk = VarVals(1)                                          ! Scalar
       case (WD_u_TI_amb)
          u%TI_amb = VarVals(1)                                                ! Scalar
+      case (WD_u_Ufarm)
+         u%Ufarm(V%iLB:V%iUB) = VarVals                                       ! Rank 1 Array
       case (WD_u_D_rotor)
          u%D_rotor = VarVals(1)                                               ! Scalar
       case (WD_u_Vx_rel_disk)
@@ -2190,6 +2223,8 @@ function WD_InputFieldName(DL) result(Name)
        Name = "u%Vx_wind_disk"
    case (WD_u_TI_amb)
        Name = "u%TI_amb"
+   case (WD_u_Ufarm)
+       Name = "u%Ufarm"
    case (WD_u_D_rotor)
        Name = "u%D_rotor"
    case (WD_u_Vx_rel_disk)
