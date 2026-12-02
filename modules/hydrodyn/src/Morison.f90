@@ -3,7 +3,8 @@
 ! Framework. Morison_Types will be auto-generated based on a description of the variables for the module.
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2012-2015  National Renewable Energy Laboratory
+! Copyright (C) 2012-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of Morison.
 !
@@ -109,7 +110,7 @@ SUBROUTINE Morison_DirCosMtrx( pos0, pos1, spin, DirCos )
       DirCos(3, 3) =  dz/Le
    END IF
 
-   IF ( .not. EqualRealNos(spin, 0.0) ) THEN
+   IF ( .not. EqualRealNos(spin, 0.0_ReKi) ) THEN
       ! Spin the member about its axis first
       Rspin(1,1) =  cos(spin)
       Rspin(2,2) =  Rspin(1,1)
@@ -286,23 +287,15 @@ SUBROUTINE CylInertia(R1, R2, H, rho, Il, Ir)
    REAL(ReKi),                     INTENT    ( OUT   )  :: Il
    REAL(ReKi),                     INTENT    ( OUT   )  :: Ir
    
-   real(ReKi) :: m, Ir_tip, h_c
-   
-   m = (R2-R1)/H
+   real(DbKi) :: R1D, R2D, HD, S4
 
-   if ( EqualRealNos(R1, R2) ) then             ! if just a cylinder
-      Ir = abs(1.0/12.0* rho*pi*R1*R1*H *(3.0*R1*R1 + 4.0*H*H)) ! radial inertia about node 1 
-      Il = abs(0.5* rho*pi*R1*R1*H *R1*R1)    
-   ELSEIF ( EqualRealNos(R1,0.0_ReKi) ) then        ! separate this case out because it gives a divide by zero in general formula
-      Ir = abs(rho*pi*(1.0/20.0/m + 1.0/5.0/m**3) * R2**5)      
-      Il = abs(1.0/10.0*rho*pi/m*R2**5)            
-   ELSE 
-     h_c = H*(R1**2 + 2*R1*R2 + 3*R2**2)/4.0/(R1**2 + R1*R2 + R2**2) 
-     !l_c = R1/M + (R2-R1)/m *(R1**2 + 2*R1*R2 + 3*R2**2)/4/(R1**2 + R1*R2 + R2**2) 
-     Ir_tip = abs(pi/20.0 *rho/m*(1.0 + 4.0/m**2) * (R2**5 - R1**5))                    ! radial moment of inertia about tip of cone
-     Ir = abs(Ir_tip - rho/3.0/m*pi*(R2**3-R1**3) * (R1/m + 2.0*h_c)*R1/m )  ! radial moment of inertia about node 1
-     Il = abs(1.0/10.0/m*rho*pi*(R2**5 - R1**5))  
-   END IF
+   ! Exact integrals over the frustum without dividing by the taper, valid for H < 0 and R1 = R2 or R1 = 0
+   R1D = real(R1,DbKi)
+   R2D = real(R2,DbKi)
+   HD  = real(H, DbKi)
+   S4  = R1D**4 + R1D**3*R2D + R1D**2*R2D**2 + R1D*R2D**3 + R2D**4
+   Ir  = real( abs( rho*Pi_D*( HD*S4/20.0_DbKi + HD**3*(R1D*R1D/30.0_DbKi + R1D*R2D/10.0_DbKi + R2D*R2D/5.0_DbKi) ) ), ReKi ) ! radial inertia about node 1
+   Il  = real( abs( rho*Pi_D*HD*S4/10.0_DbKi ), ReKi )
    
 END SUBROUTINE CylInertia
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -3855,6 +3848,8 @@ SUBROUTINE Morison_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, errStat, 
         !----------------------------------------------------------------------------------------------------!   
         ! Rotate member properties to the free-surface-crossing element (its starting node is representative)
         call RotateMemberNode(p, im, mem, u%PtfmRefY, u%Mesh%Orientation(:,:,mem%NodeIndx(FSElem)), ErrStat2, ErrMsg2); if (Failed()) return
+        ! Without stretching, forceNodeInWater is ignored, so keep round-off from putting FSInt above the SWL
+        IF ( p%WaveField%WaveStMod == 0_IntKi ) FSInt(3) = MIN( FSInt(3), 0.0_ReKi )
         ! Get wave kinematics at the free-surface intersection. Set forceNodeInWater=.TRUE. to guarantee the free-surface intersection is in water.
         CALL WaveField_GetNodeWaveKin( p%WaveField, m%WaveField_m, Time, FSInt, .TRUE., .TRUE., nodeInWater, WaveElev1, WaveElev2, WaveElev, FDynP, FV, FA, FAMCF, ErrStat2, ErrMsg2 )
           if (Failed()) return
@@ -6316,6 +6311,8 @@ END SUBROUTINE Morison_CalcOutput
 
             ! Positions of face center
             posFC = pos + rToFC(1:3,fNo)
+            ! Without stretching, forceNodeInWater is ignored, so keep the face center at or below the SWL
+            IF ( p%WaveField%WaveStMod == 0_IntKi ) posFC(3) = MIN( posFC(3), 0.0_ReKi )
 
             ! Compute structure velocity at face center
             SVFC  = STV + cross_product( SRV, rToFC(1:3,fNo) )
@@ -6467,8 +6464,10 @@ SUBROUTINE Morison_UpdateDiscState( Time, u, p, x, xd, z, OtherState, m, errStat
               call RotateMemberNode(p, im, mem, u%PtfmRefY, u%Mesh%Orientation(:,:,mem%NodeIndx(i)), ErrStat2, ErrMsg2); if (Failed()) return
 
               ! Note: We force each face center to also be wetted if the center node is wetted. Otherwise, the load-smoothing procedure might not work
+              ! Without stretching, forceNodeInWater is ignored, so keep the face centers at or below the SWL
               ! Side B - +x_hat side
               posFC = pos + mem%x_hat * 0.5 * mem%SaMG(i)
+              IF ( p%WaveField%WaveStMod == 0_IntKi ) posFC(3) = MIN( posFC(3), 0.0_ReKi )
               SVFC  = u%Mesh%TranslationVel(:,mem%NodeIndx(i)) + cross_product( u%Mesh%RotationVel(:,mem%NodeIndx(i)),  mem%x_hat * 0.5 * mem%SaMG(i) )
               call WaveField_GetNodeWaveVel( p%WaveField, m%WaveField_m, Time, posFC, .TRUE., .TRUE., tmpInt, FVTmp, ErrStat2, ErrMsg2 ); if (Failed()) return
               vrelFC = dot_product( REAL(FVTmp,ReKi) - SVFC,  mem%x_hat )
@@ -6477,6 +6476,7 @@ SUBROUTINE Morison_UpdateDiscState( Time, u, p, x, xd, z, OtherState, m, errStat
 
               ! Side B - -x_hat side
               posFC = pos - mem%x_hat * 0.5 * mem%SaMG(i)
+              IF ( p%WaveField%WaveStMod == 0_IntKi ) posFC(3) = MIN( posFC(3), 0.0_ReKi )
               SVFC  = u%Mesh%TranslationVel(:,mem%NodeIndx(i)) + cross_product( u%Mesh%RotationVel(:,mem%NodeIndx(i)), -mem%x_hat * 0.5 * mem%SaMG(i) )
               call WaveField_GetNodeWaveVel( p%WaveField, m%WaveField_m, Time, posFC, .TRUE., .TRUE., tmpInt, FVTmp, ErrStat2, ErrMsg2 ); if (Failed()) return
               vrelFC = dot_product( REAL(FVTmp,ReKi) - SVFC, -mem%x_hat )
@@ -6485,6 +6485,7 @@ SUBROUTINE Morison_UpdateDiscState( Time, u, p, x, xd, z, OtherState, m, errStat
 
               ! Side A - +y_hat side
               posFC = pos + mem%y_hat * 0.5 * mem%SbMG(i)
+              IF ( p%WaveField%WaveStMod == 0_IntKi ) posFC(3) = MIN( posFC(3), 0.0_ReKi )
               SVFC  = u%Mesh%TranslationVel(:,mem%NodeIndx(i)) + cross_product( u%Mesh%RotationVel(:,mem%NodeIndx(i)),  mem%y_hat * 0.5 * mem%SbMG(i) )
               call WaveField_GetNodeWaveVel( p%WaveField, m%WaveField_m, Time, posFC, .TRUE., .TRUE., tmpInt, FVTmp, ErrStat2, ErrMsg2 ); if (Failed()) return
               vrelFC = dot_product( REAL(FVTmp,ReKi) - SVFC,  mem%y_hat )
@@ -6493,6 +6494,7 @@ SUBROUTINE Morison_UpdateDiscState( Time, u, p, x, xd, z, OtherState, m, errStat
 
               ! Side A - -y_hat side
               posFC = pos - mem%y_hat * 0.5 * mem%SbMG(i)
+              IF ( p%WaveField%WaveStMod == 0_IntKi ) posFC(3) = MIN( posFC(3), 0.0_ReKi )
               SVFC  = u%Mesh%TranslationVel(:,mem%NodeIndx(i)) + cross_product( u%Mesh%RotationVel(:,mem%NodeIndx(i)), -mem%y_hat * 0.5 * mem%SbMG(i) )
               call WaveField_GetNodeWaveVel( p%WaveField, m%WaveField_m, Time, posFC, .TRUE., .TRUE., tmpInt, FVTmp, ErrStat2, ErrMsg2 ); if (Failed()) return
               vrelFC = dot_product( REAL(FVTmp,ReKi) - SVFC, -mem%y_hat )

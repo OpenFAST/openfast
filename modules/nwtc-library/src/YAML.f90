@@ -1,6 +1,7 @@
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2013-2016  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of NWTC_Library.
 !
@@ -470,6 +471,10 @@ subroutine yaml_write_array2I(fid, key, A, VarFmt, ErrStat, ErrMsg, level, comme
    ! Data
    if (nr==0) then
       write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat) 
+   elseif (nc==0) then
+      do i=1,nr
+         write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat)
+      end do
    else
       ! YAML Line format
       if (present(label)) then
@@ -533,6 +538,10 @@ subroutine yaml_write_array2R4(fid, key, A, VarFmt, ErrStat, ErrMsg, level, comm
    ! Data
    if (nr==0) then
       write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat) 
+   elseif (nc==0) then
+      do i=1,nr
+         write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat)
+      end do
    else
       ! YAML Line format
       if (present(AllFmt)) then
@@ -586,6 +595,10 @@ subroutine yaml_write_array2R8(fid, key, A, VarFmt, ErrStat, ErrMsg, level, comm
    ! Data
    if (nr==0) then
       write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat) 
+   elseif (nc==0) then
+      do i=1,nr
+         write(fid, '('//trim(Fmt)//'"- [ ]")', iostat=ErrStat)
+      end do
    else
       ! YAML Line format
       if (present(AllFmt)) then
