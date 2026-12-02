@@ -106,7 +106,10 @@ Where the mirror is applied
        :ref:`glue-code-mirror-rotor-beamdyn`
    * - ElastoDyn
      - yes
-     - Initial states, blade-pitch geometry, the gearbox, and the outputs
+     - Initial states; blade pitch and structural twist, both negated — the
+       section triads are ordinary rotations, so these two angles alone orient
+       the blade section frames and the mode-shape directions; the gearbox;
+       and the outputs
    * - SimplifiedElastoDyn
      - yes
      - The same pattern as ElastoDyn
