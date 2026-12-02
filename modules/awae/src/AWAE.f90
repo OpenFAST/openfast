@@ -1540,6 +1540,8 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! WAT - store array of disk average velocities for all turbines
    call AllocAry(m%V_amb_low_disk,3,p%NumTurbines,'m%V_amb_low_disk', ErrStat2, ErrMsg2); if(Failed()) return;
    m%V_amb_low_disk=0.0_ReKi ! IMPORTANT ALLOCATION. This misc var is not set before a low res calcoutput
+   xd%Ufarm = 0.0_ReKi        ! farm-average ambient velocity; set in AWAE_UpdateStates
+   y%Ufarm  = 0.0_ReKi
 
    ! Initialize array to hold all wake plane point data used in constructing the KdTree
    call AllocAry(m%AllPlanePoints, 2, p%MaxPlanes*p%NumTurbines, 'm%AllPlanePoints', ErrStat2, ErrMsg2); if(Failed()) return;
@@ -1980,6 +1982,18 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
 #endif
 
    !----------------------------------------------------------------------------
+   ! Farm-average ambient velocity: mean of the disk-averaged ambient velocity of all turbines.
+   ! Always computed (not only for WAT): it is the background drift applied to wake planes that
+   ! have left the low-resolution domain, and it is passed to WakeDynamics as the dominant flow
+   ! direction.
+   !----------------------------------------------------------------------------
+   xd%Ufarm = 0.0_ReKi
+   do nt=1,p%NumTurbines
+      xd%Ufarm = xd%Ufarm + m%V_amb_low_disk(:,nt)
+   enddo
+   xd%Ufarm(1:3) = xd%Ufarm(1:3) / real(p%NumTurbines,ReKi)
+
+   !----------------------------------------------------------------------------
    ! Propagate WAT tracer
    !----------------------------------------------------------------------------
 
@@ -1989,13 +2003,6 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
       call cpu_time(tmSer0)
       tmPar0 = AWAE_WallTime()
 #endif
-
-      ! Find mean velocity of all turbine disks
-      xd%Ufarm = 0.0_ReKi
-      do nt=1,p%NumTurbines
-         xd%Ufarm = xd%Ufarm + m%V_amb_low_disk(:,nt)
-      enddo
-      xd%Ufarm(1:3) = xd%Ufarm(1:3) / real(p%NumTurbines,ReKi)
 
       ! add mean velocity * dt to the tracer for the position of the WAT box
       xd%WAT_B_Box = xd%WAT_B_Box + xd%Ufarm*real(p%dt_low,ReKi)
@@ -2058,6 +2065,10 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
    ! some variables and indexing
    n = nint(t / p%dt_low)
    n_high =  n*p%n_high_low
+
+   ! Farm-average ambient velocity (updated in AWAE_UpdateStates); WakeDynamics uses it for the dominant flow direction
+   y%Ufarm = xd%Ufarm
+
 #ifdef FF_TIMING_PRINTS
    call cpu_time(tmSer0)
    tmPar0 = AWAE_WallTime()

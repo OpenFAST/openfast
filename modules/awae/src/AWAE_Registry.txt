@@ -248,6 +248,7 @@ typedef   ^ OutputType     AWAE_HighWindGrid Vdist_High   {:}     -      -      
 typedef   ^ OutputType     ReKi       V_plane      {:}{:}{:}              -      -      "Advection, deflection, and meandering velocity of wake planes for each turbine"      m/s
 typedef   ^ OutputType     ReKi       TI_amb       {:}                    -      -      "Ambient turbulence intensity of wind at rotor disk for each turbine"      -
 typedef   ^ OutputType     ReKi       Vx_wind_disk {:}                    -      -      "Rotor-disk-averaged ambient wind speed, normal to disk, for each turbine"      m/s
+typedef   ^ OutputType     ReKi       Ufarm        {3}                    -      -      "Farm-average ambient flow velocity (mean of the rotor-disk-averaged ambient velocity of all turbines)"      m/s
 
 
 # ..... Inputs ...........................................................................................................

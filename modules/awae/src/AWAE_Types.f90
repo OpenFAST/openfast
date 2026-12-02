@@ -267,6 +267,7 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: V_plane      !< Advection, deflection, and meandering velocity of wake planes for each turbine [m/s]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: TI_amb      !< Ambient turbulence intensity of wind at rotor disk for each turbine [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Vx_wind_disk      !< Rotor-disk-averaged ambient wind speed, normal to disk, for each turbine [m/s]
+    REAL(ReKi) , DIMENSION(1:3)  :: Ufarm = 0.0_ReKi      !< Farm-average ambient flow velocity (mean of the rotor-disk-averaged ambient velocity of all turbines) [m/s]
   END TYPE AWAE_OutputType
 ! =======================
 ! =========  AWAE_InputType  =======
@@ -294,6 +295,7 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: AWAE_y_V_plane                   =  11 ! AWAE%V_plane
    integer(IntKi), public, parameter :: AWAE_y_TI_amb                    =  12 ! AWAE%TI_amb
    integer(IntKi), public, parameter :: AWAE_y_Vx_wind_disk              =  13 ! AWAE%Vx_wind_disk
+   integer(IntKi), public, parameter :: AWAE_y_Ufarm                     =  14 ! AWAE%Ufarm
 
 contains
 
@@ -2530,6 +2532,7 @@ subroutine AWAE_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrM
       end if
       DstOutputData%Vx_wind_disk = SrcOutputData%Vx_wind_disk
    end if
+   DstOutputData%Ufarm = SrcOutputData%Ufarm
 end subroutine
 
 subroutine AWAE_DestroyOutput(OutputData, ErrStat, ErrMsg)
@@ -2582,6 +2585,7 @@ subroutine AWAE_PackOutput(RF, Indata)
    call RegPackAlloc(RF, InData%V_plane)
    call RegPackAlloc(RF, InData%TI_amb)
    call RegPackAlloc(RF, InData%Vx_wind_disk)
+   call RegPack(RF, InData%Ufarm)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2610,6 +2614,7 @@ subroutine AWAE_UnPackOutput(RF, OutData)
    call RegUnpackAlloc(RF, OutData%V_plane); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%TI_amb); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Vx_wind_disk); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Ufarm); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine AWAE_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
@@ -3010,6 +3015,8 @@ subroutine AWAE_VarPackOutput(V, y, ValAry)
          VarVals = y%TI_amb(V%iLB:V%iUB)                                      ! Rank 1 Array
       case (AWAE_y_Vx_wind_disk)
          VarVals = y%Vx_wind_disk(V%iLB:V%iUB)                                ! Rank 1 Array
+      case (AWAE_y_Ufarm)
+         VarVals = y%Ufarm(V%iLB:V%iUB)                                       ! Rank 1 Array
       case default
          VarVals = 0.0_R8Ki
       end select
@@ -3040,6 +3047,8 @@ subroutine AWAE_VarUnpackOutput(V, ValAry, y)
          y%TI_amb(V%iLB:V%iUB) = VarVals                                      ! Rank 1 Array
       case (AWAE_y_Vx_wind_disk)
          y%Vx_wind_disk(V%iLB:V%iUB) = VarVals                                ! Rank 1 Array
+      case (AWAE_y_Ufarm)
+         y%Ufarm(V%iLB:V%iUB) = VarVals                                       ! Rank 1 Array
       end select
    end associate
 end subroutine
@@ -3056,6 +3065,8 @@ function AWAE_OutputFieldName(DL) result(Name)
        Name = "y%TI_amb"
    case (AWAE_y_Vx_wind_disk)
        Name = "y%Vx_wind_disk"
+   case (AWAE_y_Ufarm)
+       Name = "y%Ufarm"
    case default
        Name = "Unknown Field"
    end select
