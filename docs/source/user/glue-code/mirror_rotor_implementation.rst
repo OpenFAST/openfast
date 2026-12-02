@@ -125,8 +125,16 @@ Where the mirror is applied
        disk-frame moment component change sign
    * - InflowWind
      - **no**
-     - The flag mirrors the turbine, not the environment; a reflected
-       turbulence box is supplied by the user
+     - The flag mirrors the turbine, not the environment: the wind is used
+       exactly as supplied, and nothing is reflected automatically, so a
+       mirrored rotor sees the same physical wind as a clockwise one.  To
+       present the mirror image of a wind field instead — needed only for the
+       symmetric verification comparison — reflect the box yourself, which
+       reverses the :math:`y` grid **and** flips the sign of the :math:`v`
+       component; ``mirror_bts.py`` under
+       ``reg_tests/development_testing/mirror_rotor_checks/`` does this for
+       TurbSim ``.bts`` boxes.  See
+       :numref:`glue-code-mirror-rotor-asymmetric`
    * - BEMT, UnsteadyAero, DBEMT, AirfoilInfo
      - **no**
      - The physics kernels solve the equivalent clockwise problem
@@ -388,7 +396,9 @@ these have to be mirrored by hand:
   (``YawNeut``);
 - wind direction and horizontal shear in a uniform wind file — vertical shear is
   symmetric about the mirror plane and needs no change;
-- a full-field turbulence box, which has to be reflected in :math:`y`;
+- a full-field turbulence box, which has to be reflected in :math:`y` — the
+  :math:`y` grid reversed and the sign of the :math:`v` component flipped,
+  which is what ``mirror_bts.py`` does;
 - prescribed force and moment time series for a structural control, where the
   lateral force and the roll and yaw moments change sign;
 - lateral geometry such as ``NacCMyn``;
