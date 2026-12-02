@@ -48,6 +48,7 @@ module AWAE
    ! ..... Public Subroutines ...................................................................................................
 
    public :: AWAE_Init                           ! Initialization routine
+   public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
@@ -586,6 +587,9 @@ subroutine LowResGridCalcOutput(n, u, p, xd, y, m, errStat, errMsg)
    integer(IntKi)          :: ErrStat2
    character(ErrMsgLen)    :: ErrMsg2
    integer(IntKi)          :: nt, np, ix, iy, iz, nr, npsi, wamb, iwsum !< loop counters
+   integer(IntKi)          :: iDim, exitDir(3)   ! dimension index; per-dimension domain-exit direction of a plane
+   character(12)           :: tmpStr12           ! boundary description for warning message
+   character(1), parameter :: dimLabels(3) = (/'X','Y','Z'/)
    integer(IntKi)          :: n_wake, n_r_polar, n_psi_polar       !< accumulating counters
    real(SiKi)              :: V_qs(3)            ! Quasi-steady wake deficit  , after wake-intersection averaging (without WAT)
    real(ReKi)              :: Vave_amb_low_norm, Vamb_lowpol_tmp(3), Vdist_lowpol_tmp(3), Vamb_low_tmp(3,8)
@@ -845,12 +849,29 @@ subroutine LowResGridCalcOutput(n, u, p, xd, y, m, errStat, errMsg)
             end if
 
 
-            ! -  no messages if inside bounds, so put error handling inside if
-            call PlaneOutOfDomain(p%y(p%NumRadii-1)+p%y(1),u%p_plane(:,np,nt),y%V_plane(:,np,nt),m%planeDomainExit(:,np,nt),ErrStat2,ErrMsg2)
-            if (any(m%planeDomainExit(:,np,nt) /= 0_IntKi)) then
-               call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
+            ! Classify the plane from its current position (no stored state; see WakePlaneOutOfDomain, issue #3537).
+            ! If outside the low-resolution domain, V_plane is set to the kick velocity and the normal calculation is skipped.
+            call WakePlaneOutOfDomain(u%p_plane(:,np,nt), p%y(p%NumRadii-1)+p%y(1), p%LowRes%oXYZ, p%LowRes%Size, p%dt_low, xd%Ufarm(1:3), y%V_plane(:,np,nt), exitDir)
+            if (any(exitDir /= 0_IntKi)) then
+               if (.not. m%PlaneExitWarned(nt)) then
+                  iDim = 1
+                  do while (exitDir(iDim) == 0_IntKi)   ! first exited dimension
+                     iDim = iDim + 1
+                  end do
+                  if (exitDir(iDim) < 0_IntKi) then
+                     tmpStr12 = 'lower-most '//dimLabels(iDim)
+                  else
+                     tmpStr12 = 'upper-most '//dimLabels(iDim)
+                  end if
+                  call SetErrStat(ErrID_Warn, 'The center of wake plane #'//trim(num2lstr(np))//' of turbine #'//trim(num2lstr(nt)) &
+                     //' passed the '//trim(tmpStr12)//' boundary of the low-resolution domain at T = '//trim(num2lstr(real(n,DbKi)*p%dt_low)) &
+                     //' s, global position ('//trim(num2lstr(u%p_plane(1,np,nt)))//', '//trim(num2lstr(u%p_plane(2,np,nt)))//', ' &
+                     //trim(num2lstr(u%p_plane(3,np,nt)))//') m. Planes outside the domain are moved one plane half-width beyond the boundary.' &
+                     //' Further warnings for this turbine are suppressed.', ErrStat, ErrMsg, RoutineName)
+                  m%PlaneExitWarned(nt) = .true.
+               end if
                cycle
-            endif
+            end if
 
 
             ! Calculate y%V_plane
@@ -903,78 +924,80 @@ contains
       call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
    end function Failed
-   
-   !> Check if the center of this wwake plane has left the domain.
-   !! If a plane exits the domain, or previously exited the domain:
-   !!    -  Set warning about first time this plane leaves.
-   !!    -  For each dimension independently, set velocity component to kick it outside the domain
-   !!       -  Target distance outside boundary = D.  Use a quadratic asymptotic distance per step to approach target distance.
-   !!    -  Add background flow to keep the plane drifting
-   !! NOTE: using m%planeDomainExit(3) to track which boundary a plane crossed in each dimension.
-   !!       planeDomainExit(i): 0 = still in domain, -1 = crossed lower bound, +1 = crossed upper bound
-   !! To understand intent, consider 2 cases for mean velocity in +X direction:
-   !!    plane exits +Y boundary:
-   !!       1. plane will get a kick towards one wake diameter outside +Y boundary
-   !!       2. overall farm velocity added to keep plane drifting in +X following the target Y location (some jitter due to farm level Y velocity term)
-   !!    plane exits +X boundary (travels beyond domain end in direction of overall flow)
-   !!       1. plane will get a kick outside the end of the domain towards +X boundary plus wake diameter
-   !!       2. farm velocity added will keep trying to push this plane further downstream, but step 1. will try to force it back.
-   !!       --> effectively 1. and 2. will constantly be working against each other to hold the plane somewhere near the target location beyond +X boundary,
-   !!           but this shouldn't really matter as the plane will get dropped at some point.  Even if multiple planes end up there, it shouldn't affect
-   !!           any planes still in bounds -- so we really don't care if it jitters around at all
-   subroutine PlaneOutOfDomain(PlaneHalfWidth,p_plane,V_plane,planeDomainExit,ErrStat3,ErrMsg3)
-      real(ReKi),                intent(in   )  :: PlaneHalfWidth    !< half-width of wake plane + dr
-      real(ReKi),                intent(in   )  :: p_plane(3)        !< u%p_plane(:,np,nt)
-      real(ReKi),                intent(inout)  :: V_plane(3)        !< y%V_plane(:,np,nt)
-      integer(IntKi),            intent(inout)  :: planeDomainExit(3) !< m%planeDomainExit(:,np,nt) per-dimension flag
-      integer(IntKi),            intent(  out)  :: ErrStat3          !< Error status of the operation
-      character(ErrMsgLen),      intent(  out)  :: ErrMsg3           !< Error message if errStat /= ErrID_None
-      character(12)                             :: tmpStr12          !< for constructing error message
-      real(ReKi)                                :: D_tgt             !< target distance outside bounds
-      integer(IntKi)                            :: iDim              !< loop counter over dimensions
-      character(1), parameter                   :: dimLabels(3) = (/'X','Y','Z'/)
-
-      ! Step 1: did a plane that was in the low res domain just cross out in any dimension?
-      !        If plane crossed boundary, set message and tracking of it (check each dimension independently)
-      do iDim = 1, 3
-         if (planeDomainExit(iDim) == 0_IntKi) then
-            if (p_plane(iDim) < p%LowRes%oXYZ(iDim)) then
-               ErrStat3  = ErrID_Warn
-               tmpStr12 = 'lower-most '//dimLabels(iDim)
-               planeDomainExit(iDim) = -1_IntKi
-            elseif (p_plane(iDim) > p%LowRes%oXYZ(iDim) + p%LowRes%Size(iDim)) then
-               ErrStat3  = ErrID_Warn
-               tmpStr12 = 'upper-most '//dimLabels(iDim)
-               planeDomainExit(iDim) =  1_IntKi
-            endif
-         endif
-      end do
-      if (errStat3 == ErrID_Warn) then
-         ErrMsg3 = 'The center of wake plane #'//trim(num2lstr(np))//' for turbine #'//trim(num2lstr(nt))//' has passed the ' &
-             //tmpStr12//' boundary of the low-resolution domain. Further warnings are suppressed.'
-      endif
-
-      ! If still fully in domain, nothing to do
-      if (all(planeDomainExit == 0_IntKi)) return
-
-      ! Step 2: add background XYZ flow to keep plane drifting
-      V_plane(1:3) = V_plane(1:3) + xd%Ufarm(1:3)
-
-      ! Step 3: for each dimension where the plane is outside the boundary, set velocity component to reach target in one timestep.
-      !          example: V at -Y boundary:
-      !                      Vy = (Y_target - Y_pos) / DT
-      do iDim = 1, 3
-         if (planeDomainExit(iDim) == -1_IntKi) then
-            D_tgt = p%LowRes%oXYZ(iDim) - PlaneHalfWidth
-            V_plane(iDim) = (D_tgt - p_plane(iDim)) / real(p%dt_low,ReKi)
-         elseif (planeDomainExit(iDim) == 1_IntKi) then
-            D_tgt = p%LowRes%oXYZ(iDim) + p%LowRes%Size(iDim) + PlaneHalfWidth
-            V_plane(iDim) = (D_tgt - p_plane(iDim)) / real(p%dt_low,ReKi)
-         endif
-      end do
-
-   end subroutine PlaneOutOfDomain
 end subroutine LowResGridCalcOutput
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Check whether the center of a wake plane is outside the low-resolution domain and, if so, compute the velocity that kicks it
+!! back toward a target just beyond the boundary (issue #3537).
+!!
+!! The classification is made purely from the CURRENT plane position on every call, independently for each dimension:
+!!    exitDir(i) = -1 if p_plane(i) < oXYZ(i); +1 if p_plane(i) > oXYZ(i)+Size(i); 0 otherwise.
+!! No state is stored.  Planes are re-indexed by WakeDynamics (merging and dropping planes), so any per-index flag would
+!! end up attached to a different plane; a plane that was kicked out stays classified as outside on its own because the kick moves
+!! it a full plane half-width beyond the boundary.
+!!
+!! If any exitDir(i) /= 0:
+!!    -  V_plane is REPLACED (not added to) by the farm-level velocity Ufarm, so the plane keeps drifting with the flow and no stale
+!!       velocity from the previous time step (which belonged to a different plane) is carried over.
+!!    -  For each dimension that is outside, the component is overridden so that the plane reaches the target in ONE low-resolution
+!!       time step (not an asymptotic approach):
+!!          target = oXYZ(i) - PlaneHalfWidth  (lower)  or  oXYZ(i) + Size(i) + PlaneHalfWidth  (upper)
+!!          V_plane(i) = (target - p_plane(i)) / dt_low
+!! If the plane is inside the domain in all dimensions, V_plane is not modified.
+!!
+!! To understand intent, consider 2 cases for mean velocity in +X direction:
+!!    plane exits +Y boundary:
+!!       1. plane will get a kick towards one plane half-width outside +Y boundary
+!!       2. overall farm velocity added to keep plane drifting in +X following the target Y location (some jitter due to farm level Y velocity term)
+!!    plane exits +X boundary (travels beyond domain end in direction of overall flow)
+!!       1. plane will get a kick outside the end of the domain towards +X boundary plus plane half-width
+!!       2. the X component is set entirely by the kick, so the plane is held near that target (Ufarm only drives Y and Z).
+!!       --> planes that leave through the downstream end collect near the target location beyond the +X boundary; WakeDynamics
+!!           merges out-of-bounds planes that are close together and eventually drops them, and they do not affect any planes
+!!           still in bounds.
+subroutine WakePlaneOutOfDomain(p_plane, PlaneHalfWidth, oXYZ, Size, dt_low, Ufarm, V_plane, exitDir)
+   real(ReKi),                intent(in   )  :: p_plane(3)        !< global position of the wake plane center (u%p_plane(:,np,nt))
+   real(ReKi),                intent(in   )  :: PlaneHalfWidth    !< half-width of wake plane + dr
+   real(ReKi),                intent(in   )  :: oXYZ(3)           !< origin (lower corner) of the low-resolution domain
+   real(ReKi),                intent(in   )  :: Size(3)           !< extent of the low-resolution domain in each dimension
+   real(DbKi),                intent(in   )  :: dt_low            !< low-resolution time step
+   real(ReKi),                intent(in   )  :: Ufarm(3)          !< farm-level background velocity (xd%Ufarm)
+   real(ReKi),                intent(inout)  :: V_plane(3)        !< plane velocity (y%V_plane(:,np,nt)); only modified if outside
+   integer(IntKi),            intent(  out)  :: exitDir(3)        !< per-dimension: 0 inside, -1 below lower bound, +1 above upper bound
+   real(ReKi)                                :: D_tgt             !< target position outside bounds
+   integer(IntKi)                            :: iDim              !< loop counter over dimensions
+
+   ! Classify from the current position only
+   do iDim = 1, 3
+      if (p_plane(iDim) < oXYZ(iDim)) then
+         exitDir(iDim) = -1_IntKi
+      elseif (p_plane(iDim) > oXYZ(iDim) + Size(iDim)) then
+         exitDir(iDim) =  1_IntKi
+      else
+         exitDir(iDim) =  0_IntKi
+      end if
+   end do
+
+   ! If still fully in domain, nothing to do
+   if (all(exitDir == 0_IntKi)) return
+
+   ! Start from the background farm flow (replace, do not accumulate onto the previous output)
+   V_plane(1:3) = Ufarm(1:3)
+
+   ! For each dimension where the plane is outside the boundary, set velocity component to reach target in one timestep.
+   !    example: V at -Y boundary:  Vy = (Y_target - Y_pos) / DT
+   do iDim = 1, 3
+      if (exitDir(iDim) == -1_IntKi) then
+         D_tgt = oXYZ(iDim) - PlaneHalfWidth
+      elseif (exitDir(iDim) == 1_IntKi) then
+         D_tgt = oXYZ(iDim) + Size(iDim) + PlaneHalfWidth
+      else
+         cycle
+      end if
+      V_plane(iDim) = (D_tgt - p_plane(iDim)) / real(dt_low,ReKi)
+   end do
+
+end subroutine WakePlaneOutOfDomain
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Loop over each point of the high resolution ambient wind to compute:
@@ -1566,10 +1589,9 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! Initialize the KdTree with no active points
    call kdtree_build(m%KdT, m%AllPlanePoints(:,1:1), n_max=p%MaxPlanes*p%NumTurbines)
    
-   ! track if a plane has left the domain (all planes start in domain).
-   ! Per-dimension flag: 0 = still in domain, -1 = crossed lower bound, +1 = crossed upper bound
-   allocate(m%planeDomainExit(3,0:p%MaxPlanes-1,1:p%NumTurbines), STAT=ErrStat2);   if (Failed0('m%planeDomainExit.')) return;
-   m%planeDomainExit = 0_IntKi
+   ! Flag per turbine: the first wake-plane domain-exit warning has been issued
+   allocate(m%PlaneExitWarned(1:p%NumTurbines), STAT=ErrStat2);   if (Failed0('m%PlaneExitWarned.')) return;
+   m%PlaneExitWarned = .false.
 
    ! Read-in the ambient wind data for the initial calculate output
    call AWAE_UpdateStates(0, u, p, x, xd, z, OtherState, m, errStat2, errMsg2 ); if(Failed()) return;

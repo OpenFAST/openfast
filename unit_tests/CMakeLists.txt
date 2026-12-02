@@ -146,3 +146,15 @@ if (AMREX_READER AND BUILD_FASTFARM)
   add_dependencies(unit_tests amrex_reader_utest)     # add to the unit_tests target
 endif()
 
+if (BUILD_FASTFARM)
+  # AWAE unit tests (wake-plane domain exit)
+  add_executable(awae_utest
+    ${CMAKE_SOURCE_DIR}/modules/awae/tests/awae_utest.F90
+    ${CMAKE_SOURCE_DIR}/modules/awae/tests/test_awae_planeoutofdomain.F90
+  )
+  target_link_libraries(awae_utest awaelib nwtclibs testdrivelib)
+  # awaelib may pull in the C++ awaelib_c (AMReX); pin the linker to Fortran as for amrex_reader_utest
+  set_target_properties(awae_utest PROPERTIES LINKER_LANGUAGE Fortran)
+  add_test(NAME awae_utest COMMAND awae_utest)
+  add_dependencies(unit_tests awae_utest)
+endif()

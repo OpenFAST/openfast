@@ -170,7 +170,7 @@ IMPLICIT NONE
     TYPE(InflowWind_OutputType)  :: y_IfW_Low      !< InflowWind module outputs for the low-resolution grid [-]
     TYPE(InflowWind_OutputType) , DIMENSION(:), ALLOCATABLE  :: y_IfW_High      !< InflowWind module outputs for the high-resolution grid [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: V_amb_low_disk      !< Rotor averaged ambiend wind speed for each wind turbine (3 x nWT) [m/s]
-    INTEGER(IntKi) , DIMENSION(:,:,:), ALLOCATABLE  :: planeDomainExit      !< Per-dimension flag (0: still in domain, -1: crossed lower bound, +1: crossed upper bound) for each plane [dim,plane,turbine] [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: PlaneExitWarned      !< Flag per turbine: the first wake-plane domain-exit warning has been issued [-]
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: WakeVTK_StartN      !< VTK output index (n/WrDisSkp1) when wake plane is first written. Indices [wakenum,turbnum] [-]
   END TYPE AWAE_MiscVarType
 ! =======================
@@ -1449,17 +1449,17 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%V_amb_low_disk = SrcMiscData%V_amb_low_disk
    end if
-   if (allocated(SrcMiscData%planeDomainExit)) then
-      LB(1:3) = lbound(SrcMiscData%planeDomainExit)
-      UB(1:3) = ubound(SrcMiscData%planeDomainExit)
-      if (.not. allocated(DstMiscData%planeDomainExit)) then
-         allocate(DstMiscData%planeDomainExit(LB(1):UB(1),LB(2):UB(2),LB(3):UB(3)), stat=ErrStat2)
+   if (allocated(SrcMiscData%PlaneExitWarned)) then
+      LB(1:1) = lbound(SrcMiscData%PlaneExitWarned)
+      UB(1:1) = ubound(SrcMiscData%PlaneExitWarned)
+      if (.not. allocated(DstMiscData%PlaneExitWarned)) then
+         allocate(DstMiscData%PlaneExitWarned(LB(1):UB(1)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%planeDomainExit.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%PlaneExitWarned.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      DstMiscData%planeDomainExit = SrcMiscData%planeDomainExit
+      DstMiscData%PlaneExitWarned = SrcMiscData%PlaneExitWarned
    end if
    if (allocated(SrcMiscData%WakeVTK_StartN)) then
       LB(1:2) = lbound(SrcMiscData%WakeVTK_StartN)
@@ -1582,8 +1582,8 @@ subroutine AWAE_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%V_amb_low_disk)) then
       deallocate(MiscData%V_amb_low_disk)
    end if
-   if (allocated(MiscData%planeDomainExit)) then
-      deallocate(MiscData%planeDomainExit)
+   if (allocated(MiscData%PlaneExitWarned)) then
+      deallocate(MiscData%PlaneExitWarned)
    end if
    if (allocated(MiscData%WakeVTK_StartN)) then
       deallocate(MiscData%WakeVTK_StartN)
@@ -1649,7 +1649,7 @@ subroutine AWAE_PackMisc(RF, Indata)
       end do
    end if
    call RegPackAlloc(RF, InData%V_amb_low_disk)
-   call RegPackAlloc(RF, InData%planeDomainExit)
+   call RegPackAlloc(RF, InData%PlaneExitWarned)
    call RegPackAlloc(RF, InData%WakeVTK_StartN)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -1727,7 +1727,7 @@ subroutine AWAE_UnPackMisc(RF, OutData)
       end do
    end if
    call RegUnpackAlloc(RF, OutData%V_amb_low_disk); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%planeDomainExit); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%PlaneExitWarned); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%WakeVTK_StartN); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
