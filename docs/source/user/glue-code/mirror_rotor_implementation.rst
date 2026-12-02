@@ -39,6 +39,16 @@ clockwise problem, which is why the polars are used unchanged and why the
 angle of attack, inflow angle and lift and drag coefficients come out
 numerically identical to the clockwise machine.
 
+One geometric consequence of this is worth stating.  The local blade section
+frames are the clockwise-equivalent ones, **not** the mirror images of the
+clockwise frames: under :math:`R' = S\,R\,S` the frame's :math:`+y` row takes
+the sense opposite to the mirrored geometry.  Each section therefore operates
+as the mirror image of its tabulated airfoil, and in the cross-sectional frame
+of a mirrored blade the local :math:`+y` axis points toward the **leading**
+edge, where on a clockwise rotor it points toward the trailing edge.  The same
+sign is measured directly in the visualisation surfaces
+(:numref:`glue-code-mirror-rotor-vtk`).
+
 Quantities crossing a boundary are converted on the way in and back on the way
 out.  Inside ElastoDyn the azimuth and rotor speed states are the **physical**
 ones, so a mirrored rotor really does have a negative shaft speed about the

@@ -118,6 +118,14 @@ during normal operation regardless of rotation direction.  ``RotPwr`` and
 ``RotThrust`` are unchanged by the mirror: power is a product of two quantities
 that both flip, and thrust is along the mirror axis.
 
+One geometric convention matters for post-processing that reads node
+orientations, local-frame nodal outputs or the VTK surfaces: in the
+cross-sectional frame of a mirrored blade the local :math:`+y` axis points
+toward the **leading** edge, rather than toward the trailing edge as on a
+clockwise rotor.  Each section operates as the mirror image of its tabulated
+airfoil while its local frame keeps the clockwise sense, which is what allows
+the airfoil tables to be used verbatim.
+
 A complete, measured classification of every output channel — which are
 identical between a clockwise rotor and its mirror image, and which change
 sign — is maintained with the implementation documentation
