@@ -2774,6 +2774,13 @@ SUBROUTINE SetBladeParameters( p, BladeInData, BladeMeshData, ErrStat, ErrMsg )
 
    p%CThetaS = COS(REAL(p%ThetaS,R8Ki))
    p%SThetaS = SIN(REAL(p%ThetaS,R8Ki))
+
+   ! The aerodynamic twist mirrors for the same reason. It feeds only the trailing-edge
+   ! triad te1/te2/te3, which nothing currently consumes, so a future consumer of that
+   ! triad must not inherit a clockwise twist on a mirrored blade.
+   p%AeroTwst  = p%RotDir * p%AeroTwst
+   p%CAeroTwst = COS(p%AeroTwst)
+   p%SAeroTwst = SIN(p%AeroTwst)
    
 
 RETURN
