@@ -66,7 +66,7 @@ The flow of the flag through the code, and what changes where:
 
        AD --> AD1["Per-blade azimuth taken from<br/>the mirrored root meshes"]
        AD --> AD2["Angle of attack in the clockwise-<br/>equivalent airfoil frame"]
-       AD --> AD3["OLAF: bound circulation sign and<br/>lifting-line LE/TE mirrored per wing —<br/>mixed CW/mirrored rotors share one wake"]
+       AD --> AD3["OLAF: bound circulation sign and<br/>lifting-line LE/TE mirrored per blade —<br/>mixed CW/mirrored rotors share one wake"]
        AD --> AD5["VTK blade surfaces: airfoil section<br/>drawn as its mirror image"]
 
        ADSK --> ADSK1["Rotor speed and TSR into the coefficient<br/>table in the clockwise convention;<br/>lateral force and moment components signed"]
@@ -141,7 +141,7 @@ Where the mirror is applied
    * - OLAF free vortex wake
      - yes
      - The circulation, the angle of attack and the lifting-line geometry, per
-       wing.  The wake itself is left in the physical frame; see
+       blade.  The wake itself is left in the physical frame; see
        :ref:`glue-code-mirror-rotor-olaf`
    * - AeroDyn driver
      - yes
@@ -191,15 +191,16 @@ Within AeroDyn:
 The free wake
 -------------
 
-OLAF holds the wings of **every** rotor in one shared wake and one Biot-Savart
+OLAF holds the blades (each one a "wing" in OLAF's internals, e.g.
+``FVW_Wings.f90``) of **every** rotor in one shared wake and one Biot-Savart
 solve, so a mirrored rotor cannot be handled by reflecting the world the wake
 solver sees: a farm may mix the two directions, and both must coexist in the
-same frame.  The rotation direction is therefore carried per wing, and the wake
+same frame.  The rotation direction is therefore carried per blade, and the wake
 stays in the physical frame.  This keeps the wake visualisation, the ambient
 wind sampled along the filaments, and any circulation written to a checkpoint in
 the frame the user expects.
 
-Three things change for a mirrored wing.  The angle of attack is taken in the
+Three things change for a mirrored blade.  The angle of attack is taken in the
 clockwise-equivalent frame, so the airfoil tables are used verbatim as they are
 everywhere else.  The bound circulation reverses, because it is a pseudovector
 along a span axis that is itself a true vector.  And the lifting line's leading
