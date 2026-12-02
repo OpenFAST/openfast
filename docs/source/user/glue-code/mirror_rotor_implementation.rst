@@ -54,6 +54,7 @@ The flow of the flag through the code, and what changes where:
 
        GLUE --> ED["ElastoDyn /<br/>Simplified-ElastoDyn"]
        GLUE --> AD["AeroDyn"]
+       GLUE --> ADSK["AeroDisk"]
        GLUE --> BD["BeamDyn"]
        GLUE --> SRV["ServoDyn + DLL"]
        GLUE --> X["Refused combinations"]
@@ -66,8 +67,9 @@ The flow of the flag through the code, and what changes where:
        AD --> AD1["Per-blade azimuth taken from<br/>the mirrored root meshes"]
        AD --> AD2["Angle of attack in the clockwise-<br/>equivalent airfoil frame"]
        AD --> AD3["OLAF: bound circulation sign and<br/>lifting-line LE/TE mirrored per wing —<br/>mixed CW/mirrored rotors share one wake"]
-       AD --> AD4["AeroDisk: lateral force and<br/>moment components signed"]
        AD --> AD5["VTK blade surfaces: airfoil section<br/>drawn as its mirror image"]
+
+       ADSK --> ADSK1["Rotor speed and TSR into the coefficient<br/>table in the clockwise convention;<br/>lateral force and moment components signed"]
 
        BD --> BD1["Blade mass/stiffness transformed on<br/>read: M' = T M T', T = diag(1,-1,1,-1,1,-1)<br/>root motion follows ElastoDyn"]
 
@@ -89,8 +91,9 @@ Where the mirror is applied
      - Where the transformation happens
    * - Glue code
      - yes
-     - Reads ``MirrorRotor`` and distributes it to ElastoDyn, AeroDyn and
-       BeamDyn; holds the restrictions listed below; and carries the whole
+     - Reads ``MirrorRotor`` and distributes it to ElastoDyn,
+       SimplifiedElastoDyn, AeroDyn, AeroDisk and BeamDyn at initialisation;
+       holds the restrictions listed below; and carries the whole
        ElastoDyn-to-ServoDyn presentation layer
    * - ServoDyn
      - **no**
