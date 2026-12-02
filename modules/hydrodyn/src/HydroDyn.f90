@@ -6,7 +6,8 @@
 ! "HydroDyn" (in HydroDyn_*) should be replaced with the module name or an abbreviation of it. Example: HD
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2013-2015  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of HydroDyn.
 !
@@ -396,7 +397,7 @@ SUBROUTINE HydroDyn_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, I
             ! Initialize parameters and input/output arrays associated with generalized DOF
             call AllocAry( p%NAddDOF , p%NBody, 'p%NAddDOF' , ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
             call AllocAry( p%BDOFStrt, p%NBody, 'p%BDOFStrt', ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-            p%NAddDOF   = InputFileData%WAMIT%NAddDOF
+            p%NAddDOF   = InputFileData%NAddDOF
             p%NDOF      = 0_IntKi
             do iBody = 1, p%NBody
                p%BDOFStrt(iBody) = p%NDOF + 1_IntKi

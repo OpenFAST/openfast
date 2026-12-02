@@ -1,6 +1,7 @@
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2013-2016  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of SubDyn.
 !
@@ -906,7 +907,7 @@ end subroutine StoreNodesRelPos
 
 
 !------------------------------------------------------------------------------------------------------
-!> Set Element properties p%ElemProps, different properties are set depening on element type..
+!> Set Element properties p%ElemProps, different properties are set depending on element type.
 SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
    TYPE(SD_InitType),            INTENT(IN   ) :: Init
    TYPE(SD_ParameterType),       INTENT(INOUT) :: p
@@ -922,6 +923,8 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
    REAL(ReKi)               :: L                         ! length of the element
    REAL(ReKi)               :: r1, r2, t, Ixx, Iyy, Jzz, Jt, A, kappa, kappa_x, kappa_y, nu, ratio, ratioSq, D_inner, D_outer
    REAL(ReKi)               :: k11, k12, k13, k14, k15, k16, k22, k23, k24, k25, k26, k33, k34, k35, k36, k44, k45, k46, k55, k56, k66
+   REAL(FEKi)               :: Rz(3, 3)     ! rotation matrix about the global z-axis
+   REAL(ReKi)               :: theta        ! rotation angle (radians) about the global z-axis
    LOGICAL                  :: shear
    INTEGER(IntKi)           :: eType !< Member type
    REAL(ReKi)               :: Point1(3), Point2(3), spin ! (x,y,z) positions of two nodes making up an element and the element spin angle about its axis
@@ -929,15 +932,15 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
    CHARACTER(ErrMsgLen)     :: ErrMsg2
    ErrMsg  = ""
    ErrStat = ErrID_None
-   
+
    ALLOCATE( p%ElemProps(Init%NElem), STAT=ErrStat2); ErrMsg2='Error allocating p%ElemProps'
    if(Failed()) return
-   
+
    ! Loop over all elements and set ElementProperties
    do I = 1, Init%NElem
       N1 = p%Elems(I, 2)
       N2 = p%Elems(I, 3)
-      
+
       P1    = p%Elems(I, iMProp  )
       P2    = p%Elems(I, iMProp+1)
       eType = p%Elems(I, iMType)
@@ -948,9 +951,9 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
       Point1 = Init%Nodes(N1,2:4)
       Point2 = Init%Nodes(N2,2:4)
 
-      if (iDirCos/=-1) then    ! Spring element only
+      if (iDirCos/=-1) then    ! Use the user-specified direction cosine matrix for a spring
          CALL GetDirCos(Point1, Point2, spin, eType, DirCos, L, ErrStat2, ErrMsg2); if(Failed()) return ! sets L
-         
+
          ! overwrites direction cosines
          DirCos(1, 1) =  Init%COSMs(iDirCos, 2)
          DirCos(2, 1) =  Init%COSMs(iDirCos, 3)
@@ -966,7 +969,17 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
          CALL GetDirCos(Point1, Point2, spin, eType, DirCos, L, ErrStat2, ErrMsg2); if(Failed()) return ! L and DirCos
       endif
 
-
+      ! Apply rotation about the global z-axis if SubRotateZ is non-zero for spring elements
+      IF ( eType == idMemberSpring .AND. .NOT. EqualRealNos(Init%SubRotateZ, 0.0_ReKi) ) THEN
+         theta = PI * Init%SubRotateZ / 180.0_ReKi ! convert SubRotateZ from degrees to radians
+         Rz = 0.0_FEKi
+         Rz(1, 1) = COS(theta)
+         Rz(1, 2) = -SIN(theta)
+         Rz(2, 1) =  SIN(theta)
+         Rz(2, 2) =  COS(theta)
+         Rz(3, 3) = 1.0_FEKi
+         DirCos = MATMUL(Rz, DirCos)
+      END IF
 
       p%ElemProps(i)%eType  = eType
       p%ElemProps(i)%Length = L
@@ -1004,7 +1017,7 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
       p%ElemProps(i)%k55     = -9.99e+36
       p%ElemProps(i)%k56     = -9.99e+36
       p%ElemProps(i)%k66     = -9.99e+36
-  
+
       ! --- Properties that are specific to some elements
       if (eType==idMemberBeamCirc) then
          E   = Init%PropsBC(P1, 2) ! TODO E2
@@ -1032,8 +1045,8 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
             kappa = 0
          elseif( Init%FEMMod == 3 ) then ! uniform Timoshenko
             Shear = .true.
-          ! kappa = 0.53            
-            ! equation 13 (Steinboeck et al) in SubDyn Theory Manual 
+          ! kappa = 0.53
+            ! equation 13 (Steinboeck et al) in SubDyn Theory Manual
             nu = E / (2.0_ReKi*G) - 1.0_ReKi
             D_outer = 2.0_ReKi * r1  ! average (outer) diameter
             D_inner = D_outer - 2*t  ! remove 2x thickness to get inner diameter
@@ -1182,7 +1195,7 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
          endif
          p%ElemProps(i)%Area   = 1                       ! Arbitrary set to 1
          p%ElemProps(i)%YoungE = Init%PropsC(P1, 2)/1    ! Young's modulus, E=EA/A  [N/m^2]
-         p%ElemProps(i)%Rho    = Init%PropsC(P1, 3)      ! Material density [kg/m3]
+         p%ElemProps(i)%Rho    = Init%PropsC(P1, 3)      ! Mass per unit length [kg/m] (Area=1)
          p%ElemProps(i)%T0     = Init%PropsC(P1, 4)      ! Pretension force [N]
          p%ElemProps(i)%D      = min(sqrt(1/Pi)*4, L*0.05_ReKi) ! For plotting only
 
@@ -1191,7 +1204,7 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
             print*,'Member',I,'is a rigid link'
          endif
          p%ElemProps(i)%Area   = 1                  ! Arbitrary set to 1
-         p%ElemProps(i)%Rho    = Init%PropsR(P1, 2)
+         p%ElemProps(i)%Rho    = Init%PropsR(P1, 2)      ! Mass per unit length [kg/m] (Area=1)
          p%ElemProps(i)%D      = min(sqrt(1/Pi)*4, L*0.05_ReKi) ! For plotting only
 
       else if (eType==idMemberSpring) then
@@ -1221,7 +1234,7 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
          p%ElemProps(i)%k55  = Init%PropsS(P1,20)
          p%ElemProps(i)%k56  = Init%PropsS(P1,21)
          p%ElemProps(i)%k66  = Init%PropsS(P1,22)
-         
+
       else
          ! Should not happen
          print*,'Element type unknown',eType
@@ -1230,10 +1243,10 @@ SUBROUTINE SetElementProperties(Init, p, ErrStat, ErrMsg)
    enddo ! I end loop over elements
 CONTAINS
    LOGICAL FUNCTION Failed()
-        call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SetElementProperties') 
+        call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SetElementProperties')
         Failed =  ErrStat >= AbortErrLev
    END FUNCTION Failed
-END SUBROUTINE SetElementProperties 
+END SUBROUTINE SetElementProperties
 
 
 !> Distribute global DOF indices corresponding to Nodes, Elements, BCs, Reactions
@@ -2592,27 +2605,44 @@ logical function isFloating(Init, p)
    enddo
 end function isFloating
 
+!> Length over which the element mass is distributed.
+!! Cables: "rest length" L0=Le/(1+eps0) for which pretension would be 0. Other elements: element length Le.
+real(FEKi) function ElemMassLength(ep)
+   TYPE(ElemPropType), INTENT(IN) :: eP        !< Element Property
+   REAL(FEKi) :: Eps0
+   if (ep%eType==idMemberCable) then
+      Eps0 = ep%T0/(ep%YoungE*ep%Area)
+      ElemMassLength = ep%Length/(1+Eps0)
+   else
+      ElemMassLength = ep%Length
+   endif
+end function ElemMassLength
+
+!> Density used for the element self-weight (applied over the element length Le),
+!! such that the element weight is consistent with the element mass from ElemM (rho*A*L0 for cables).
+real(ReKi) function ElemGravityRho(ep)
+   TYPE(ElemPropType), INTENT(IN) :: eP        !< Element Property
+   if (ep%eType==idMemberCable) then
+      ElemGravityRho = real(ep%rho * ElemMassLength(ep) / ep%Length, ReKi)
+   else
+      ElemGravityRho = ep%rho
+   endif
+end function ElemGravityRho
+
 SUBROUTINE ElemM(ep, Me)
    TYPE(ElemPropType), INTENT(IN) :: eP        !< Element Property
    REAL(FEKi), INTENT(OUT)        :: Me(12, 12)
-   REAL(FEKi) :: L0, Eps0
    if (ep%eType==idMemberBeamCirc .or. ep%eType==idMemberBeamRect .or. ep%eType==idMemberBeamArb) then
       !Calculate Ke, Me to be used for output
       CALL ElemM_Beam(eP%Area, eP%Length, eP%Ixx, eP%Iyy, eP%Jzz,  eP%rho, eP%DirCos, Me)
 
    else if (ep%eType==idMemberCable) then
-      Eps0 = ep%T0/(ep%YoungE*ep%Area)
-      L0   = ep%Length/(1+Eps0)  ! "rest length" for which pretension would be 0
-      CALL ElemM_Cable(ep%Area, L0, ep%rho, ep%DirCos, Me)
+      CALL ElemM_Rod(ep%Area, ElemMassLength(ep), ep%rho, ep%DirCos, Me) ! Mass based on rest length L0
 
    else if (ep%eType==idMemberRigid) then
-      if ( EqualRealNos(eP%rho, 0.0_ReKi) ) then
-         Me=0.0_FEKi
-      else
-         CALL ElemM_Cable(ep%Area, real(ep%Length,FEKi), ep%rho, ep%DirCos, Me)
-         !CALL ElemM_(A, L, rho, DirCos, Me)
-      endif
-   
+      ! Straight 2-node bar/rod consistent mass (thin-rod rigid-body inertia); shared with cables. Zero if rho=0.
+      CALL ElemM_Rod(ep%Area, real(ep%Length,FEKi), ep%rho, ep%DirCos, Me)
+
    else if (ep%eType==idMemberSpring) then
          Me=0.0_FEKi     ! Spring element has no mass associated. Consider using a lumped mass at JointID, if desired.
    endif   
@@ -2652,7 +2682,7 @@ SUBROUTINE ElemF(ep, gravity, Fg, Fo)
    else if (ep%eType==idMemberSpring) then
       Fo(1:12)=0.0_FEKi  
    endif
-   CALL ElemG( eP%Area, eP%Length, eP%rho, eP%DirCos, Fg, gravity )
+   CALL ElemG( eP%Area, eP%Length, ElemGravityRho(eP), eP%DirCos, Fg, gravity )
 END SUBROUTINE ElemF
 
 !> Return skew symmetric matrix
