@@ -19,6 +19,7 @@ typedef  ^  MeshAuxDataType  INTEGER  NodeIDs   {:}           -  -  "Node IDs as
 typedef  ^  MeshAuxDataType  INTEGER  ElmIDs    {:}{:}        -  -  "Element IDs connected to each NodeIDs; max 10 elements"
 typedef  ^  MeshAuxDataType  INTEGER  ElmNds    {:}{:}        -  -  "Flag to indicate 1st or 2nd node of element for each ElmIDs"
 typedef  ^  MeshAuxDataType  R8Ki     Ke        {:}{:}{:}{:}  -  -  "Mass matrix connected to each joint element for outAll output"
+typedef  ^  MeshAuxDataType  R8Ki     Me        {:}{:}{:}{:}  -  -  "Element consistent mass matrix connected to each joint element for member output"
 typedef  ^  MeshAuxDataType  R8Ki     Fg        {:}{:}{:}     -  -  "Gravity load vector connected to each joint element for requested member output"
 typedef  ^  MeshAuxDataType  LOGICAL  extrap    {:}           -  -  "Whether to extrapolate force; true for member end nodes if member has more than 1 element"
 

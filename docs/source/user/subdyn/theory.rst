@@ -2447,30 +2447,32 @@ By convention, the 6-vector is multiplied by -1 for the first node and +1 for th
          ,\quad
          F_{6}^{n_2}  = + ( F_{k,12}^e(7:12) - F_{eq,12}^e(7:12) )
 
-where :math:`F_{eq,12}^e` contains the equivalent (fixed-end) nodal moments of the distributed loads that act along the element, namely its self-weight and
-its inertial (d'Alembert) load. For a beam element of length :math:`L_e`, cross-section area :math:`A_z`, density :math:`\rho`, and unit axis vector
-:math:`\hat{t}` (third column of :math:`D_c`), the distributed load per unit length at the two end nodes is:
+where :math:`F_{eq,12}^e` contains the equivalent nodal moments of the distributed loads that act along the element, namely its self-weight and
+its inertial (d'Alembert) load. They are obtained from the element mass matrix in the global frame, [*m*] (Eq. :eq:`me1`), which is the same matrix
+used to assemble the system mass matrix. The 12-vector of gravity minus nodal accelerations of the element is:
 
 .. math:: :label: wInertia
 
-   w_k = \rho A_z \left( g - R_{g2b}\, \ddot{u}_k \right), \qquad k=1,2
+   a_{12}^e = G_{12} - R_{g2b,12}\, \ddot{U}_{12}^e
 
-where :math:`g` is the gravity vector, :math:`\ddot{u}_k` is the total translational acceleration of node *k* in the global frame (Guyan or rigid-body
-motion plus the elastic C-B contribution), and both terms are resolved in the frame of :math:`[k] U_e`: the global frame for a fixed-bottom
-structure (:math:`R_{g2b}=I`), and the rigid-body frame for a floating structure. Assuming that the load varies linearly between the two nodes,
-the fixed-end moments are:
+where :math:`\ddot{U}_{12}^e` contains the translational and rotational accelerations of the two element nodes in the global frame (Guyan or
+rigid-body motion plus the elastic C-B contribution), :math:`G_{12}` contains the gravity vector at the translational degrees of freedom (1:3 and 7:9)
+and zeros at the rotational ones, and :math:`R_{g2b,12}` is the 12x12 block-diagonal matrix built from :math:`R_{g2b}`. Both terms are resolved in the
+frame of :math:`[k] U_e`: the global frame for a fixed-bottom structure (:math:`R_{g2b}=I`), and the rigid-body frame for a floating structure.
+The equivalent nodal moments are the rotational rows of the resulting consistent load vector:
 
 .. math:: :label: Feq_moments
 
-   F_{eq,12}^e(4:6) = \frac{L_e^2}{60}\, \hat{t} \times \left( 3 w_1 + 2 w_2 \right)
+   F_{eq,12}^e(4:6) = \left( [m]\, a_{12}^e \right)(4:6)
    ,\qquad
-   F_{eq,12}^e(10:12) = -\frac{L_e^2}{60}\, \hat{t} \times \left( 2 w_1 + 3 w_2 \right)
+   F_{eq,12}^e(10:12) = \left( [m]\, a_{12}^e \right)(10:12)
 
-These moments are recomputed at every time step and transformed to the element coordinate system together with :math:`[k] U_e`. For a uniform
-load (:math:`w_1=w_2`), they reduce to the classical :math:`\pm L_e^2/12` fixed-end moments, and for a structure at rest they reduce to the
-self-weight moments of Eq. :eq:`FG`. Including the inertial load is necessary for the nodal moments to be consistent with the deflected shape
-whenever the structure accelerates, in particular for floating structures: in free fall, for instance, the self-weight and inertial loads cancel,
-and the member loads vanish. Note that other external
+These moments are recomputed at every time step and transformed to the element coordinate system together with :math:`[k] U_e`. For a structure at rest,
+they reduce to the classical :math:`\pm \rho A_z g L_e^2/12` self-weight moments of Eq. :eq:`FG`. Because the same element mass matrix appears in the equations
+of motion, the nodal moments are consistent with the nodal equilibrium of the finite-element model whenever the structure accelerates, including the
+contributions of the rotational accelerations and rotary inertia. For example, the moment reported at a free end with no applied moment vanishes when all
+modes are retained or when the static improvement method is used (apart from the modal damping forces), and in free fall the self-weight and inertial
+loads cancel so that the member loads vanish. Note that other external
 load components, such as hydrodynamic and hydrostatic loads, are mapped to SubDyn as simple lumped nodal loads without additional equivalent moments; therefore, no correction
 is required. The equivalent forces of the distributed loads are omitted in :math:`F_{eq,12}^e` because the reconstruction of nodal forces is done using element averaging (interpolation)
 and extrapolation instead as explained below. This method provides better reconstruction of member forces due to distributed external loads, such as those from HydroDyn, which
