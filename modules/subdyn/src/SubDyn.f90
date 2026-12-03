@@ -3613,6 +3613,8 @@ SUBROUTINE GetUFulls(u, p, x, m, ErrStat, ErrMsg)
 
    ! Local variables
    INTEGER(IntKi)               :: iSDNode
+   INTEGER(IntKi)               :: iRot         ! Index of the first DOF of a rotational triplet in DOFList
+   INTEGER(IntKi)               :: IR(3)        ! DOF indices of a rotational triplet
    INTEGER(IntKi), pointer      :: DOFList(:)
    REAL(R8Ki)                   :: DCM(3,3)     ! Orientation matrix of small elastic nodal rotation
    REAL(ReKi), dimension(3)     :: RBVel, RBAcc ! Rigid-body translational velocity and acceleration
@@ -3718,23 +3720,27 @@ SUBROUTINE GetUFulls(u, p, x, m, ErrStat, ErrMsg)
 
          ! Full displacements CB-rotated + Guyan (KEEP ME) >>> Rotate All
          m%U_full_NS    (DOFList(1:3)) = matmul(Rb2g, m%U_full_NS    (DOFList(1:3))) + duP(1:3)
-         CALL SmllRotTrans('Nodal rotation',m%U_full_NS(DOFList(4)),m%U_full_NS(DOFList(5)),m%U_full_NS(DOFList(6)),DCM,'',ErrStat2,ErrMsg2); if(Failed()) return
-         m%U_full_NS    (DOFList(4:6)) = EulerExtractZYX( matmul(DCM,Rg2b) )
-
          m%U_full       (DOFList(1:3)) = matmul(Rb2g, m%U_full       (DOFList(1:3))) + duP(1:3)
-         CALL SmllRotTrans('Nodal rotation',m%U_full(DOFList(4)),m%U_full(DOFList(5)),m%U_full(DOFList(6)),DCM,'',ErrStat2,ErrMsg2); if(Failed()) return
-         m%U_full       (DOFList(4:6)) = EulerExtractZYX( matmul(DCM,Rg2b) )
 
          rIP(1:3)    = m%U_full_NS(DOFList(1:3)) - m%u_TP(1:3) + rIP0   ! X_j-X_TP1 = (X_j-X_j^0) - (X_TP1-X_TP1^0) + (X_j^0-X_TP1^0)
          Om_X_r(1:3) = cross_product(Om, rIP)
 
          vP(1:3)     = RBVel + Om_X_r
          m%U_full_dot   (DOFList(1:3)) = matmul(Rb2g, m%U_full_dot   (DOFList(1:3))) + vP(1:3)
-         m%U_full_dot   (DOFList(4:6)) = matmul(Rb2g, m%U_full_dot   (DOFList(4:6))) + Om(1:3)
 
          aP(1:3)     = RBAcc + cross_product(OmD, rIP) - cross_product(Om, Om_X_r) + 2.0 * CROSS_PRODUCT( Om, m%U_full_dot   (DOFList(1:3)) - RBVel )
          m%U_full_dotdot(DOFList(1:3)) = matmul(Rb2g, m%U_full_dotdot(DOFList(1:3))) + aP(1:3)
-         m%U_full_dotdot(DOFList(4:6)) = matmul(Rb2g, m%U_full_dotdot(DOFList(4:6))) + OmD(1:3) + CROSS_PRODUCT(Om, m%U_full_dot(DOFList(4:6)))
+
+         ! Revolute, universal, and spherical joints have one rotational triplet per connected element
+         do iRot = 4, size(DOFList)-2, 3
+            IR = DOFList(iRot:iRot+2)
+            CALL SmllRotTrans('Nodal rotation',m%U_full_NS(IR(1)),m%U_full_NS(IR(2)),m%U_full_NS(IR(3)),DCM,'',ErrStat2,ErrMsg2); if(Failed()) return
+            m%U_full_NS    (IR) = EulerExtractZYX( matmul(DCM,Rg2b) )
+            CALL SmllRotTrans('Nodal rotation',m%U_full(IR(1)),m%U_full(IR(2)),m%U_full(IR(3)),DCM,'',ErrStat2,ErrMsg2); if(Failed()) return
+            m%U_full       (IR) = EulerExtractZYX( matmul(DCM,Rg2b) )
+            m%U_full_dot   (IR) = matmul(Rb2g, m%U_full_dot   (IR)) + Om(1:3)
+            m%U_full_dotdot(IR) = matmul(Rb2g, m%U_full_dotdot(IR)) + OmD(1:3) + CROSS_PRODUCT(Om, m%U_full_dot(IR))
+         enddo
 
       enddo
 
