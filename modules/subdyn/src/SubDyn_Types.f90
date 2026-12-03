@@ -47,6 +47,7 @@ IMPLICIT NONE
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: ElmIDs      !< Element IDs connected to each NodeIDs; max 10 elements [-]
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: ElmNds      !< Flag to indicate 1st or 2nd node of element for each ElmIDs [-]
     REAL(R8Ki) , DIMENSION(:,:,:,:), ALLOCATABLE  :: Ke      !< Mass matrix connected to each joint element for outAll output [-]
+    REAL(R8Ki) , DIMENSION(:,:,:,:), ALLOCATABLE  :: Me      !< Element consistent mass matrix connected to each joint element for member output [-]
     REAL(R8Ki) , DIMENSION(:,:,:), ALLOCATABLE  :: Fg      !< Gravity load vector connected to each joint element for requested member output [-]
     LOGICAL , DIMENSION(:), ALLOCATABLE  :: extrap      !< Whether to extrapolate force; true for member end nodes if member has more than 1 element [-]
   END TYPE MeshAuxDataType
@@ -282,6 +283,7 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: PhiL_T      !< Transpose of Matrix of C-B  modes [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: PhiLInvOmgL2      !< Matrix of C-B  modes times the inverse of OmegaL**2 (Phi_L*(Omg**2)^-1) [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: KLLm1      !< KLL^{-1}, inverse of matrix KLL, for static solve only [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SLG      !< SIM response of truncated modes to Guyan acceleration, KLL^{-1} (MLL PhiR + MLR) TI G - PhiM KMM^{-1} MmB, size nL x nDOFL_TP [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: TI      !< Matrix to calculate TP reference point reaction at top of structure [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: TIreact      !< Matrix to calculate single point reaction at base of structure [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: GMat      !< Matrix to convert the first 6 Guyan modes to rigid-body modes [-]
@@ -558,6 +560,18 @@ subroutine SD_CopyMeshAuxDataType(SrcMeshAuxDataTypeData, DstMeshAuxDataTypeData
       end if
       DstMeshAuxDataTypeData%Ke = SrcMeshAuxDataTypeData%Ke
    end if
+   if (allocated(SrcMeshAuxDataTypeData%Me)) then
+      LB(1:4) = lbound(SrcMeshAuxDataTypeData%Me)
+      UB(1:4) = ubound(SrcMeshAuxDataTypeData%Me)
+      if (.not. allocated(DstMeshAuxDataTypeData%Me)) then
+         allocate(DstMeshAuxDataTypeData%Me(LB(1):UB(1),LB(2):UB(2),LB(3):UB(3),LB(4):UB(4)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMeshAuxDataTypeData%Me.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMeshAuxDataTypeData%Me = SrcMeshAuxDataTypeData%Me
+   end if
    if (allocated(SrcMeshAuxDataTypeData%Fg)) then
       LB(1:3) = lbound(SrcMeshAuxDataTypeData%Fg)
       UB(1:3) = ubound(SrcMeshAuxDataTypeData%Fg)
@@ -606,6 +620,9 @@ subroutine SD_DestroyMeshAuxDataType(MeshAuxDataTypeData, ErrStat, ErrMsg)
    if (allocated(MeshAuxDataTypeData%Ke)) then
       deallocate(MeshAuxDataTypeData%Ke)
    end if
+   if (allocated(MeshAuxDataTypeData%Me)) then
+      deallocate(MeshAuxDataTypeData%Me)
+   end if
    if (allocated(MeshAuxDataTypeData%Fg)) then
       deallocate(MeshAuxDataTypeData%Fg)
    end if
@@ -626,6 +643,7 @@ subroutine SD_PackMeshAuxDataType(RF, Indata)
    call RegPackAlloc(RF, InData%ElmIDs)
    call RegPackAlloc(RF, InData%ElmNds)
    call RegPackAlloc(RF, InData%Ke)
+   call RegPackAlloc(RF, InData%Me)
    call RegPackAlloc(RF, InData%Fg)
    call RegPackAlloc(RF, InData%extrap)
    if (RegCheckErr(RF, RoutineName)) return
@@ -646,6 +664,7 @@ subroutine SD_UnPackMeshAuxDataType(RF, OutData)
    call RegUnpackAlloc(RF, OutData%ElmIDs); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%ElmNds); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Ke); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%Me); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Fg); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%extrap); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -2683,6 +2702,18 @@ subroutine SD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstParamData%KLLm1 = SrcParamData%KLLm1
    end if
+   if (allocated(SrcParamData%SLG)) then
+      LB(1:2) = lbound(SrcParamData%SLG)
+      UB(1:2) = ubound(SrcParamData%SLG)
+      if (.not. allocated(DstParamData%SLG)) then
+         allocate(DstParamData%SLG(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%SLG.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%SLG = SrcParamData%SLG
+   end if
    if (allocated(SrcParamData%TI)) then
       LB(1:2) = lbound(SrcParamData%TI)
       UB(1:2) = ubound(SrcParamData%TI)
@@ -3283,6 +3314,9 @@ subroutine SD_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%KLLm1)) then
       deallocate(ParamData%KLLm1)
    end if
+   if (allocated(ParamData%SLG)) then
+      deallocate(ParamData%SLG)
+   end if
    if (allocated(ParamData%TI)) then
       deallocate(ParamData%TI)
    end if
@@ -3495,6 +3529,7 @@ subroutine SD_PackParam(RF, Indata)
    call RegPackAlloc(RF, InData%PhiL_T)
    call RegPackAlloc(RF, InData%PhiLInvOmgL2)
    call RegPackAlloc(RF, InData%KLLm1)
+   call RegPackAlloc(RF, InData%SLG)
    call RegPackAlloc(RF, InData%TI)
    call RegPackAlloc(RF, InData%TIreact)
    call RegPackAlloc(RF, InData%GMat)
@@ -3696,6 +3731,7 @@ subroutine SD_UnPackParam(RF, OutData)
    call RegUnpackAlloc(RF, OutData%PhiL_T); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%PhiLInvOmgL2); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%KLLm1); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SLG); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%TI); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%TIreact); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%GMat); if (RegCheckErr(RF, RoutineName)) return
