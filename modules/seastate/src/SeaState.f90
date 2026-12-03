@@ -228,46 +228,42 @@ SUBROUTINE SeaSt_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Init
       m%LastIndWave = 1
 
       
-      IF ( InputFileData%WaveMod /= WaveMod_ExtFull ) THEN
-   
-            !----------------------------------
-            ! Initialize Waves2 module
-            !----------------------------------
-         IF (InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF ) THEN
-            CALL Waves2_Init(InputFileData%Waves2, Waves2_InitOut, p%WaveField, ErrStat2, ErrMsg2 ); if(Failed()) return;
+         !----------------------------------
+         ! Initialize Waves2 module
+         !----------------------------------
+      IF (InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF ) THEN
+         CALL Waves2_Init(InputFileData%Waves2, Waves2_InitOut, p%WaveField, ErrStat2, ErrMsg2 ); if(Failed()) return;
 
-            ! The acceleration, velocity, and dynamic pressures will get added to the parts passed to the morrison module later...
-            ! Difference frequency results
-            IF ( InputFileData%Waves2%WvDiffQTFF ) THEN
-               ! Dynamic pressure -- difference frequency terms  ! WaveDynP = WaveDynP + WaveDynP2D
-               CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2D,'WaveDynP_D', ErrStat2, ErrMsg2); if(Failed()) return;
+         ! The acceleration, velocity, and dynamic pressures will get added to the parts passed to the morrison module later...
+         ! Difference frequency results
+         IF ( InputFileData%Waves2%WvDiffQTFF ) THEN
+            ! Dynamic pressure -- difference frequency terms  ! WaveDynP = WaveDynP + WaveDynP2D
+            CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2D,'WaveDynP_D', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle velocity -- difference frequency terms  ! WaveVel = WaveVel + WaveVel2D
-               CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2D,'WaveVel_D', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Particle velocity -- difference frequency terms  ! WaveVel = WaveVel + WaveVel2D
+            CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2D,'WaveVel_D', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle acceleration -- difference frequency terms  ! WaveAcc = WaveAcc + WaveAcc2D
-               CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2D,'WaveAcc_D', ErrStat2, ErrMsg2); if(Failed()) return;
-            ENDIF ! second order wave kinematics difference frequency results
+            ! Particle acceleration -- difference frequency terms  ! WaveAcc = WaveAcc + WaveAcc2D
+            CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2D,'WaveAcc_D', ErrStat2, ErrMsg2); if(Failed()) return;
+         ENDIF ! second order wave kinematics difference frequency results
 
-               ! Sum frequency results
-            IF ( InputFileData%Waves2%WvSumQTFF ) THEN
-               ! Dynamic pressure -- sum frequency terms  ! WaveDynP = WaveDynP + WaveDynP2S
-               CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2S,'WaveDynP_S', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Sum frequency results
+         IF ( InputFileData%Waves2%WvSumQTFF ) THEN
+            ! Dynamic pressure -- sum frequency terms  ! WaveDynP = WaveDynP + WaveDynP2S
+            CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2S,'WaveDynP_S', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle velocity -- sum frequency terms  ! WaveVel = WaveVel + WaveVel2S
-               CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2S,'WaveVel_S', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Particle velocity -- sum frequency terms  ! WaveVel = WaveVel + WaveVel2S
+            CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2S,'WaveVel_S', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle acceleration -- sum frequency terms  ! WaveAcc = WaveAcc + WaveAcc2S
-               ! Note: MacCamy-Fuchs scaled accleration should not contain second-order contributions
-               CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2S,'WaveAcc_S', ErrStat2, ErrMsg2); if(Failed()) return;
-            ENDIF ! second order wave kinematics sum frequency results
-            
-         ELSE
-            ! these need to be set to zero since we don't have a UseWaves2 flag:
-            InputFileData%Waves2%NWaveElevGrid  = 0
-         ENDIF ! InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF 
-   
-      END IF  ! Check for WaveMod = 6 (WaveMod_ExtFull)
+            ! Particle acceleration -- sum frequency terms  ! WaveAcc = WaveAcc + WaveAcc2S
+            ! Note: MacCamy-Fuchs scaled accleration should not contain second-order contributions
+            CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2S,'WaveAcc_S', ErrStat2, ErrMsg2); if(Failed()) return;
+         ENDIF ! second order wave kinematics sum frequency results
+         
+      ELSE
+         ! these need to be set to zero since we don't have a UseWaves2 flag:
+         InputFileData%Waves2%NWaveElevGrid  = 0
+      ENDIF ! InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF 
 
          ! Create the Output file if requested      
       p%OutSwtch      = InputFileData%OutSwtch 
