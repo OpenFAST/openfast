@@ -2000,6 +2000,16 @@ SUBROUTINE WAMIT_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat, Er
                                 z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn_y, m%SS_Exctn, ErrStat2, ErrMsg2 )
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
          m%F_Waves1  (:) = m%SS_Exctn_y%y
+         ! The state-space excitation output is in the heading frame (as for ExctnMod=1): transform it to the inertial frame
+         do iBody = 1, p%NBody
+            indxStart = p%BDOFStrt(iBody)
+            call hiFrameTransform( h2i, u%PtfmRefY, m%F_Waves1(indxStart:indxStart+2), tmpVec3, ErrStat2, ErrMsg2 )
+            call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+            m%F_Waves1(indxStart:indxStart+2) = tmpVec3
+            call hiFrameTransform( h2i, u%PtfmRefY, m%F_Waves1(indxStart+3:indxStart+5), tmpVec3, ErrStat2, ErrMsg2 )
+            call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+            m%F_Waves1(indxStart+3:indxStart+5) = tmpVec3
+         end do
          
       end if
       
