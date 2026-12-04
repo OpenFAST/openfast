@@ -34,16 +34,18 @@ module RigidDyn_IO
    integer(IntKi), parameter :: OutK_Body = 1, OutK_Sensor = 2, OutK_Joint = 3, OutK_System = 4
 
    ! Output quantity names (upper case, without the B<n>/S<n>/J<n> prefix) and units
-   character(8), parameter :: BodyQty(34) = [character(8) :: &
+   character(8), parameter :: BodyQty(40) = [character(8) :: &
       'TDXI', 'TDYI', 'TDZI', 'ROLL', 'PITCH', 'YAW', 'Q0', 'Q1', 'Q2', 'Q3', &
       'TVXI', 'TVYI', 'TVZI', 'RVXI', 'RVYI', 'RVZI', 'RVXB', 'RVYB', 'RVZB', &
       'TAXI', 'TAYI', 'TAZI', 'RAXI', 'RAYI', 'RAZI', &
-      'CGTDXI', 'CGTDYI', 'CGTDZI', 'CGTVXI', 'CGTVYI', 'CGTVZI', 'CGTAXI', 'CGTAYI', 'CGTAZI']
-   character(10), parameter :: BodyUnt(34) = [character(10) :: &
+      'CGTDXI', 'CGTDYI', 'CGTDZI', 'CGTVXI', 'CGTVYI', 'CGTVZI', 'CGTAXI', 'CGTAYI', 'CGTAZI', &
+      'LOCKFXI', 'LOCKFYI', 'LOCKFZI', 'LOCKMXI', 'LOCKMYI', 'LOCKMZI']
+   character(10), parameter :: BodyUnt(40) = [character(10) :: &
       '(m)', '(m)', '(m)', '(deg)', '(deg)', '(deg)', '(-)', '(-)', '(-)', '(-)', &
       '(m/s)', '(m/s)', '(m/s)', '(deg/s)', '(deg/s)', '(deg/s)', '(deg/s)', '(deg/s)', '(deg/s)', &
       '(m/s^2)', '(m/s^2)', '(m/s^2)', '(deg/s^2)', '(deg/s^2)', '(deg/s^2)', &
-      '(m)', '(m)', '(m)', '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)']
+      '(m)', '(m)', '(m)', '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)', &
+      '(N)', '(N)', '(N)', '(N-m)', '(N-m)', '(N-m)']
    character(8), parameter :: SnsQty(21) = [character(8) :: &
       'TDXI', 'TDYI', 'TDZI', 'TVXI', 'TVYI', 'TVZI', 'TAXI', 'TAYI', 'TAZI', &
       'TVXB', 'TVYB', 'TVZB', 'TAXB', 'TAYB', 'TAZB', 'FSPXB', 'FSPYB', 'FSPZB', 'RVXB', 'RVYB', 'RVZB']
@@ -110,7 +112,8 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       call SetErrStat(ErrID_Fatal, 'NBody must be at least 1.', ErrStat, ErrMsg, RoutineName); return
    end if
    allocate(F%BodyName(F%NBody), F%RefPos(3,F%NBody), F%Mass(F%NBody), F%CoG(3,F%NBody), F%InertiaRef(F%NBody), &
-            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%Damp(6,F%NBody), F%BodyCpl(RD_NCpl,F%NBody), stat=ios)
+            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%BodyDOF(6,F%NBody), F%Damp(6,F%NBody), F%BodyCpl(RD_NCpl,F%NBody), &
+            stat=ios)
    if (ios /= 0) then
       call SetErrStat(ErrID_Fatal, 'Error allocating body arrays.', ErrStat, ErrMsg, RoutineName); return
    end if
@@ -134,6 +137,13 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       if (RowError('INITIAL CONDITIONS', 13)) return
       F%IC(4:6,i)   = F%IC(4:6,i)*D2R_D
       F%IC(10:12,i) = F%IC(10:12,i)*D2R_D
+   end do
+
+   !------ BODY DOFS (False locks the DOF at its initial value; Theory 5.2b)
+   call SkipLines(3)
+   do i = 1, F%NBody
+      read(FileInfo%Lines(CurLine), *, iostat=ios) id, F%BodyDOF(:,i)
+      if (RowError('BODY DOFS', 7)) return
    end do
 
    !------ BODY DAMPING
@@ -279,7 +289,7 @@ contains
                          trim(FileInfo%Lines(CurLine))//'"', ErrStat, ErrMsg, RoutineName)
          RowError = .true.; return
       end if
-      if (Table == 'BODIES' .or. Table == 'INERTIA' .or. Table == 'INITIAL CONDITIONS' .or. &
+      if (Table == 'BODIES' .or. Table == 'INERTIA' .or. Table == 'INITIAL CONDITIONS' .or. Table == 'BODY DOFS' .or. &
           Table == 'BODY DAMPING' .or. Table == 'MODULE COUPLING') then
          if (id /= i) then
             call SetErrStat(ErrID_Fatal, 'Table '//Table//': BodyID must be listed in order 1..NBody; found '// &
@@ -481,6 +491,7 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
                if (n >= 1 .and. n <= p%NBody) then
                   do iq = 1, size(BodyQty)
                      if (trim(rest) == trim(BodyQty(iq))) then
+                        if (iq >= 35 .and. p%NLockRow(n) == 0) exit   ! lock loads: only for bodies with locked DOFs
                         p%OutKind(i) = OutK_Body; p%OutObj(i) = n; p%OutQty(i) = iq; p%OutParam(i)%Units = BodyUnt(iq)
                         ok = .true.
                      end if
@@ -607,6 +618,16 @@ subroutine RD_CalcWriteOutput(p, x, m, WriteOutput)
          case (26:28); val = x%u(iq-25,k)
          case (29:31); val = x%v(iq-28,k)
          case (32:34); val = m%Acc(6*k-6+iq-31)
+         case (35:40)
+            ! Total load of the DOF locks on the body, at RefPos, global axes (Theory 5.2b)
+            r1 = p%LockRow1(k); r2 = r1 + p%NLockRow(k) - 1; c = 6*(k - 1)
+            fn = -matmul(transpose(m%G(r1:r2, c+1:c+6)), m%Lam(r1:r2))
+            if (iq <= 37) then
+               val = fn(iq-34)
+            else
+               MM  = fn(4:6) - RD_Cross(a, fn(1:3))
+               val = MM(iq-37)
+            end if
          end select
 
       case (OutK_Sensor)
@@ -706,6 +727,8 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
    character(*), parameter :: JName(6) = [character(11) :: 'SPHERICAL', 'REVOLUTE', 'UNIVERSAL', 'FIXED', 'CYLINDRICAL', &
                                                            'PRISMATIC']
    character(*), parameter :: Fmt3 = '(A,3ES15.6)'
+   character(*), parameter :: DOFName(6) = [character(5) :: 'Surge', 'Sway', 'Heave', 'Roll', 'Pitch', 'Yaw']
+   character(64)           :: lockStr
 
    ErrStat = ErrID_None
    ErrMsg  = ''
@@ -737,6 +760,14 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
       write(Un, Fmt3)         '   Initial angular velocity (rad/s):', x%w(:,k)
       write(Un, '(A,4ES12.3)')'   IC projection |dr| (m), rot (deg), |dv| (m/s), |dw| (deg/s):', &
                                  InitCorr(1,k), InitCorr(2,k)*R2D_D, InitCorr(3,k), InitCorr(4,k)*R2D_D
+      if (p%NLockRow(k) > 0) then
+         lockStr = ''
+         do i = 1, 6
+            if (.not. p%BodyDOF(i,k)) lockStr = trim(lockStr)//' '//DOFName(i)
+         end do
+         write(Un, '(A,A,A,I6,A,I6)') '   Locked DOFs (at initial values):', trim(lockStr), ';  rows', p%LockRow1(k), ' -', &
+                                       p%LockRow1(k) + p%NLockRow(k) - 1
+      end if
    end do
    write(Un, '()')
 

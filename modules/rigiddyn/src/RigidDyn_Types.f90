@@ -73,7 +73,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: Bi = 0_IntKi      !< Body i (0 = ground) [-]
     INTEGER(IntKi)  :: Bj = 0_IntKi      !< Body j (0 = ground) [-]
     INTEGER(IntKi)  :: iRow = 0_IntKi      !< First constraint row [-]
-    INTEGER(IntKi)  :: iJoint = 0_IntKi      !< Owning joint [-]
+    INTEGER(IntKi)  :: iJoint = 0_IntKi      !< Owning joint (0 for a body DOF lock) [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: a = 0.0_R8Ki      !< P1, P3: point offset on body i; P2: direction u on body i (body axes) [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: b = 0.0_R8Ki      !< P1, P3: point offset on body j; P2: direction w on body j (body axes) [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: u = 0.0_R8Ki      !< P3: direction u on body i (body axes) [-]
@@ -133,6 +133,7 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Inertia      !< Ixx Iyy Izz Ixy Ixz Iyz (6,NBody), tensor components [kg-m^2]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: IC      !< dX dY dZ Roll Pitch Yaw VX VY VZ WX WY WZ (12,NBody); angles in rad [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Damp      !< Body damping, body axes about CoG (6,NBody) [-]
+    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: BodyDOF      !< DOF enabled flags: surge sway heave roll pitch yaw (6,NBody); False locks the DOF at its initial value [-]
     INTEGER(IntKi)  :: NBushing = 0_IntKi      !< Number of linear bushings [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Bushing      !< Bushing table (15,NBushing) [-]
     INTEGER(IntKi)  :: NAxial = 0_IntKi      !< Number of axial springs [-]
@@ -225,6 +226,9 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NPrim = 0_IntKi      !< Number of constraint primitives [-]
     TYPE(RD_PrimType) , DIMENSION(:), ALLOCATABLE  :: Prim      !< Constraint primitives [-]
     INTEGER(IntKi)  :: NCnstr = 0_IntKi      !< Number of constraint rows (all, including redundant) [-]
+    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: BodyDOF      !< DOF enabled flags: surge sway heave roll pitch yaw (6,NBody) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: LockRow1      !< First constraint row of the DOF locks of each body (0 if none) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: NLockRow      !< Number of locked DOFs (constraint rows) of each body [-]
     INTEGER(IntKi)  :: NBushing = 0_IntKi      !< Number of bushings [-]
     TYPE(RD_BushType) , DIMENSION(:), ALLOCATABLE  :: Bushing      !< Linear bushings [-]
     INTEGER(IntKi)  :: NAxial = 0_IntKi      !< Number of axial springs [-]
@@ -797,6 +801,18 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
       end if
       DstInputFileData%Damp = SrcInputFileData%Damp
    end if
+   if (allocated(SrcInputFileData%BodyDOF)) then
+      LB(1:2) = lbound(SrcInputFileData%BodyDOF)
+      UB(1:2) = ubound(SrcInputFileData%BodyDOF)
+      if (.not. allocated(DstInputFileData%BodyDOF)) then
+         allocate(DstInputFileData%BodyDOF(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%BodyDOF.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInputFileData%BodyDOF = SrcInputFileData%BodyDOF
+   end if
    DstInputFileData%NBushing = SrcInputFileData%NBushing
    if (allocated(SrcInputFileData%Bushing)) then
       LB(1:2) = lbound(SrcInputFileData%Bushing)
@@ -971,6 +987,9 @@ subroutine RD_DestroyInputFile(InputFileData, ErrStat, ErrMsg)
    if (allocated(InputFileData%Damp)) then
       deallocate(InputFileData%Damp)
    end if
+   if (allocated(InputFileData%BodyDOF)) then
+      deallocate(InputFileData%BodyDOF)
+   end if
    if (allocated(InputFileData%Bushing)) then
       deallocate(InputFileData%Bushing)
    end if
@@ -1022,6 +1041,7 @@ subroutine RD_PackInputFile(RF, Indata)
    call RegPackAlloc(RF, InData%Inertia)
    call RegPackAlloc(RF, InData%IC)
    call RegPackAlloc(RF, InData%Damp)
+   call RegPackAlloc(RF, InData%BodyDOF)
    call RegPack(RF, InData%NBushing)
    call RegPackAlloc(RF, InData%Bushing)
    call RegPack(RF, InData%NAxial)
@@ -1064,6 +1084,7 @@ subroutine RD_UnPackInputFile(RF, OutData)
    call RegUnpackAlloc(RF, OutData%Inertia); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%IC); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Damp); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BodyDOF); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NBushing); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Bushing); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NAxial); if (RegCheckErr(RF, RoutineName)) return
@@ -1704,6 +1725,42 @@ subroutine RD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end do
    end if
    DstParamData%NCnstr = SrcParamData%NCnstr
+   if (allocated(SrcParamData%BodyDOF)) then
+      LB(1:2) = lbound(SrcParamData%BodyDOF)
+      UB(1:2) = ubound(SrcParamData%BodyDOF)
+      if (.not. allocated(DstParamData%BodyDOF)) then
+         allocate(DstParamData%BodyDOF(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BodyDOF.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BodyDOF = SrcParamData%BodyDOF
+   end if
+   if (allocated(SrcParamData%LockRow1)) then
+      LB(1:1) = lbound(SrcParamData%LockRow1)
+      UB(1:1) = ubound(SrcParamData%LockRow1)
+      if (.not. allocated(DstParamData%LockRow1)) then
+         allocate(DstParamData%LockRow1(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%LockRow1.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%LockRow1 = SrcParamData%LockRow1
+   end if
+   if (allocated(SrcParamData%NLockRow)) then
+      LB(1:1) = lbound(SrcParamData%NLockRow)
+      UB(1:1) = ubound(SrcParamData%NLockRow)
+      if (.not. allocated(DstParamData%NLockRow)) then
+         allocate(DstParamData%NLockRow(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%NLockRow.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%NLockRow = SrcParamData%NLockRow
+   end if
    DstParamData%NBushing = SrcParamData%NBushing
    if (allocated(SrcParamData%Bushing)) then
       LB(1:1) = lbound(SrcParamData%Bushing)
@@ -1895,6 +1952,15 @@ subroutine RD_DestroyParam(ParamData, ErrStat, ErrMsg)
       end do
       deallocate(ParamData%Prim)
    end if
+   if (allocated(ParamData%BodyDOF)) then
+      deallocate(ParamData%BodyDOF)
+   end if
+   if (allocated(ParamData%LockRow1)) then
+      deallocate(ParamData%LockRow1)
+   end if
+   if (allocated(ParamData%NLockRow)) then
+      deallocate(ParamData%NLockRow)
+   end if
    if (allocated(ParamData%Bushing)) then
       LB(1:1) = lbound(ParamData%Bushing)
       UB(1:1) = ubound(ParamData%Bushing)
@@ -2000,6 +2066,9 @@ subroutine RD_PackParam(RF, Indata)
       end do
    end if
    call RegPack(RF, InData%NCnstr)
+   call RegPackAlloc(RF, InData%BodyDOF)
+   call RegPackAlloc(RF, InData%LockRow1)
+   call RegPackAlloc(RF, InData%NLockRow)
    call RegPack(RF, InData%NBushing)
    call RegPack(RF, allocated(InData%Bushing))
    if (allocated(InData%Bushing)) then
@@ -2119,6 +2188,9 @@ subroutine RD_UnPackParam(RF, OutData)
       end do
    end if
    call RegUnpack(RF, OutData%NCnstr); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BodyDOF); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%LockRow1); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%NLockRow); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NBushing); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%Bushing)) deallocate(OutData%Bushing)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return

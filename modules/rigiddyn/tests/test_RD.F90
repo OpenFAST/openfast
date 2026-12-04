@@ -59,6 +59,9 @@ subroutine test_RD_suite(testsuite)
       new_unittest("primitives_vs_fd", test_primitives_vs_fd), &
       new_unittest("sliding_primitives_vs_fd", test_sliding_vs_fd), &
       new_unittest("prismatic_spring_power_momentum", test_prismatic_spring), &
+      new_unittest("dof_locks_vs_fd", test_locks_vs_fd), &
+      new_unittest("dof_lock_projection", test_lock_projection), &
+      new_unittest("dof_lock_load", test_lock_load), &
       new_unittest("schur_vs_kkt", test_schur_vs_kkt), &
       new_unittest("bushing_invariance_momentum", test_bushing), &
       new_unittest("revolute_unwrap", test_unwrap), &
@@ -74,11 +77,12 @@ end subroutine
 !==================================================================================================================================
 
 !> Assemble an input file (Plan 6 layout) from table rows; damping rows are zero.
-subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L)
+subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L, DOFs)
    character(*), intent(in) :: Bodies(:), Inertia(:), IC(:), Bush(:), Axial(:), Joints(:), Spr(:), Cpl(:), Markers(:), &
                                Sensors(:), Outs(:)
    integer,      intent(in) :: HDPRPBody
    character(LL), allocatable, intent(out) :: L(:)
+   character(*), optional, intent(in) :: DOFs(:)     !< BODY DOFS rows (default: all DOFs free)
    integer :: k
    allocate(L(0))
    call Add('------- RIGIDDYN v1.00.* INPUT FILE -------')
@@ -94,6 +98,12 @@ subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, C
    do k = 1, size(Inertia); call Add(Inertia(k)); end do
    call Add('------- INITIAL CONDITIONS -------'); call Add('BodyID dX ...'); call Add('(-)')
    do k = 1, size(IC); call Add(IC(k)); end do
+   call Add('------- BODY DOFS -------'); call Add('BodyID SurgeDOF ...'); call Add('(-)')
+   if (present(DOFs)) then
+      do k = 1, size(DOFs); call Add(DOFs(k)); end do
+   else
+      do k = 1, size(Bodies); call Add(trim(Num2LStr(k))//' True True True True True True'); end do
+   end if
    call Add('------- BODY DAMPING -------'); call Add('BodyID C_tx ...'); call Add('(-)')
    do k = 1, size(Bodies); call Add(trim(Num2LStr(k))//' 0 0 0 0 0 0'); end do
    call Add('------- LINEAR BUSHINGS -------'); call Add(trim(Num2LStr(size(Bush)))//'  NBushing'); call Add('ID ...'); call Add('(-)')
@@ -214,10 +224,107 @@ subroutine test_sliding_vs_fd(error)
                                   '4 CYLINDRICAL 0 2 0.3 -1 0.6 0 0 1 0 0 0'])
 end subroutine
 
+!> DOF locks hold the ZYX Euler angles and RefPos components at their initial values exactly (Theory 5.2b):
+!! drift the state off the manifold, project, and compare. Also: a free DOF is not held.
+subroutine test_lock_projection(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki)                   :: q(6), q0(6), vRef(3)
+   character(LL)                :: DOFrow(2)
+   logical                      :: free(6)
+   integer                      :: icase, n
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   ! Two complementary patterns, so every lock row is exercised both locked and free
+   DOFrow = [character(LL) :: '1 False True False False True False', '1 True False True True False True']
+   q0 = [0.6_R8Ki, -0.2_R8Ki, 0.3_R8Ki, 10.0_R8Ki*D2R_D, -25.0_R8Ki*D2R_D, 40.0_R8Ki*D2R_D]   ! RefPos + IC, Euler angles
+   do icase = 1, 2
+      read(DOFrow(icase), *) n, free
+      call BuildFile([character(LL) :: '1 "A" 0.5 0 0 10 0.2 0.1 -0.5 0'], [character(LL) :: '1 4 5 6 0.1 0.2 0.3'], &
+         [character(LL) :: '1 0.1 -0.2 0.3 10 -25 40 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, 0, &
+         [character(LL) :: '1 False False False'], NoRows, NoRows, NoRows, L, [DOFrow(icase)])
+      call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, Md%p%NCnstr == count(.not. free) .and. Md%OtherSt%NActive == Md%p%NCnstr, 'independent lock rows')
+      if (allocated(error)) return
+
+      ! Perturb position, orientation and velocities, then project
+      Md%x%u(:,1)    = Md%x%u(:,1) + [0.02_R8Ki, -0.03_R8Ki, 0.01_R8Ki]
+      Md%x%quat(:,1) = RD_QuatFromRot(matmul(RD_ExpSO3([0.03_R8Ki, -0.02_R8Ki, 0.04_R8Ki]), RD_RotFromQuat(Md%x%quat(:,1))))
+      Md%x%v(:,1)    = [0.3_R8Ki, -0.2_R8Ki, 0.5_R8Ki]
+      Md%x%w(:,1)    = [0.4_R8Ki, 0.7_R8Ki, -0.3_R8Ki]
+      call RD_ProjectStates(0.0_DbKi, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'projection: '//trim(ErrMsg)); if (allocated(error)) return
+      call RD_BodyKin(Md%p, Md%x, Md%m)
+      q(1:3) = Md%m%rC(:,1) + matmul(Md%m%R(:,:,1), Md%p%sBarRef(:,1))
+      q(4:6) = EulerExtractZYX(transpose(Md%m%R(:,:,1)))
+      do n = 1, 6
+         if (free(n)) then
+            call check(error, abs(q(n) - q0(n)) > 1.0e-3_R8Ki, 'case '//trim(Num2LStr(icase))//': DOF '// &
+                       trim(Num2LStr(n))//' should be free')
+         else
+            call check(error, abs(q(n) - q0(n)) < 1.0e-10_R8Ki, 'case '//trim(Num2LStr(icase))//': DOF '// &
+                       trim(Num2LStr(n))//' not held, error '//trim(Num2LStr(q(n) - q0(n))))
+         end if
+         if (allocated(error)) return
+      end do
+      ! Locked translations: the RefPos velocity component is zero; all rows: G V = 0
+      vRef = Md%x%v(:,1) + RD_Cross(Md%x%w(:,1), q(1:3) - Md%m%rC(:,1))
+      call check(error, maxval(abs(merge(0.0_R8Ki, vRef, free(1:3)))) < 1.0e-10_R8Ki, 'locked RefPos rates zero')
+      if (allocated(error)) return
+      call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m); call RD_PackVel(Md%p, Md%x, Md%m%VVec)
+      call check(error, maxval(abs(matmul(Md%m%G, Md%m%VVec))) < 1.0e-12_R8Ki, 'velocities on the manifold')
+      if (allocated(error)) return
+      call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   end do
+end subroutine
+
+!> A fully locked body at rest under gravity: the lock load at RefPos is the weight and its moment about RefPos
+subroutine test_lock_load(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), parameter        :: mass = 10.0_R8Ki, g = 9.81_R8Ki
+   real(R8Ki)                   :: tolOut, Mref(3)
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile([character(LL) :: '1 "A" 1 2 3 10 1.3 2 2 0'], [character(LL) :: '1 1 2 3 0.1 0.2 0.3'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, 0, &
+      [character(LL) :: '1 False False False'], NoRows, NoRows, &
+      [character(LL) :: '"B1LockFxi, B1LockFyi, B1LockFzi, B1LockMxi, B1LockMyi, B1LockMzi"'], L, &
+      [character(LL) :: '1 False False False False False False'])
+   call InitModel(L, g, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   call RD_CalcOutput(0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   tolOut = max(1.0e-9_R8Ki, 10.0_R8Ki*epsilon(1.0_ReKi))*mass*g
+   Mref   = RD_Cross([0.3_R8Ki, 0.0_R8Ki, -1.0_R8Ki], [0.0_R8Ki, 0.0_R8Ki, mass*g])   ! (CoG - RefPos) x (m g ez)
+   call check(error, maxval(abs(Md%y%WriteOutput(1:3) - [0.0_R8Ki, 0.0_R8Ki, mass*g])) < tolOut, 'lock force = weight')
+   if (allocated(error)) return
+   call check(error, maxval(abs(Md%y%WriteOutput(4:6) - Mref)) < tolOut, 'lock moment about RefPos, My = '// &
+              trim(Num2LStr(Md%y%WriteOutput(5))))
+end subroutine
+
+!> Body DOF locks (P3 and P2 rows to ground) at nonzero initial angles, alone and with a joint
+subroutine test_locks_vs_fd(error)
+   type(error_type), allocatable, intent(out) :: error
+   character(LL), parameter :: IC(2) = [character(LL) :: '1 0.1 -0.2 0.3 10 -25 40 0 0 0 0 0 0', &
+                                                         '2 0 0 0 -5 15 -30 0 0 0 0 0 0']
+   call CheckPrimitivesFD(error, NoRows, [character(LL) :: '1 False True False False True False', &
+                                          '2 True False True True False True'], IC)
+   if (allocated(error)) return
+   call CheckPrimitivesFD(error, [character(LL) :: '1 PRISMATIC 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0'], &
+                          [character(LL) :: '1 False False False True True True', '2 True True True True True False'], IC)
+end subroutine
+
 !> G*V and gamma of all constraint rows vs finite differences along a constant-velocity motion, two-body model
-subroutine CheckPrimitivesFD(error, Joints)
+subroutine CheckPrimitivesFD(error, Joints, DOFs, IC)
    type(error_type), allocatable, intent(out) :: error
    character(LL),                 intent(in)  :: Joints(:)
+   character(LL),       optional, intent(in)  :: DOFs(:), IC(:)
+   character(LL)                :: ICrows(2)
    type(RD_Model)               :: Md
    type(RD_ContinuousStateType) :: xt
    character(LL), allocatable   :: L(:)
@@ -226,12 +333,13 @@ subroutine CheckPrimitivesFD(error, Joints)
    integer(IntKi)               :: ErrStat
    character(ErrMsgLen)         :: ErrMsg
 
+   ICrows = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0']
+   if (present(IC)) ICrows = IC
    call BuildFile( &
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
-      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
-      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], ICrows, &
       NoRows, NoRows, Joints, &
-      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
+      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L, DOFs)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
 

@@ -54,7 +54,7 @@ typedef  RigidDyn/RD  RD_PrimType    IntKi     Kind         -     -  -  "Primiti
 typedef  ^            ^              IntKi     Bi           -     -  -  "Body i (0 = ground)"   -
 typedef  ^            ^              IntKi     Bj           -     -  -  "Body j (0 = ground)"   -
 typedef  ^            ^              IntKi     iRow         -     -  -  "First constraint row"   -
-typedef  ^            ^              IntKi     iJoint       -     -  -  "Owning joint"   -
+typedef  ^            ^              IntKi     iJoint       -     -  -  "Owning joint (0 for a body DOF lock)"   -
 typedef  ^            ^              R8Ki      a            {3}   -  -  "P1, P3: point offset on body i; P2: direction u on body i (body axes)"   -
 typedef  ^            ^              R8Ki      b            {3}   -  -  "P1, P3: point offset on body j; P2: direction w on body j (body axes)"   -
 typedef  ^            ^              R8Ki      u            {3}   -  -  "P3: direction u on body i (body axes)"   -
@@ -104,6 +104,7 @@ typedef  ^            ^              IntKi     InertiaRef   {:}   -  -  "Inertia
 typedef  ^            ^              R8Ki      Inertia      {:}{:} -  -  "Ixx Iyy Izz Ixy Ixz Iyz (6,NBody), tensor components"   kg-m^2
 typedef  ^            ^              R8Ki      IC           {:}{:} -  -  "dX dY dZ Roll Pitch Yaw VX VY VZ WX WY WZ (12,NBody); angles in rad"   -
 typedef  ^            ^              R8Ki      Damp         {:}{:} -  -  "Body damping, body axes about CoG (6,NBody)"   -
+typedef  ^            ^              LOGICAL   BodyDOF      {:}{:} -  -  "DOF enabled flags: surge sway heave roll pitch yaw (6,NBody); False locks the DOF at its initial value"   -
 typedef  ^            ^              IntKi     NBushing     -     -  -  "Number of linear bushings"   -
 typedef  ^            ^              R8Ki      Bushing      {:}{:} -  -  "Bushing table (15,NBushing)"   -
 typedef  ^            ^              IntKi     NAxial       -     -  -  "Number of axial springs"   -
@@ -177,6 +178,9 @@ typedef  ^            ^              IntKi     NRev         -     -  -  "Number 
 typedef  ^            ^              IntKi     NPrim        -     -  -  "Number of constraint primitives"   -
 typedef  ^            ^              RD_PrimType Prim       {:}   -  -  "Constraint primitives"   -
 typedef  ^            ^              IntKi     NCnstr       -     -  -  "Number of constraint rows (all, including redundant)"   -
+typedef  ^            ^              LOGICAL   BodyDOF      {:}{:} -  -  "DOF enabled flags: surge sway heave roll pitch yaw (6,NBody)"   -
+typedef  ^            ^              IntKi     LockRow1     {:}   -  -  "First constraint row of the DOF locks of each body (0 if none)"   -
+typedef  ^            ^              IntKi     NLockRow     {:}   -  -  "Number of locked DOFs (constraint rows) of each body"   -
 typedef  ^            ^              IntKi     NBushing     -     -  -  "Number of bushings"   -
 typedef  ^            ^              RD_BushType Bushing    {:}   -  -  "Linear bushings"   -
 typedef  ^            ^              IntKi     NAxial       -     -  -  "Number of axial springs"   -

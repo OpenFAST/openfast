@@ -405,6 +405,7 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
       case (RD_Jnt_Prismatic); nPrim = nPrim + 5
       end select
    end do
+   nPrim = nPrim + count(.not. F%BodyDOF)   ! one row per locked body DOF
    p%NPrim = nPrim
    allocate(p%Prim(nPrim))
    ip  = 0
@@ -457,6 +458,28 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
          end select
          Jt%nRow = row - Jt%iRow1
       end associate
+   end do
+
+   !------ Body DOF locks: constraints to ground holding the initial values (Theory 5.2b)
+   allocate(p%BodyDOF(6,NB), p%LockRow1(NB), p%NLockRow(NB))
+   p%BodyDOF  = F%BodyDOF
+   p%LockRow1 = 0
+   p%NLockRow = 0
+   do k = 1, NB
+      if (all(F%BodyDOF(:,k))) cycle
+      p%LockRow1(k) = row
+      ! Translation of RefPos along global axis n: P3 with ground as body i (direction e_n, point = initial RefPos)
+      P1 = F%RefPos(:,k) + F%IC(1:3,k)
+      do n = 1, 3
+         if (.not. F%BodyDOF(n,k)) call AddPrim(RD_Prim_P3, 0, k, 0, P1, p%sBarRef(:,k), 0.0_R8Ki, E(:,n))
+      end do
+      ! Rotations: one P2 row to ground per ZYX Euler angle, exact at the initial angle (R = Rz(yaw) Ry(pitch) Rx(roll))
+      e1 = [0.0_R8Ki, cos(F%IC(4,k)), -sin(F%IC(4,k))]          ! roll:  R32 cos(roll0) - R33 sin(roll0) = 0
+      if (.not. F%BodyDOF(4,k)) call AddPrim(RD_Prim_P2, k, 0, 0, e1, E(:,3), 0.0_R8Ki)
+      if (.not. F%BodyDOF(5,k)) call AddPrim(RD_Prim_P2, k, 0, 0, E(:,1), E(:,3), -sin(F%IC(5,k)))   ! pitch: R31 = -sin(pitch0)
+      e2 = [-sin(F%IC(6,k)), cos(F%IC(6,k)), 0.0_R8Ki]          ! yaw:   R21 cos(yaw0) - R11 sin(yaw0) = 0
+      if (.not. F%BodyDOF(6,k)) call AddPrim(RD_Prim_P2, k, 0, 0, E(:,1), e2, 0.0_R8Ki)
+      p%NLockRow(k) = row - p%LockRow1(k)
    end do
    p%NCnstr = row - 1
 
