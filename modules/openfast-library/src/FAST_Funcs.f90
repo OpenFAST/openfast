@@ -109,6 +109,13 @@ use OrcaFlexInterface, only:  Orca_CalcOutput, &
                               Orca_UpdateStates, &
                               Orca_End
 
+use RigidDyn, only:     RD_JacobianPInput, &
+                        RD_JacobianPContState, &
+                        RD_CalcContStateDeriv, &
+                        RD_UpdateStates, &
+                        RD_CalcOutput, &
+                        RD_End
+
 use SeaState, only:     SeaSt_JacobianPInput, &
                         SeaSt_JacobianPContState, &
                         SeaSt_PackExtInputAry, &
@@ -217,6 +224,13 @@ subroutine FAST_ExtrapInterp(ModData, t_global_next, T, ErrStat, ErrMsg)
          call SED_CopyInput(T%SED%Input(j), T%SED%Input(j + 1), MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
       end do
       call ShiftInputTimes(T%SED%InputTimes)
+
+   case (Module_RD)
+      call RD_Input_ExtrapInterp(T%RD%Input(1:), T%RD%InputTimes, T%RD%Input(INPUT_TEMP), t_global_next, ErrStat2, ErrMsg2); if (Failed()) return
+      do j = T%p_FAST%InterpOrder, 0, -1
+         call RD_CopyInput(T%RD%Input(j), T%RD%Input(j + 1), MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
+      end do
+      call ShiftInputTimes(T%RD%InputTimes)
 
    case (Module_ExtInfw)
       ! Not used
@@ -390,6 +404,8 @@ subroutine FAST_InitInputStateArrays(ModAry, ThisTime, DT, T, ErrStat, ErrMsg)
             T%ED%InputTimes(:, ModData%Ins) = InputTimes
          case (Module_SED)
             T%SED%InputTimes = InputTimes
+         case (Module_RD)
+            T%RD%InputTimes = InputTimes
          case (Module_ExtPtfm)
             T%ExtPtfm%InputTimes = InputTimes
          case (Module_FEAM)
@@ -527,6 +543,20 @@ subroutine FAST_UpdateStates(ModData, t_initial, n_t_global, T, ErrStat, ErrMsg)
                                T%SED%p, T%SED%x(STATE_PRED), T%SED%xd(STATE_PRED), &
                                T%SED%z(STATE_PRED), T%SED%OtherSt(STATE_PRED), &
                                T%SED%m, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end do
+
+   case (Module_RD)
+      call FAST_CopyStates(ModData, T, STATE_CURR, STATE_PRED, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
+      if (Failed()) return
+
+      do j_ss = 1, ModData%SubSteps
+         n_t_module = n_t_global*ModData%SubSteps + j_ss - 1
+         t_module = n_t_module*ModData%DT + t_initial
+         call RD_UpdateStates(t_module, n_t_module, T%RD%Input(1:), T%RD%InputTimes, &
+                              T%RD%p, T%RD%x(STATE_PRED), T%RD%xd(STATE_PRED), &
+                              T%RD%z(STATE_PRED), T%RD%OtherSt(STATE_PRED), &
+                              T%RD%m, ErrStat2, ErrMsg2)
          if (Failed()) return
       end do
 
@@ -782,6 +812,11 @@ subroutine FAST_CalcOutput(ModData, Mappings, ThisTime, iInput, iState, T, ErrSt
                           T%SED%x(iState), T%SED%xd(iState), T%SED%z(iState), T%SED%OtherSt(iState), &
                           T%SED%y, T%SED%m, ErrStat2, ErrMsg2)
 
+   case (Module_RD)
+      call RD_CalcOutput(ThisTime, T%RD%Input(iInput), T%RD%p, &
+                         T%RD%x(iState), T%RD%xd(iState), T%RD%z(iState), T%RD%OtherSt(iState), &
+                         T%RD%y, T%RD%m, ErrStat2, ErrMsg2)
+
    case (Module_ExtLd)
       call ExtLd_CalcOutput(ThisTime, T%ExtLd%u, T%ExtLd%p, &
                             T%ExtLd%x(iState), T%ExtLd%xd(iState), T%ExtLd%z(iState), T%ExtLd%OtherSt(iState), &
@@ -920,6 +955,8 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
          call ED_PackExtInputAry(ModData%Vars, T%ED%Input(iInput, ModData%Ins), u_op, ErrStat2, ErrMsg2); if (Failed()) return
       case (Module_SED)
          call SED_VarsPackInput(ModData%Vars, T%SED%Input(iInput), u_op)
+      case (Module_RD)
+         call RD_VarsPackInput(ModData%Vars, T%RD%Input(iInput), u_op)
       case (Module_ExtPtfm)
          call ExtPtfm_VarsPackInput(ModData%Vars, T%ExtPtfm%Input(iInput), u_op)
       case (Module_FEAM)
@@ -978,6 +1015,8 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
          call ED_VarsPackOutput(ModData%Vars, T%ED%y(ModData%Ins), y_op)
       case (Module_SED)
          call SED_VarsPackOutput(ModData%Vars, T%SED%y, y_op)
+      case (Module_RD)
+         call RD_VarsPackOutput(ModData%Vars, T%RD%y, y_op)
       case (Module_ExtPtfm)
          call ExtPtfm_VarsPackOutput(ModData%Vars, T%ExtPtfm%y, y_op)
       case (Module_FEAM)
@@ -1035,6 +1074,8 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
          call ED_VarsPackContState(ModData%Vars, T%ED%x(ModData%Ins, iState), x_op)
       case (Module_SED)
          call SED_VarsPackContState(ModData%Vars, T%SED%x(iState), x_op)
+      case (Module_RD)
+         call RD_VarsPackContState(ModData%Vars, T%RD%x(iState), x_op)
       case (Module_ExtPtfm)
          call ExtPtfm_VarsPackContState(ModData%Vars, T%ExtPtfm%x(iState), x_op)
       case (Module_FEAM)
@@ -1145,6 +1186,13 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
                                      T%SED%m, T%SED%m%dxdt_lin, ErrStat2, ErrMsg2)
          if (Failed()) return
          call SED_VarsPackContStateDeriv(ModData%Vars, T%SED%m%dxdt_lin, dx_op)
+
+      case (Module_RD)
+         call RD_CalcContStateDeriv(ThisTime, T%RD%Input(iInput), T%RD%p, T%RD%x(iState), &
+                                    T%RD%xd(iState), T%RD%z(iState), T%RD%OtherSt(iState), &
+                                    T%RD%m, T%RD%m%dxdt_lin, ErrStat2, ErrMsg2)
+         if (Failed()) return
+         call RD_VarsPackContStateDeriv(ModData%Vars, T%RD%m%dxdt_lin, dx_op)
 
       case (Module_ExtPtfm)
          call ExtPtfm_CalcContStateDeriv(ThisTime, T%ExtPtfm%Input(iInput), &
@@ -1265,6 +1313,8 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
          call ED_VarsUnpackInput(ModData%Vars, u_op, T%ED%Input(iInput, ModData%Ins))
       case (Module_SED)
          call SED_VarsUnpackInput(ModData%Vars, u_op, T%SED%Input(iInput))
+      case (Module_RD)
+         call RD_VarsUnpackInput(ModData%Vars, u_op, T%RD%Input(iInput))
       case (Module_ExtPtfm)
          call ExtPtfm_VarsUnpackInput(ModData%Vars, u_op, T%ExtPtfm%Input(iInput))
       case (Module_FEAM)
@@ -1316,6 +1366,8 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
          call ED_VarsUnpackContState(ModData%Vars, x_op, T%ED%x(ModData%Ins, iState))
       case (Module_SED)
          call SED_VarsUnpackContState(ModData%Vars, x_op, T%SED%x(iState))
+      case (Module_RD)
+         call RD_VarsUnpackContState(ModData%Vars, x_op, T%RD%x(iState))
       case (Module_ExtPtfm)
          call ExtPtfm_VarsUnpackContState(ModData%Vars, x_op, T%ExtPtfm%x(iState))
       case (Module_FEAM)
@@ -1407,6 +1459,11 @@ subroutine FAST_JacobianPInput(ModData, ThisTime, iInput, iState, T, ErrStat, Er
       call SED_JacobianPInput(ModData%Vars, ThisTime, T%SED%Input(iInput), T%SED%p, T%SED%x(iState), T%SED%xd(iState), &
                               T%SED%z(iState), T%SED%OtherSt(iState), T%SED%y, T%SED%m, ErrStat2, ErrMsg2, &
                               dYdu=dYdu, dXdu=dXdu)
+
+   case (Module_RD)
+      call RD_JacobianPInput(ModData%Vars, ThisTime, T%RD%Input(iInput), T%RD%p, T%RD%x(iState), T%RD%xd(iState), &
+                             T%RD%z(iState), T%RD%OtherSt(iState), T%RD%y, T%RD%m, ErrStat2, ErrMsg2, &
+                             dYdu=dYdu, dXdu=dXdu)
 
    case (Module_ExtPtfm)
       call ExtPtfm_JacobianPInput(ModData%Vars, ThisTime, T%ExtPtfm%Input(iInput), T%ExtPtfm%p, T%ExtPtfm%x(iState), T%ExtPtfm%xd(iState), &
@@ -1518,6 +1575,13 @@ subroutine FAST_JacobianPContState(ModData, ThisTime, iInput, iState, T, ErrStat
                                   T%SED%z(iState), T%SED%OtherSt(iState), &
                                   T%SED%y, T%SED%m, ErrStat2, ErrMsg2, &
                                   dYdx=dYdx, dXdx=dXdx)
+
+   case (Module_RD)
+      call RD_JacobianPContState(ModData%Vars, ThisTime, T%RD%Input(iInput), T%RD%p, &
+                                 T%RD%x(iState), T%RD%xd(iState), &
+                                 T%RD%z(iState), T%RD%OtherSt(iState), &
+                                 T%RD%y, T%RD%m, ErrStat2, ErrMsg2, &
+                                 dYdx=dYdx, dXdx=dXdx)
 
    case (Module_ExtPtfm)
       call ExtPtfm_JacobianPContState(ModData%Vars, ThisTime, T%ExtPtfm%Input(iInput), T%ExtPtfm%p, &
@@ -1651,6 +1715,13 @@ subroutine FAST_CopyStates(ModData, T, iSrc, iDst, CtrlCode, ErrStat, ErrMsg)
       call SED_CopyDiscState(T%SED%xd(iSrc), T%SED%xd(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
       call SED_CopyConstrState(T%SED%z(iSrc), T%SED%z(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
       call SED_CopyOtherState(T%SED%OtherSt(iSrc), T%SED%OtherSt(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+
+   case (Module_RD)
+
+      call RD_CopyContState(T%RD%x(iSrc), T%RD%x(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call RD_CopyDiscState(T%RD%xd(iSrc), T%RD%xd(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call RD_CopyConstrState(T%RD%z(iSrc), T%RD%z(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call RD_CopyOtherState(T%RD%OtherSt(iSrc), T%RD%OtherSt(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
 
    case (Module_ExtInfw)
 
@@ -1815,6 +1886,9 @@ subroutine FAST_CopyInput(ModData, T, iSrc, iDst, CtrlCode, ErrStat, ErrMsg)
    case (Module_SED)
       call SED_CopyInput(T%SED%Input(iSrc), T%SED%Input(iDst), CtrlCode, ErrStat2, ErrMsg2)
 
+   case (Module_RD)
+      call RD_CopyInput(T%RD%Input(iSrc), T%RD%Input(iDst), CtrlCode, ErrStat2, ErrMsg2)
+
    case (Module_ExtInfw)
       ! ExtInfw only has u
       ErrStat2 = ErrID_None
@@ -1966,6 +2040,11 @@ subroutine FAST_ModEnd(Mods, T, ErrStat, ErrMsg)
             call SED_End(T%SED%Input(1), T%SED%p, T%SED%x(STATE_CURR), &
                          T%SED%xd(STATE_CURR), T%SED%z(STATE_CURR), T%SED%OtherSt(STATE_CURR), &
                          T%SED%y, T%SED%m, ErrStat2, ErrMsg2)
+
+         case (Module_RD)
+            call RD_End(T%RD%Input(1), T%RD%p, T%RD%x(STATE_CURR), &
+                        T%RD%xd(STATE_CURR), T%RD%z(STATE_CURR), T%RD%OtherSt(STATE_CURR), &
+                        T%RD%y, T%RD%m, ErrStat2, ErrMsg2)
 
          case (Module_ExtInfw)
             ! Missing ExtInfw_End

@@ -111,7 +111,7 @@ program RigidDyn_Driver
 
    !------ Initialize RigidDyn
    InitInp%InputFile    = RDFile
-   InitInp%RootName     = OutRoot
+   InitInp%RootName     = trim(OutRoot)//'.RD'
    InitInp%Gravity      = Gravity
    InitInp%Linearize    = .false.
    InitInp%TightCoupled = .false.

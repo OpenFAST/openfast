@@ -391,6 +391,13 @@ subroutine FAST_HubPosition(iTurb_c, AbsPosition_c, RotationalVel_c, Orientation
       return
    end if
 
+   if (.NOT. allocated(Turbine(iTurb)%ED%y)) then
+      ErrStat_c = ErrID_Fatal
+      ErrMsg = "No hub: ElastoDyn is not used in this simulation."//C_NULL_CHAR
+      ErrMsg_c = TRANSFER( ErrMsg//C_NULL_CHAR, ErrMsg_c )
+      return
+   end if
+
    if (.NOT. Turbine(iTurb)%ED%y(iED)%HubPtMotion%Committed) then
       ErrStat_c = ErrID_Fatal
       ErrMsg = "HubPtMotion mesh has not been committed."//C_NULL_CHAR

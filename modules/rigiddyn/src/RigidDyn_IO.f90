@@ -673,7 +673,7 @@ contains
 end subroutine
 
 !----------------------------------------------------------------------------------------------------------------------------------
-!> Write the summary file <RootName>.RD.sum.
+!> Write the summary file <RootName>.sum (the caller's RootName ends in .RD).
 subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrStat, ErrMsg)
    character(*),                 intent(in   ) :: RootName
    type(RD_ParameterType),       intent(in   ) :: p
@@ -692,7 +692,7 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
    ErrStat = ErrID_None
    ErrMsg  = ''
    call GetNewUnit(Un, ErrStat, ErrMsg)
-   call OpenFOutFile(Un, trim(RootName)//'.RD.sum', ErrStat, ErrMsg)
+   call OpenFOutFile(Un, trim(RootName)//'.sum', ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
 
    write(Un, '(A)') 'RigidDyn summary file'
