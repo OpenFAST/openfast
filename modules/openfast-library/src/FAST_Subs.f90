@@ -352,6 +352,19 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
                     RD%y, RD%m, dt_module, Init%OutData_RD, ErrStat2, ErrMsg2 )
       if (Failed()) return
 
+      ! Bodies coupled to a disabled module would get no loads from it; an enabled module with no coupled body
+      ! exchanges no loads with RigidDyn
+      if (RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro /= Module_HD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to HydroDyn, but CompHydro = 0.', ErrStat, ErrMsg, RoutineName)
+      if (RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring /= Module_MD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to MoorDyn, but CompMooring /= 3.', ErrStat, ErrMsg, RoutineName)
+      if (ErrStat >= AbortErrLev) return
+      ! (written to screen: warnings returned from FAST_InitializeAll are overwritten by FAST_InitMappings)
+      if (.not. RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro == Module_HD) &
+         call WrScr(' Warning: HydroDyn is enabled, but no RigidDyn body or marker couples to it.')
+      if (.not. RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring == Module_MD) &
+         call WrScr(' Warning: MoorDyn is enabled, but no RigidDyn body or marker couples to it.')
+
       ! Add module to array of modules, return if errors occurred
       CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
                         Init%OutData_RD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
@@ -1227,6 +1240,15 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
       ! Assign the seastate pointer here
       Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
+
+      ! RigidDyn: the coupled objects may sit on different bodies, so pass the MD coupling mesh at its initial pose
+      ! instead of relying on the single platform pose in PtfmInit
+      if (allocated(RD%Input)) then
+         if (RD%y%CplMotion(RD_Cpl_MD)%Committed) then
+            call MeshCopy(RD%y%CplMotion(RD_Cpl_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+            if (Failed()) return
+         end if
+      end if
 
       ! Call module initialization routine
       dt_module = p_FAST%DT
@@ -2127,8 +2149,9 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
       if (p%CompSub /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with SubDyn or ExtPtfm.  Set CompSub == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
       ! IceFloe/IceDyn require SubDyn, which is rejected above
       if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! Mooring loads are not mapped to RD yet; Phase 2b enables MoorDyn (other mooring modules stay rejected)
-      if (p%CompMooring /= Module_None)   call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with any mooring modules yet.  Set CompMooring == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! MAP++, FEAMooring and OrcaFlex take one platform pose (ED PlatformPtMesh); only MoorDyn maps to RD's coupling points
+      if (p%CompMooring /= Module_None .and. p%CompMooring /= Module_MD) &
+                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) can only be used with MoorDyn.  Set CompMooring == 0 or 3, or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
       ! ExtInfw exchanges velocities at the ED/AD rotor and tower points with an external CFD code
       if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
       ! RD has no rotor, so no rotor-indexed module instances (ED, BD, AD, SrvD) should be set up

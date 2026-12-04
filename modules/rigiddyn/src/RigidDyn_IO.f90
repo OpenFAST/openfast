@@ -381,8 +381,8 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
                                                   ': BodyID must be between 1 and NBody.')
    end do
 
-   ! Coupling: MD and ADsk are not supported yet
-   do ic = RD_Cpl_MD, RD_NCpl
+   ! Coupling: ADsk is not supported yet
+   do ic = RD_Cpl_ADsk, RD_NCpl
       if (any(F%BodyCpl(ic,:)) .or. any(F%MarkerCpl(ic,:))) &
          call Fatal('Coupling to '//trim(RD_CplName(ic))//' is not yet supported; set its flags to False.')
    end do

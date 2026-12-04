@@ -1347,6 +1347,15 @@ subroutine InitMappings_RD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                        DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &  ! RD%y%CplMotion(RD_Cpl_HD)
                        ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
 
+   case (Module_MD)
+
+      call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                       SrcDL=DatLoc(MD_y_CoupledLoads, 1), &           ! MD%y%CoupledLoads(1)
+                       SrcDispDL=DatLoc(MD_u_CoupledKinematics, 1), &  ! MD%u%CoupledKinematics(1)
+                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_MD), &       ! RD%u%CplLoads(RD_Cpl_MD)
+                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &  ! RD%y%CplMotion(RD_Cpl_MD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+
    end select
 
 contains
@@ -1984,6 +1993,13 @@ subroutine InitMappings_MD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                          SrcDL=DatLoc(SD_y_Y3Mesh), &                  ! SD%y%y3Mesh
+                         DstDL=DatLoc(MD_u_CoupledKinematics, 1), &    ! MD%u%CoupledKinematics(1)
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+
+   case (Module_RD)
+
+      call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &    ! RD%y%CplMotion(RD_Cpl_MD)
                          DstDL=DatLoc(MD_u_CoupledKinematics, 1), &    ! MD%u%CoupledKinematics(1)
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
 

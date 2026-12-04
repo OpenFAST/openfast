@@ -9,7 +9,7 @@
 !.................................................................................................................................
 ! This file is part of MoorDyn.
 !
-! Copyright (C) 2012-2016 National Renewable Energy Laboratory
+! Copyright (C) 2026 National Laboratory of the Rockies
 !
 ! Licensed under the Apache License, Version 2.0 (the "License");
 ! you may not use this file except in compliance with the License.
@@ -67,6 +67,7 @@ IMPLICIT NONE
     LOGICAL  :: Linearize = .FALSE.      !< Flag that tells this module if the glue code wants to linearize. [-]
     LOGICAL  :: VisMeshes = .FALSE.      !< Glue code requesting visualization meshes [-]
     TYPE(SeaSt_WaveFieldType) , POINTER :: WaveField => NULL()      !< Pointer to SeaState wave field [-]
+    TYPE(MeshType)  :: CplInitMotion      !< Optional point mesh at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); when committed, it is mapped onto the coupled objects and replaces PtfmInit (not used in FAST.Farm farm-level mode) [-]
   END TYPE MD_InitInputType
 ! =======================
 ! =========  MD_LineProp  =======
@@ -671,7 +672,7 @@ subroutine MD_UnPackInputFileType(RF, OutData)
 end subroutine
 
 subroutine MD_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrStat, ErrMsg)
-   type(MD_InitInputType), intent(in) :: SrcInitInputData
+   type(MD_InitInputType), intent(inout) :: SrcInitInputData
    type(MD_InitInputType), intent(inout) :: DstInitInputData
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
@@ -733,6 +734,9 @@ subroutine MD_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrSta
    DstInitInputData%Linearize = SrcInitInputData%Linearize
    DstInitInputData%VisMeshes = SrcInitInputData%VisMeshes
    DstInitInputData%WaveField => SrcInitInputData%WaveField
+   call MeshCopy(SrcInitInputData%CplInitMotion, DstInitInputData%CplInitMotion, CtrlCode, ErrStat2, ErrMsg2 )
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (ErrStat >= AbortErrLev) return
 end subroutine
 
 subroutine MD_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
@@ -756,6 +760,8 @@ subroutine MD_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
       deallocate(InitInputData%OutList)
    end if
    nullify(InitInputData%WaveField)
+   call MeshDestroy( InitInputData%CplInitMotion, ErrStat2, ErrMsg2)
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
 end subroutine
 
 subroutine MD_PackInitInput(RF, Indata)
@@ -786,6 +792,7 @@ subroutine MD_PackInitInput(RF, Indata)
          call SeaSt_WaveField_PackSeaSt_WaveFieldType(RF, InData%WaveField) 
       end if
    end if
+   call MeshPack(RF, InData%CplInitMotion) 
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -832,6 +839,7 @@ subroutine MD_UnPackInitInput(RF, OutData)
    else
       OutData%WaveField => null()
    end if
+   call MeshUnpack(RF, OutData%CplInitMotion) ! CplInitMotion 
 end subroutine
 
 subroutine MD_CopyLineProp(SrcLinePropData, DstLinePropData, CtrlCode, ErrStat, ErrMsg)
