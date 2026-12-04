@@ -1151,29 +1151,20 @@ end if
                   ! HdroWvDir from WAMIT is effectively in the body-local coordinate system. Need to offset HdroWvDir to be back in the global frame
                   HdroWvDir = HdroWvDir + InitInp%PtfmRefztRot(1)*R2D
 
-                  ! Now apply rotation and phase shift
+                  ! Now apply the rotation. The phase shift for the body offset, exp(-j * k(w) * ( X*cos(Beta) + Y*sin(Beta) )),
+                  !   is applied after interpolation, at the actual wave frequency and heading (see below); applying it here at
+                  !   the WAMIT frequencies and headings and then interpolating the rapidly rotating product loses accuracy.
                   do J = 1, NInpWvDir  
                      do I = 1, NInpFreq
-                        ! Fxy = exp(-j * k(w) * ( X*cos(Beta(w)) + Y*sin(Beta(w)) )
-                        WaveNmbr   = WaveNumber ( HdroFreq(I), InitInp%Gravity, p%WaveField%EffWtrDpth )
-                        tmpAngle   = WaveNmbr * ( InitInp%PtfmRefxt(1)*cos(HdroWvDir(J)*D2R) + InitInp%PtfmRefyt(1)*sin(HdroWvDir(J)*D2R) )
-                        TmpRe =  cos(tmpAngle)
-                        TmpIm = -sin(tmpAngle)
-                        Fxy   = CMPLX( TmpRe, TmpIm )
-
-                        Ctmp1 = Fxy*( HdroExctn(I,J,1)*cos(InitInp%PtfmRefztRot(1)) -  HdroExctn(I,J,2)*sin(InitInp%PtfmRefztRot(1)) )
-                        Ctmp2 = Fxy*( HdroExctn(I,J,1)*sin(InitInp%PtfmRefztRot(1)) +  HdroExctn(I,J,2)*cos(InitInp%PtfmRefztRot(1)) )
-                        Ctmp4 = Fxy*( HdroExctn(I,J,4)*cos(InitInp%PtfmRefztRot(1)) -  HdroExctn(I,J,5)*sin(InitInp%PtfmRefztRot(1)) )
-                        Ctmp5 = Fxy*( HdroExctn(I,J,4)*sin(InitInp%PtfmRefztRot(1)) +  HdroExctn(I,J,5)*cos(InitInp%PtfmRefztRot(1)) )
+                        Ctmp1 = ( HdroExctn(I,J,1)*cos(InitInp%PtfmRefztRot(1)) -  HdroExctn(I,J,2)*sin(InitInp%PtfmRefztRot(1)) )
+                        Ctmp2 = ( HdroExctn(I,J,1)*sin(InitInp%PtfmRefztRot(1)) +  HdroExctn(I,J,2)*cos(InitInp%PtfmRefztRot(1)) )
+                        Ctmp4 = ( HdroExctn(I,J,4)*cos(InitInp%PtfmRefztRot(1)) -  HdroExctn(I,J,5)*sin(InitInp%PtfmRefztRot(1)) )
+                        Ctmp5 = ( HdroExctn(I,J,4)*sin(InitInp%PtfmRefztRot(1)) +  HdroExctn(I,J,5)*cos(InitInp%PtfmRefztRot(1)) )
 
                         HdroExctn(I,J,1) = Ctmp1
                         HdroExctn(I,J,2) = Ctmp2
                         HdroExctn(I,J,4) = Ctmp4
                         HdroExctn(I,J,5) = Ctmp5
-
-                        HdroExctn(I,J,3) = Fxy*( HdroExctn(I,J,3) )
-                        HdroExctn(I,J,6) = Fxy*( HdroExctn(I,J,6) )
-                        HdroExctn(I,J,7:p%NDOF) = Fxy*HdroExctn(I,J,7:p%NDOF)
 
                      end do
                   end do  
@@ -1227,6 +1218,11 @@ end if
                            CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF (Failed()) RETURN
+                        IF ( p%NBodyMod == 2 ) THEN   ! body-offset phase shift at the actual wave frequency and (heading-frame) direction
+                           WaveNmbr = WaveNumber ( Omega, InitInp%Gravity, p%WaveField%EffWtrDpth )
+                           tmpAngle = WaveNmbr * ( InitInp%PtfmRefxt(1)*cos(TmpCoord(2)*D2R) + InitInp%PtfmRefyt(1)*sin(TmpCoord(2)*D2R) )
+                           WaveExctnC(I,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX( cos(tmpAngle), -sin(tmpAngle) )
+                        END IF
                         WaveExctnC(I,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX(p%WaveField%WaveElevC0(1,I), p%WaveField%WaveElevC0(2,I))
                      END DO                ! J - All wave excitation forces and moments
                   END DO                ! iHdg - All PRP heading
@@ -1300,6 +1296,11 @@ end if
                            CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF(FAILED()) RETURN
+                        IF ( p%NBodyMod == 2 ) THEN   ! body-offset phase shift at the actual wave frequency and (heading-frame) direction
+                           WaveNmbr = WaveNumber ( Omega, InitInp%Gravity, p%WaveField%EffWtrDpth )
+                           tmpAngle = WaveNmbr * ( InitInp%PtfmRefxt(1)*cos(TmpCoord(2)*D2R) + InitInp%PtfmRefyt(1)*sin(TmpCoord(2)*D2R) )
+                           WaveExctnC(I,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX( cos(tmpAngle), -sin(tmpAngle) )
+                        END IF
                         do iGrid = 1, p%ExctnGridParams%n(2)*p%ExctnGridParams%n(3)
                            WaveExctnCGrid(I,iGrid,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX(p%WaveField%WaveElevC(1,I,iGrid), p%WaveField%WaveElevC(2,I,iGrid))
                         end do
