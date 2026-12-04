@@ -26,6 +26,7 @@ module test_RD
    use RigidDyn_Types
    use RigidDyn_Kin
    use RigidDyn_Solve
+   use RigidDyn_IO, only: RD_Energy
    use RigidDyn
 
    implicit none
@@ -56,6 +57,8 @@ subroutine test_RD_suite(testsuite)
    testsuite = [ &
       new_unittest("rotation_conventions", test_rotation_conventions), &
       new_unittest("primitives_vs_fd", test_primitives_vs_fd), &
+      new_unittest("sliding_primitives_vs_fd", test_sliding_vs_fd), &
+      new_unittest("prismatic_spring_power_momentum", test_prismatic_spring), &
       new_unittest("schur_vs_kkt", test_schur_vs_kkt), &
       new_unittest("bushing_invariance_momentum", test_bushing), &
       new_unittest("revolute_unwrap", test_unwrap), &
@@ -198,6 +201,23 @@ end subroutine
 
 subroutine test_primitives_vs_fd(error)
    type(error_type), allocatable, intent(out) :: error
+   call CheckPrimitivesFD(error, [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', &
+                                  '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0', '3 FIXED 2 0 2 1 0 0 0 0 0 0 0', &
+                                  '4 SPHERICAL 1 2 0.5 0.5 0.5 0 0 0 0 0 0'])
+end subroutine
+
+!> Sliding joints (P2 + P3 rows), with ground as Body1 and as Body2
+subroutine test_sliding_vs_fd(error)
+   type(error_type), allocatable, intent(out) :: error
+   call CheckPrimitivesFD(error, [character(LL) :: '1 CYLINDRICAL 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0', &
+                                  '2 PRISMATIC 0 1 -0.5 0.4 0.2 0.5 -0.2 1 0 0 0', '3 PRISMATIC 2 0 2 1 0 0.1 0.7 -0.4 0 0 0', &
+                                  '4 CYLINDRICAL 0 2 0.3 -1 0.6 0 0 1 0 0 0'])
+end subroutine
+
+!> G*V and gamma of all constraint rows vs finite differences along a constant-velocity motion, two-body model
+subroutine CheckPrimitivesFD(error, Joints)
+   type(error_type), allocatable, intent(out) :: error
+   character(LL),                 intent(in)  :: Joints(:)
    type(RD_Model)               :: Md
    type(RD_ContinuousStateType) :: xt
    character(LL), allocatable   :: L(:)
@@ -210,9 +230,7 @@ subroutine test_primitives_vs_fd(error)
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
-      NoRows, NoRows, &
-      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0', &
-                        '3 FIXED 2 0 2 1 0 0 0 0 0 0 0', '4 SPHERICAL 1 2 0.5 0.5 0.5 0 0 0 0 0 0'], &
+      NoRows, NoRows, Joints, &
       NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -329,6 +347,61 @@ subroutine test_bushing(error)
    call check(error, maxval(abs(Mtot)) < 1.0e-9_R8Ki*maxval(abs(Md%m%Q)), 'net moment zero')
 end subroutine
 
+!> Prismatic spring-damper: with K only and no gravity, the spring power Q.V equals -dPE/dt (virtual-work consistency
+!! of the pair applied at pB with the axis carried by Body1), and the pair has zero net force and moment.
+subroutine test_prismatic_spring(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   type(RD_ContinuousStateType) :: xt
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), parameter        :: h = 1.0e-5_R8Ki
+   real(R8Ki)                   :: KE, PEp, PEm, Pw, Jg(3,3), Ftot(3), Mtot(3), Qs(12)
+   integer                      :: k
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
+      [character(LL) :: '1 PRISMATIC 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0'], [character(LL) :: '1 400 0 0.15'], 0, &
+      [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, &
+      [character(LL) :: '"J1Disp, J1Vel, J1SpLd"'], L)
+   call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   call check(error, trim(Md%InitOut%WriteOutputUnt(3)) == '(N)', 'J1SpLd units (N) for a prismatic joint'); if (allocated(error)) return
+
+   ! A generic (off-manifold) state: spring loads only, plus gyroscopic terms that do no work
+   call SetGenericState(Md%p, Md%x)
+   call RD_BodyKin(Md%p, Md%x, Md%m)
+   call RD_Loads(0.0_DbKi, Md%u, Md%p, Md%x, Md%OtherSt, Md%m)
+   call check(error, abs(Md%m%JntSpLd(1)) > 1.0_R8Ki, 'spring load is nonzero'); if (allocated(error)) return
+   do k = 1, 2
+      Jg = matmul(Md%m%R(:,:,k), matmul(Md%p%Jbar(:,:,k), transpose(Md%m%R(:,:,k))))
+      Qs(6*k-5:6*k-3) = Md%m%Q(6*k-5:6*k-3)
+      Qs(6*k-2:6*k)   = Md%m%Q(6*k-2:6*k) + RD_Cross(Md%x%w(:,k), matmul(Jg, Md%x%w(:,k)))   ! remove the gyroscopic part
+   end do
+   call RD_PackVel(Md%p, Md%x, Md%m%VVec)
+   Pw = dot_product(Qs, Md%m%VVec)
+   call RD_CopyContState(Md%x, xt, MESH_NEWCOPY, ErrStat, ErrMsg)
+   call Drift(Md%p, Md%x,  h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Loads(0.0_DbKi, Md%u, Md%p, xt, Md%OtherSt, Md%m)
+   call RD_Energy(Md%p, xt, Md%m, KE, PEp)
+   call Drift(Md%p, Md%x, -h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Loads(0.0_DbKi, Md%u, Md%p, xt, Md%OtherSt, Md%m)
+   call RD_Energy(Md%p, xt, Md%m, KE, PEm)
+   call check(error, abs(Pw + (PEp - PEm)/(2*h)) < 1.0e-6_R8Ki*abs(Pw), 'spring power vs -dPE/dt: '// &
+              trim(Num2LStr(Pw))//' vs '//trim(Num2LStr(-(PEp - PEm)/(2*h)))); if (allocated(error)) return
+
+   ! Net force and moment of the pair (about the origin) vanish
+   Ftot = 0.0_R8Ki; Mtot = 0.0_R8Ki
+   call RD_BodyKin(Md%p, Md%x, Md%m)
+   do k = 1, 2
+      Ftot = Ftot + Qs(6*k-5:6*k-3)
+      Mtot = Mtot + Qs(6*k-2:6*k) + RD_Cross(Md%m%rC(:,k), Qs(6*k-5:6*k-3))
+   end do
+   call check(error, maxval(abs(Ftot)) < 1.0e-9_R8Ki*maxval(abs(Qs)), 'net force zero'); if (allocated(error)) return
+   call check(error, maxval(abs(Mtot)) < 1.0e-9_R8Ki*maxval(abs(Qs)), 'net moment zero')
+end subroutine
+
 subroutine test_unwrap(error)
    type(error_type), allocatable, intent(out) :: error
    type(RD_Model)               :: Md
@@ -390,13 +463,15 @@ subroutine test_reaction(error)
    character(LL)                :: jrow
    real(R8Ki)                   :: sgn, tolOut
 
-   ! Pendulum hanging at rest. Reaction = load of Body1 on Body2 at the joint point, in Body1 axes (Theory 7.3)
-   do icase = 1, 2
-      if (icase == 1) then
-         jrow = '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'; sgn = 1.0_R8Ki    ! ground on body: upward
-      else
-         jrow = '1 REVOLUTE 1 0 0 0 0 0 1 0 0 0 0'; sgn = -1.0_R8Ki   ! body on ground: downward
-      end if
+   ! Pendulum hanging at rest. Reaction = load of Body1 on Body2 at the joint point, in Body1 axes (Theory 7.3).
+   ! Cases 3-4: the same body hanging from a horizontal prismatic slide (axis x).
+   do icase = 1, 4
+      select case (icase)
+      case (1); jrow = '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0';  sgn =  1.0_R8Ki   ! ground on body: upward
+      case (2); jrow = '1 REVOLUTE 1 0 0 0 0 0 1 0 0 0 0';  sgn = -1.0_R8Ki   ! body on ground: downward
+      case (3); jrow = '1 PRISMATIC 0 1 0 0 0 1 0 0 0 0 0'; sgn =  1.0_R8Ki
+      case (4); jrow = '1 PRISMATIC 1 0 0 0 0 1 0 0 0 0 0'; sgn = -1.0_R8Ki
+      end select
       call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 -1 0'], [character(LL) :: '1 1 1 0.1 0 0 0'], &
          [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [jrow], NoRows, 0, &
          [character(LL) :: '1 False False False'], NoRows, NoRows, &
@@ -418,26 +493,33 @@ subroutine test_projection(error)
    type(error_type), allocatable, intent(out) :: error
    type(RD_Model)               :: Md
    character(LL), allocatable   :: L(:)
+   character(LL)                :: Jrows(2,2)
+   integer                      :: icase
    integer(IntKi)               :: ErrStat
    character(ErrMsgLen)         :: ErrMsg
 
-   call BuildFile( &
-      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
-      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
-      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
-      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0'], &
-      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
-   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
-   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
-   ! Small drift off the manifold, then project
-   Md%x%u(:,2) = Md%x%u(:,2) + [1.0e-4_R8Ki, -2.0e-4_R8Ki, 1.0e-4_R8Ki]
-   Md%x%w(:,1) = Md%x%w(:,1) + [0.01_R8Ki, 0.02_R8Ki, -0.01_R8Ki]
-   call RD_ProjectStates(0.0_DbKi, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
-   call check(error, ErrStat < AbortErrLev, 'projection: '//trim(ErrMsg)); if (allocated(error)) return
-   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
-   call RD_PackVel(Md%p, Md%x, Md%m%VVec)
-   call check(error, maxval(abs(Md%m%Phi)) < 1.0e-10_R8Ki, 'positions on the manifold'); if (allocated(error)) return
-   call check(error, maxval(abs(matmul(Md%m%G, Md%m%VVec) - Md%m%Nu)) < 1.0e-12_R8Ki, 'velocities on the manifold')
+   Jrows(:,1) = [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0']
+   Jrows(:,2) = [character(LL) :: '1 CYLINDRICAL 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 PRISMATIC 0 1 0 0 0 0.5 -0.2 1 0 0 0']
+   do icase = 1, 2
+      call BuildFile( &
+         [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+         [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+         [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
+         Jrows(:,icase), NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
+      call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+      ! Small drift off the manifold, then project
+      Md%x%u(:,2) = Md%x%u(:,2) + [1.0e-4_R8Ki, -2.0e-4_R8Ki, 1.0e-4_R8Ki]
+      Md%x%w(:,1) = Md%x%w(:,1) + [0.01_R8Ki, 0.02_R8Ki, -0.01_R8Ki]
+      call RD_ProjectStates(0.0_DbKi, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'projection: '//trim(ErrMsg)); if (allocated(error)) return
+      call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+      call RD_PackVel(Md%p, Md%x, Md%m%VVec)
+      call check(error, maxval(abs(Md%m%Phi)) < 1.0e-10_R8Ki, 'positions on the manifold'); if (allocated(error)) return
+      call check(error, maxval(abs(matmul(Md%m%G, Md%m%VVec) - Md%m%Nu)) < 1.0e-12_R8Ki, 'velocities on the manifold')
+      if (allocated(error)) return
+      call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   end do
 end subroutine
 
 subroutine test_input_jacobian(error)

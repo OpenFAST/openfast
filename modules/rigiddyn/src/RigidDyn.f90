@@ -196,7 +196,8 @@ contains
                OtherState%iActive(nc), OtherState%JntAngPrev(p%NJoint), &
                m%R(3,3,N), m%rC(3,N), m%Phi(nc), m%G(nc,6*N), m%Gam(nc), m%Nu(nc), m%Q(6*N), m%Acc(6*N), &
                m%AccFree(6*N), m%VVec(6*N), m%Lam(nc), m%S(max(1,nc),max(1,nc)), m%Sfac(max(1,nc),max(1,nc)), &
-               m%MiGt(6*N,max(1,nc)), m%JntAng(p%NJoint), m%JntAngVel(p%NJoint), m%JntSpLd(p%NJoint), stat=ErrStat2)
+               m%MiGt(6*N,max(1,nc)), m%JntAng(p%NJoint), m%JntAngVel(p%NJoint), m%JntDisp(p%NJoint), &
+               m%JntDispVel(p%NJoint), m%JntSpLd(p%NJoint), stat=ErrStat2)
       if (ErrStat2 /= 0) then
          call SetErrStat(ErrID_Fatal, 'Error allocating states and work arrays.', ErrStat, ErrMsg, RoutineName)
          return
@@ -208,6 +209,7 @@ contains
       m%Acc = 0.0_R8Ki; m%AccFree = 0.0_R8Ki; m%Q = 0.0_R8Ki; m%VVec = 0.0_R8Ki
       m%S = 0.0_R8Ki; m%Sfac = 0.0_R8Ki; m%MiGt = 0.0_R8Ki
       m%JntAng = 0.0_R8Ki; m%JntAngVel = 0.0_R8Ki; m%JntSpLd = 0.0_R8Ki
+      m%JntDisp = 0.0_R8Ki; m%JntDispVel = 0.0_R8Ki
    end subroutine
 
    subroutine SetBodyIC(kb)
@@ -399,6 +401,8 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
       case (RD_Jnt_Revolute);  nPrim = nPrim + 3
       case (RD_Jnt_Universal); nPrim = nPrim + 2
       case (RD_Jnt_Fixed);     nPrim = nPrim + 4
+      case (RD_Jnt_Cylindrical); nPrim = nPrim + 4
+      case (RD_Jnt_Prismatic); nPrim = nPrim + 5
       end select
    end do
    p%NPrim = nPrim
@@ -419,7 +423,8 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
          if (Jt%B1 > 0) p%Lc = max(p%Lc, TwoNorm(Jt%sBar1))
          if (Jt%B2 > 0) p%Lc = max(p%Lc, TwoNorm(Jt%sBar2))
          Jt%iRow1 = row
-         call AddPrim(RD_Prim_P1, Jt%B1, Jt%B2, i, Jt%sBar1, Jt%sBar2, 0.0_R8Ki)
+         if (Jt%JType /= RD_Jnt_Cylindrical .and. Jt%JType /= RD_Jnt_Prismatic) &
+            call AddPrim(RD_Prim_P1, Jt%B1, Jt%B2, i, Jt%sBar1, Jt%sBar2, 0.0_R8Ki)
          select case (Jt%JType)
          case (RD_Jnt_Revolute)
             h = F%Joint(6:8,i); h = h/TwoNorm(h)
@@ -438,20 +443,35 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
             call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, E(:,1), E(:,2), 0.0_R8Ki)
             call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, E(:,2), E(:,3), 0.0_R8Ki)
             call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, E(:,3), E(:,1), 0.0_R8Ki)
+         case (RD_Jnt_Cylindrical, RD_Jnt_Prismatic)
+            ! Axis h on Body1 stays parallel to Body2 (2 x P2), and the Body2 joint point stays on the axis line
+            ! through the Body1 joint point (2 x P3). Prismatic: also no rotation about h (P2).
+            h = F%Joint(6:8,i); h = h/TwoNorm(h)
+            call RD_PerpPair(h, e1, e2)
+            Jt%Ax1 = h; Jt%e1 = e1
+            call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, h, e1, 0.0_R8Ki)
+            call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, h, e2, 0.0_R8Ki)
+            call AddPrim(RD_Prim_P3, Jt%B1, Jt%B2, i, Jt%sBar1, Jt%sBar2, 0.0_R8Ki, e1)
+            call AddPrim(RD_Prim_P3, Jt%B1, Jt%B2, i, Jt%sBar1, Jt%sBar2, 0.0_R8Ki, e2)
+            if (Jt%JType == RD_Jnt_Prismatic) call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, e1, e2, 0.0_R8Ki)
          end select
          Jt%nRow = row - Jt%iRow1
       end associate
    end do
    p%NCnstr = row - 1
 
-   ! Joint spring-dampers (revolute: X0 in deg -> rad)
+   ! Joint spring-dampers (revolute: X0 in deg -> rad; prismatic: X0 in m)
    do i = 1, F%NJntSpr
       do j = 1, p%NJoint
          if (p%Joint(j)%ID == nint(F%JntSpr(1,i))) then
             p%Joint(j)%HasSpr = .true.
             p%Joint(j)%SprK   = F%JntSpr(2,i)
             p%Joint(j)%SprC   = F%JntSpr(3,i)
-            p%Joint(j)%SprX0  = F%JntSpr(4,i)*D2R_D
+            if (p%Joint(j)%JType == RD_Jnt_Revolute) then
+               p%Joint(j)%SprX0 = F%JntSpr(4,i)*D2R_D
+            else
+               p%Joint(j)%SprX0 = F%JntSpr(4,i)
+            end if
          end if
       end do
    end do
@@ -571,12 +591,15 @@ contains
       end if
    end function
 
-   subroutine AddPrim(Kind, Bi, Bj, iJ, a, b, c)
-      integer(IntKi), intent(in) :: Kind, Bi, Bj, iJ
-      real(R8Ki),     intent(in) :: a(3), b(3), c
+   subroutine AddPrim(Kind, Bi, Bj, iJ, a, b, c, u)
+      integer(IntKi), intent(in)           :: Kind, Bi, Bj, iJ
+      real(R8Ki),     intent(in)           :: a(3), b(3), c
+      real(R8Ki),     intent(in), optional :: u(3)     !< P3 direction on body i
       ip = ip + 1
       p%Prim(ip)%Kind = Kind; p%Prim(ip)%Bi = Bi; p%Prim(ip)%Bj = Bj; p%Prim(ip)%iJoint = iJ
       p%Prim(ip)%a = a; p%Prim(ip)%b = b; p%Prim(ip)%c = c
+      p%Prim(ip)%u = 0.0_R8Ki
+      if (present(u)) p%Prim(ip)%u = u
       p%Prim(ip)%iRow = row
       if (Kind == RD_Prim_P1) then
          row = row + 3

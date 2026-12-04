@@ -124,18 +124,36 @@ subroutine RD_Loads(t, u, p, x, OtherSt, m)
       end associate
    end do
 
-   ! Revolute angles and spring-dampers (Theory 5.2a)
+   ! Joint coordinates and spring-dampers (Theory 5.2a)
    do i = 1, p%NJoint
-      m%JntAng(i) = 0.0_R8Ki; m%JntAngVel(i) = 0.0_R8Ki; m%JntSpLd(i) = 0.0_R8Ki
-      if (p%Joint(i)%JType /= RD_Jnt_Revolute) cycle
-      call RD_RevAngle(p%Joint(i), x, m, OtherSt%JntAngPrev(i), th, thd, h)
-      m%JntAng(i) = th; m%JntAngVel(i) = thd
-      if (p%Joint(i)%HasSpr) then
-         ld = -(p%Joint(i)%SprK*(th - p%Joint(i)%SprX0) + p%Joint(i)%SprC*thd)   ! moment on Body2 about h
-         m%JntSpLd(i) = ld
-         if (p%Joint(i)%B2 > 0) m%Q(6*p%Joint(i)%B2-2:6*p%Joint(i)%B2) = m%Q(6*p%Joint(i)%B2-2:6*p%Joint(i)%B2) + ld*h
-         if (p%Joint(i)%B1 > 0) m%Q(6*p%Joint(i)%B1-2:6*p%Joint(i)%B1) = m%Q(6*p%Joint(i)%B1-2:6*p%Joint(i)%B1) - ld*h
-      end if
+      associate (J => p%Joint(i))
+         m%JntAng(i)  = 0.0_R8Ki; m%JntAngVel(i)  = 0.0_R8Ki; m%JntSpLd(i) = 0.0_R8Ki
+         m%JntDisp(i) = 0.0_R8Ki; m%JntDispVel(i) = 0.0_R8Ki
+         ! Rotation about Ax1: revolute and cylindrical
+         if (J%JType == RD_Jnt_Revolute .or. J%JType == RD_Jnt_Cylindrical) then
+            call RD_RevAngle(J, x, m, OtherSt%JntAngPrev(i), th, thd, h)
+            m%JntAng(i) = th; m%JntAngVel(i) = thd
+            if (J%HasSpr .and. J%JType == RD_Jnt_Revolute) then
+               ld = -(J%SprK*(th - J%SprX0) + J%SprC*thd)   ! moment on Body2 about h
+               m%JntSpLd(i) = ld
+               if (J%B2 > 0) m%Q(6*J%B2-2:6*J%B2) = m%Q(6*J%B2-2:6*J%B2) + ld*h
+               if (J%B1 > 0) m%Q(6*J%B1-2:6*J%B1) = m%Q(6*J%B1-2:6*J%B1) - ld*h
+            end if
+         end if
+         ! Slide along Ax1: cylindrical and prismatic
+         if (J%JType == RD_Jnt_Cylindrical .or. J%JType == RD_Jnt_Prismatic) then
+            call RD_SlideDisp(J, x, m, th, thd, h, pB)
+            m%JntDisp(i) = th; m%JntDispVel(i) = thd
+            if (J%HasSpr .and. J%JType == RD_Jnt_Prismatic) then
+               ! Force on Body2 along h; the reaction on Body1 acts at the same point pB, which is the
+               ! virtual-work-consistent pair for X = h.d with h carried by Body1 (as for the bushing, Theory 4.3d)
+               ld = -(J%SprK*(th - J%SprX0) + J%SprC*thd)
+               m%JntSpLd(i) = ld
+               call AddPointLoad(J%B2, pB,  ld*h)
+               call AddPointLoad(J%B1, pB, -ld*h)
+            end if
+         end if
+      end associate
    end do
 
    ! External loads: body RefPos mesh (driver) and coupling meshes (Theory 4.3b)
@@ -475,9 +493,9 @@ subroutine RD_UpdateOtherStates(t, p, x, OtherSt, m, ErrStat, ErrMsg)
 
    call RD_BodyKin(p, x, m)
 
-   ! Stored revolute angles for unwrapping
+   ! Stored revolute and cylindrical angles for unwrapping
    do i = 1, p%NJoint
-      if (p%Joint(i)%JType /= RD_Jnt_Revolute) cycle
+      if (p%Joint(i)%JType /= RD_Jnt_Revolute .and. p%Joint(i)%JType /= RD_Jnt_Cylindrical) cycle
       call RD_RevAngle(p%Joint(i), x, m, OtherSt%JntAngPrev(i), th, thd, h)
       OtherSt%JntAngPrev(i) = th
    end do

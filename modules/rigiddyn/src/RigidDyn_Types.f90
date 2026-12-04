@@ -41,8 +41,11 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Revolute                  = 2      ! Joint type: revolute [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Universal                 = 3      ! Joint type: universal [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Fixed                     = 4      ! Joint type: fixed [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Cylindrical               = 5      ! Joint type: cylindrical (slide along and rotate about Ax1) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Prismatic                 = 6      ! Joint type: prismatic (slide along Ax1) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P1                       = 1      ! Constraint primitive: point coincidence (3 rows) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P2                       = 2      ! Constraint primitive: dot-1, fixed angle between two directions (1 row) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P3                       = 3      ! Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row) [-]
 ! =========  RD_JointType  =======
   TYPE, PUBLIC :: RD_JointType
     INTEGER(IntKi)  :: ID = 0_IntKi      !< Joint ID from the input file [-]
@@ -52,16 +55,16 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(1:3)  :: P = 0.0_R8Ki      !< Joint point, global, reference configuration [m]
     REAL(R8Ki) , DIMENSION(1:3)  :: Ax1 = 0.0_R8Ki      !< Axis 1 (unit), carried by Body 1, global in reference configuration [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: Ax2 = 0.0_R8Ki      !< Axis 2 (unit), carried by Body 2, global in reference configuration [-]
-    REAL(R8Ki) , DIMENSION(1:3)  :: e1 = 0.0_R8Ki      !< Reference vector perpendicular to Ax1 (revolute angle) [-]
+    REAL(R8Ki) , DIMENSION(1:3)  :: e1 = 0.0_R8Ki      !< Reference vector perpendicular to Ax1 (revolute and cylindrical angle) [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: sBar1 = 0.0_R8Ki      !< Joint point offset from the CoG of Body 1 (body axes); joint point if ground [m]
     REAL(R8Ki) , DIMENSION(1:3)  :: sBar2 = 0.0_R8Ki      !< Joint point offset from the CoG of Body 2 (body axes); joint point if ground [m]
     INTEGER(IntKi)  :: iRow1 = 0_IntKi      !< First constraint row of this joint [-]
     INTEGER(IntKi)  :: nRow = 0_IntKi      !< Number of constraint rows of this joint [-]
     INTEGER(IntKi)  :: iRev = 0      !< Index into the stored revolute angles (0 if not a revolute) [-]
     LOGICAL  :: HasSpr = .false.      !< Joint carries a spring-damper [-]
-    REAL(R8Ki)  :: SprK = 0      !< Spring stiffness [N-m/rad]
-    REAL(R8Ki)  :: SprC = 0      !< Damping [N-m-s/rad]
-    REAL(R8Ki)  :: SprX0 = 0      !< Unloaded joint coordinate [rad]
+    REAL(R8Ki)  :: SprK = 0      !< Spring stiffness (revolute: N-m/rad; prismatic: N/m) [-]
+    REAL(R8Ki)  :: SprC = 0      !< Damping (revolute: N-m-s/rad; prismatic: N-s/m) [-]
+    REAL(R8Ki)  :: SprX0 = 0      !< Unloaded joint coordinate (revolute: rad; prismatic: m) [-]
   END TYPE RD_JointType
 ! =======================
 ! =========  RD_PrimType  =======
@@ -71,8 +74,9 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: Bj = 0_IntKi      !< Body j (0 = ground) [-]
     INTEGER(IntKi)  :: iRow = 0_IntKi      !< First constraint row [-]
     INTEGER(IntKi)  :: iJoint = 0_IntKi      !< Owning joint [-]
-    REAL(R8Ki) , DIMENSION(1:3)  :: a = 0.0_R8Ki      !< P1: point offset on body i; P2: direction u on body i (body axes) [-]
-    REAL(R8Ki) , DIMENSION(1:3)  :: b = 0.0_R8Ki      !< P1: point offset on body j; P2: direction w on body j (body axes) [-]
+    REAL(R8Ki) , DIMENSION(1:3)  :: a = 0.0_R8Ki      !< P1, P3: point offset on body i; P2: direction u on body i (body axes) [-]
+    REAL(R8Ki) , DIMENSION(1:3)  :: b = 0.0_R8Ki      !< P1, P3: point offset on body j; P2: direction w on body j (body axes) [-]
+    REAL(R8Ki) , DIMENSION(1:3)  :: u = 0.0_R8Ki      !< P3: direction u on body i (body axes) [-]
     REAL(R8Ki)  :: c = 0      !< P2: constant value of u.w [-]
   END TYPE RD_PrimType
 ! =======================
@@ -196,7 +200,7 @@ IMPLICIT NONE
   TYPE, PUBLIC :: RD_OtherStateType
     INTEGER(IntKi)  :: NActive = 0_IntKi      !< Number of active (independent) constraint rows [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: iActive      !< Active constraint rows [-]
-    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAngPrev      !< Revolute angles at the last accepted step (for unwrapping) [rad]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAngPrev      !< Revolute and cylindrical angles at the last accepted step (for unwrapping) [rad]
   END TYPE RD_OtherStateType
 ! =======================
 ! =========  RD_ParameterType  =======
@@ -273,9 +277,11 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: AccFree      !< Unconstrained accelerations M^-1 Q (6*NBody) [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: VVec      !< Velocity vector [v; w] per body (6*NBody) [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: MiGt      !< M^-1 G^T work matrix (active rows) [-]
-    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAng      !< Unwrapped revolute angles at the last evaluation [rad]
-    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAngVel      !< Revolute angle rates at the last evaluation [rad/s]
-    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntSpLd      !< Joint spring-damper load at the last evaluation [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAng      !< Unwrapped revolute and cylindrical angles at the last evaluation [rad]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntAngVel      !< Revolute and cylindrical angle rates at the last evaluation [rad/s]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntDisp      !< Cylindrical and prismatic slide displacements at the last evaluation [m]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntDispVel      !< Cylindrical and prismatic slide rates at the last evaluation [m/s]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: JntSpLd      !< Joint spring-damper load at the last evaluation (moment or force) [-]
     LOGICAL  :: WarnedSolve = .false.      !< Ill-conditioned solve warning issued [-]
     LOGICAL  :: WarnedProj = .false.      !< Projection warning issued [-]
     LOGICAL  :: WarnedMon = .false.      !< Active-set re-detection warning issued [-]
@@ -404,6 +410,7 @@ subroutine RD_CopyPrimType(SrcPrimTypeData, DstPrimTypeData, CtrlCode, ErrStat, 
    DstPrimTypeData%iJoint = SrcPrimTypeData%iJoint
    DstPrimTypeData%a = SrcPrimTypeData%a
    DstPrimTypeData%b = SrcPrimTypeData%b
+   DstPrimTypeData%u = SrcPrimTypeData%u
    DstPrimTypeData%c = SrcPrimTypeData%c
 end subroutine
 
@@ -428,6 +435,7 @@ subroutine RD_PackPrimType(RF, Indata)
    call RegPack(RF, InData%iJoint)
    call RegPack(RF, InData%a)
    call RegPack(RF, InData%b)
+   call RegPack(RF, InData%u)
    call RegPack(RF, InData%c)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -444,6 +452,7 @@ subroutine RD_UnPackPrimType(RF, OutData)
    call RegUnpack(RF, OutData%iJoint); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%a); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%b); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%u); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%c); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2580,6 +2589,30 @@ subroutine RD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%JntAngVel = SrcMiscData%JntAngVel
    end if
+   if (allocated(SrcMiscData%JntDisp)) then
+      LB(1:1) = lbound(SrcMiscData%JntDisp)
+      UB(1:1) = ubound(SrcMiscData%JntDisp)
+      if (.not. allocated(DstMiscData%JntDisp)) then
+         allocate(DstMiscData%JntDisp(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%JntDisp.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%JntDisp = SrcMiscData%JntDisp
+   end if
+   if (allocated(SrcMiscData%JntDispVel)) then
+      LB(1:1) = lbound(SrcMiscData%JntDispVel)
+      UB(1:1) = ubound(SrcMiscData%JntDispVel)
+      if (.not. allocated(DstMiscData%JntDispVel)) then
+         allocate(DstMiscData%JntDispVel(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%JntDispVel.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%JntDispVel = SrcMiscData%JntDispVel
+   end if
    if (allocated(SrcMiscData%JntSpLd)) then
       LB(1:1) = lbound(SrcMiscData%JntSpLd)
       UB(1:1) = ubound(SrcMiscData%JntSpLd)
@@ -2683,6 +2716,12 @@ subroutine RD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%JntAngVel)) then
       deallocate(MiscData%JntAngVel)
    end if
+   if (allocated(MiscData%JntDisp)) then
+      deallocate(MiscData%JntDisp)
+   end if
+   if (allocated(MiscData%JntDispVel)) then
+      deallocate(MiscData%JntDispVel)
+   end if
    if (allocated(MiscData%JntSpLd)) then
       deallocate(MiscData%JntSpLd)
    end if
@@ -2723,6 +2762,8 @@ subroutine RD_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%MiGt)
    call RegPackAlloc(RF, InData%JntAng)
    call RegPackAlloc(RF, InData%JntAngVel)
+   call RegPackAlloc(RF, InData%JntDisp)
+   call RegPackAlloc(RF, InData%JntDispVel)
    call RegPackAlloc(RF, InData%JntSpLd)
    call RegPack(RF, InData%WarnedSolve)
    call RegPack(RF, InData%WarnedProj)
@@ -2763,6 +2804,8 @@ subroutine RD_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%MiGt); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%JntAng); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%JntAngVel); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%JntDisp); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%JntDispVel); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%JntSpLd); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WarnedSolve); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WarnedProj); if (RegCheckErr(RF, RoutineName)) return

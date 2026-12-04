@@ -42,6 +42,7 @@ module RigidDyn_Kin
    public :: RD_BodyKin, RD_BodyState, RD_PointKin, RD_PackVel
    public :: RD_Constraints
    public :: RD_RevAngle
+   public :: RD_SlideDisp
 
 contains
 
@@ -196,7 +197,7 @@ end subroutine
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Constraint residuals Phi, Jacobian G (w.r.t. V), acceleration terms gamma = -Gdot*V, and velocity targets nu
-!! for ALL rows (Theory 5.1). m%R and m%rC must be current (RD_BodyKin). Point rows are scaled by 1/Lc.
+!! for ALL rows (Theory 5.1). m%R and m%rC must be current (RD_BodyKin). Rows with units of length (P1, P3) are scaled by 1/Lc.
 !! t is carried for rheonomic (driven) rows (Theory 5.2c); all V1 rows are scleronomic, so nu = 0.
 subroutine RD_Constraints(t, p, x, m)
    real(DbKi),                   intent(in   ) :: t
@@ -206,7 +207,7 @@ subroutine RD_Constraints(t, p, x, m)
 
    integer(IntKi)  :: ip, row, ci, cj
    real(R8Ki)      :: s, rCi(3), Ri(3,3), vi(3), wi(3), rCj(3), Rj(3,3), vj(3), wj(3)
-   real(R8Ki)      :: ai(3), aj(3), uu(3), ww(3), uxw(3)
+   real(R8Ki)      :: ai(3), aj(3), uu(3), ww(3), uxw(3), dd(3), dv(3)
 
    if (p%NCnstr == 0) return
    m%Phi = 0.0_R8Ki
@@ -246,6 +247,25 @@ subroutine RD_Constraints(t, p, x, m)
             m%Gam(row) = -( dot_product(RD_Cross(wi, RD_Cross(wi, uu)), ww) &
                           + 2.0_R8Ki*dot_product(RD_Cross(wi, uu), RD_Cross(wj, ww)) &
                           + dot_product(uu, RD_Cross(wj, RD_Cross(wj, ww))) )
+         case (RD_Prim_P3)
+            ! Phi = u.d, u = Ri*uBar, d = (rj + aj) - (ri + ai): the separation has no component along u
+            uu = matmul(Ri, pr%u)
+            ai = matmul(Ri, pr%a)
+            aj = matmul(Rj, pr%b)
+            dd = rCj + aj - rCi - ai
+            dv = vj + RD_Cross(wj, aj) - vi - RD_Cross(wi, ai)
+            m%Phi(row) = s*dot_product(uu, dd)
+            if (pr%Bi > 0) then
+               m%G(row, ci+1:ci+3) = m%G(row, ci+1:ci+3) - s*uu
+               m%G(row, ci+4:ci+6) = m%G(row, ci+4:ci+6) + s*RD_Cross(uu, dd + ai)
+            end if
+            if (pr%Bj > 0) then
+               m%G(row, cj+1:cj+3) = m%G(row, cj+1:cj+3) + s*uu
+               m%G(row, cj+4:cj+6) = m%G(row, cj+4:cj+6) + s*RD_Cross(aj, uu)
+            end if
+            m%Gam(row) = -s*( dot_product(RD_Cross(wi, RD_Cross(wi, uu)), dd) &
+                            + 2.0_R8Ki*dot_product(RD_Cross(wi, uu), dv) &
+                            + dot_product(uu, RD_Cross(wj, RD_Cross(wj, aj)) - RD_Cross(wi, RD_Cross(wi, ai))) )
          end select
       end associate
    end do
@@ -269,6 +289,25 @@ subroutine RD_RevAngle(Jnt, x, m, ThPrev, Th, ThDot, h)
    thw = atan2(dot_product(RD_Cross(e1i, e1j), h), dot_product(e1i, e1j))
    Th  = thw + TwoPi_R8*anint((ThPrev - thw)/TwoPi_R8)
    ThDot = dot_product(h, wj - wi)
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Slide coordinate of a cylindrical or prismatic joint (Theory 5.2a): s = h.d with h = Ax1 carried by Body1 and
+!! d = pB - pA, the separation of the joint points on Body2 and Body1 (zero in the reference configuration).
+!! Also returns its rate, h, and pB (where the slide force acts on both bodies).
+subroutine RD_SlideDisp(Jnt, x, m, Sl, SlDot, h, pB)
+   type(RD_JointType),           intent(in   ) :: Jnt
+   type(RD_ContinuousStateType), intent(in   ) :: x
+   type(RD_MiscVarType),         intent(in   ) :: m
+   real(R8Ki),                   intent(  out) :: Sl, SlDot, h(3), pB(3)
+   real(R8Ki)  :: rCi(3), Ri(3,3), vi(3), wi(3), pA(3), vA(3), vB(3), a(3), d(3)
+   call RD_BodyState(Jnt%B1, x, m, rCi, Ri, vi, wi)
+   call RD_PointKin(Jnt%B1, Jnt%sBar1, x, m, pA, vA, a)
+   call RD_PointKin(Jnt%B2, Jnt%sBar2, x, m, pB, vB, a)
+   h    = matmul(Ri, Jnt%Ax1)
+   d    = pB - pA
+   Sl    = dot_product(h, d)
+   SlDot = dot_product(RD_Cross(wi, h), d) + dot_product(h, vB - vA)
 end subroutine
 
 end module RigidDyn_Kin

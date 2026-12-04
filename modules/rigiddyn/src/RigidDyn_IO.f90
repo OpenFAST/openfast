@@ -51,9 +51,10 @@ module RigidDyn_IO
       '(m)', '(m)', '(m)', '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)', &
       '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', &
       '(deg/s)', '(deg/s)', '(deg/s)']
-   character(8), parameter :: JntQty(9) = [character(8) :: 'FX', 'FY', 'FZ', 'MX', 'MY', 'MZ', 'ANG', 'ANGVEL', 'SPLD']
-   character(10), parameter :: JntUnt(9) = [character(10) :: '(N)', '(N)', '(N)', '(N-m)', '(N-m)', '(N-m)', &
-                                                              '(deg)', '(deg/s)', '(N-m)']
+   character(8), parameter :: JntQty(11) = [character(8) :: 'FX', 'FY', 'FZ', 'MX', 'MY', 'MZ', 'ANG', 'ANGVEL', 'SPLD', &
+                                                            'DISP', 'VEL']
+   character(10), parameter :: JntUnt(11) = [character(10) :: '(N)', '(N)', '(N)', '(N-m)', '(N-m)', '(N-m)', &
+                                                              '(deg)', '(deg/s)', '(N-m)', '(m)', '(m/s)']
    character(10), parameter :: SysQty(4) = [character(10) :: 'KINENERGY', 'POTENERGY', 'CNSTRPOS', 'CNSTRVEL']
    character(10), parameter :: SysUnt(4) = [character(10) :: '(J)', '(J)', '(-)', '(1/s)']
 
@@ -183,9 +184,12 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       case ('REVOLUTE');   F%JointType(i) = RD_Jnt_Revolute
       case ('UNIVERSAL');  F%JointType(i) = RD_Jnt_Universal
       case ('FIXED');      F%JointType(i) = RD_Jnt_Fixed
+      case ('CYLINDRICAL'); F%JointType(i) = RD_Jnt_Cylindrical
+      case ('PRISMATIC');  F%JointType(i) = RD_Jnt_Prismatic
       case default
          call SetErrStat(ErrID_Fatal, 'Joint '//trim(Num2LStr(id))//': unknown joint type "'//trim(str)// &
-                         '". Valid types are SPHERICAL, REVOLUTE, UNIVERSAL and FIXED.', ErrStat, ErrMsg, RoutineName)
+                         '". Valid types are SPHERICAL, REVOLUTE, UNIVERSAL, FIXED, CYLINDRICAL and PRISMATIC.', &
+                         ErrStat, ErrMsg, RoutineName)
          return
       end select
    end do
@@ -342,8 +346,9 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       end do
       a1 = F%Joint(6:8,i); a2 = F%Joint(9:11,i)
       select case (F%JointType(i))
-      case (RD_Jnt_Revolute)
-         if (TwoNorm(a1) < 1.0e-6_R8Ki) call Fatal('Joint '//trim(Num2LStr(F%JointID(i)))//': REVOLUTE needs a nonzero Ax1.')
+      case (RD_Jnt_Revolute, RD_Jnt_Cylindrical, RD_Jnt_Prismatic)
+         if (TwoNorm(a1) < 1.0e-6_R8Ki) call Fatal('Joint '//trim(Num2LStr(F%JointID(i)))//': REVOLUTE, CYLINDRICAL and '// &
+                                                   'PRISMATIC joints need a nonzero Ax1.')
       case (RD_Jnt_Universal)
          if (TwoNorm(a1) < 1.0e-6_R8Ki .or. TwoNorm(a2) < 1.0e-6_R8Ki) then
             call Fatal('Joint '//trim(Num2LStr(F%JointID(i)))//': UNIVERSAL needs nonzero Ax1 and Ax2.')
@@ -358,9 +363,9 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       if (j == 0) then
          call Fatal('Joint spring-damper row '//trim(Num2LStr(i))//': JointID '//trim(Num2LStr(nint(F%JntSpr(1,i))))// &
                     ' does not exist.')
-      else if (F%JointType(j) /= RD_Jnt_Revolute) then
+      else if (F%JointType(j) /= RD_Jnt_Revolute .and. F%JointType(j) /= RD_Jnt_Prismatic) then
          call Fatal('Joint spring-damper row '//trim(Num2LStr(i))//': joint '//trim(Num2LStr(F%JointID(j)))// &
-                    ' is not REVOLUTE. Spring-dampers are supported on REVOLUTE joints (PRISMATIC in a later version).')
+                    ' is not REVOLUTE or PRISMATIC. Spring-dampers are supported only on these single-DOF joints.')
       end if
       if (F%JntSpr(2,i) < 0.0_R8Ki .or. F%JntSpr(3,i) < 0.0_R8Ki) &
          call Fatal('Joint spring-damper row '//trim(Num2LStr(i))//': K and C must not be negative.')
@@ -431,7 +436,7 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
    integer(IntKi),         intent(  out) :: ErrStat
    character(*),           intent(  out) :: ErrMsg
 
-   integer(IntKi)        :: i, k, n, iq, pos
+   integer(IntKi)        :: i, k, n, iq, pos, jt
    character(ChanLen)    :: up, rest
    logical               :: ok
    character(*), parameter :: RoutineName = 'RD_SetOutParam'
@@ -499,9 +504,13 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
                if (k > 0) then
                   do iq = 1, size(JntQty)
                      if (trim(rest) == trim(JntQty(iq))) then
-                        if (iq >= 7 .and. p%Joint(k)%JType /= RD_Jnt_Revolute) exit   ! joint coordinate: revolute only
-                        if (iq == 9 .and. .not. p%Joint(k)%HasSpr) exit               ! spring load: needs a spring-damper
+                        jt = p%Joint(k)%JType
+                        ! angle: revolute and cylindrical; slide: cylindrical and prismatic; spring load: needs a spring-damper
+                        if ((iq == 7 .or. iq == 8) .and. jt /= RD_Jnt_Revolute .and. jt /= RD_Jnt_Cylindrical) exit
+                        if (iq >= 10 .and. jt /= RD_Jnt_Cylindrical .and. jt /= RD_Jnt_Prismatic) exit
+                        if (iq == 9 .and. .not. p%Joint(k)%HasSpr) exit
                         p%OutKind(i) = OutK_Joint; p%OutObj(i) = k; p%OutQty(i) = iq; p%OutParam(i)%Units = JntUnt(iq)
+                        if (iq == 9 .and. jt == RD_Jnt_Prismatic) p%OutParam(i)%Units = '(N)'
                         ok = .true.
                      end if
                   end do
@@ -551,7 +560,12 @@ subroutine RD_Energy(p, x, m, KE, PE)
       end associate
    end do
    do i = 1, p%NJoint
-      if (p%Joint(i)%HasSpr) PE = PE + 0.5_R8Ki*p%Joint(i)%SprK*(m%JntAng(i) - p%Joint(i)%SprX0)**2
+      if (.not. p%Joint(i)%HasSpr) cycle
+      if (p%Joint(i)%JType == RD_Jnt_Prismatic) then
+         PE = PE + 0.5_R8Ki*p%Joint(i)%SprK*(m%JntDisp(i) - p%Joint(i)%SprX0)**2
+      else
+         PE = PE + 0.5_R8Ki*p%Joint(i)%SprK*(m%JntAng(i) - p%Joint(i)%SprX0)**2
+      end if
    end do
 end subroutine
 
@@ -616,7 +630,8 @@ subroutine RD_CalcWriteOutput(p, x, m, WriteOutput)
          associate (J => p%Joint(k))
             select case (iq)
             case (1:6)
-               ! Load of Body1 on Body2 at the joint point, in Body1 axes (Theory 7.3)
+               ! Load of Body1 on Body2 at the Body2 joint point, in Body1 axes (Theory 7.3). The Body1 and Body2
+               ! joint points coincide except for sliding joints, whose P3 reactions act at the Body2 point.
                r1 = J%iRow1; r2 = J%iRow1 + J%nRow - 1
                if (J%B2 > 0) then
                   c  = 6*(J%B2 - 1)
@@ -627,7 +642,7 @@ subroutine RD_CalcWriteOutput(p, x, m, WriteOutput)
                else
                   c  = 6*(J%B1 - 1)
                   fn = -matmul(transpose(m%G(r1:r2, c+1:c+6)), m%Lam(r1:r2))
-                  a  = matmul(m%R(:,:,J%B1), J%sBar1)
+                  a  = J%sBar2 - m%rC(:,J%B1)     ! Body2 is ground: sBar2 is the global joint point
                   FF = -fn(1:3)
                   MM = -(fn(4:6) - RD_Cross(a, fn(1:3)))
                end if
@@ -641,7 +656,9 @@ subroutine RD_CalcWriteOutput(p, x, m, WriteOutput)
                end if
             case (7); val = m%JntAng(k)*R2D_D
             case (8); val = m%JntAngVel(k)*R2D_D
-            case (9); val = m%JntSpLd(k)
+            case (9);  val = m%JntSpLd(k)
+            case (10); val = m%JntDisp(k)
+            case (11); val = m%JntDispVel(k)
             end select
          end associate
 
@@ -686,7 +703,8 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
 
    integer(IntKi)        :: Un, k, i, ic, r
    logical, allocatable  :: isActive(:)
-   character(*), parameter :: JName(4) = [character(9) :: 'SPHERICAL', 'REVOLUTE', 'UNIVERSAL', 'FIXED']
+   character(*), parameter :: JName(6) = [character(11) :: 'SPHERICAL', 'REVOLUTE', 'UNIVERSAL', 'FIXED', 'CYLINDRICAL', &
+                                                           'PRISMATIC']
    character(*), parameter :: Fmt3 = '(A,3ES15.6)'
 
    ErrStat = ErrID_None
@@ -734,9 +752,15 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
          write(Un, '(A,I4,A,A,A,I3,A,I3,A,I4,A,I4)') 'Joint ', J%ID, ' (', trim(JName(J%JType)), ') Body1 =', J%B1, &
                '  Body2 =', J%B2, '  rows', J%iRow1, ' -', J%iRow1 + J%nRow - 1
          write(Un, Fmt3) '   Point (m):                       ', J%P
-         if (J%JType == RD_Jnt_Revolute .or. J%JType == RD_Jnt_Universal) write(Un, Fmt3) '   Ax1:                             ', J%Ax1
+         if (J%JType /= RD_Jnt_Spherical .and. J%JType /= RD_Jnt_Fixed) write(Un, Fmt3) '   Ax1:                             ', J%Ax1
          if (J%JType == RD_Jnt_Universal) write(Un, Fmt3) '   Ax2:                             ', J%Ax2
-         if (J%HasSpr) write(Un, '(A,3ES15.6)') '   Spring-damper K, C, X0 (rad):    ', J%SprK, J%SprC, J%SprX0
+         if (J%HasSpr) then
+            if (J%JType == RD_Jnt_Prismatic) then
+               write(Un, '(A,3ES15.6)') '   Spring-damper K, C, X0 (m):      ', J%SprK, J%SprC, J%SprX0
+            else
+               write(Un, '(A,3ES15.6)') '   Spring-damper K, C, X0 (rad):    ', J%SprK, J%SprC, J%SprX0
+            end if
+         end if
          do r = J%iRow1, J%iRow1 + J%nRow - 1
             if (.not. isActive(r)) write(Un, '(A,I6,A)') '   row ', r, ' is redundant (inactive)'
          end do

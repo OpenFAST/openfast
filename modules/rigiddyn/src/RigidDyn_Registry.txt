@@ -23,8 +23,11 @@ param   ^             -   IntKi   RD_Jnt_Spherical -  1   -   "Joint type: spher
 param   ^             -   IntKi   RD_Jnt_Revolute  -  2   -   "Joint type: revolute"   -
 param   ^             -   IntKi   RD_Jnt_Universal -  3   -   "Joint type: universal"   -
 param   ^             -   IntKi   RD_Jnt_Fixed     -  4   -   "Joint type: fixed"   -
+param   ^             -   IntKi   RD_Jnt_Cylindrical - 5  -   "Joint type: cylindrical (slide along and rotate about Ax1)"   -
+param   ^             -   IntKi   RD_Jnt_Prismatic -  6   -   "Joint type: prismatic (slide along Ax1)"   -
 param   ^             -   IntKi   RD_Prim_P1     -   1   -   "Constraint primitive: point coincidence (3 rows)"   -
 param   ^             -   IntKi   RD_Prim_P2     -   2   -   "Constraint primitive: dot-1, fixed angle between two directions (1 row)"   -
+param   ^             -   IntKi   RD_Prim_P3     -   3   -   "Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row)"   -
 
 # ..... Derived types used in parameters ..........................................................................................
 # Joint
@@ -35,16 +38,16 @@ typedef  ^            ^              IntKi     B2           -     -  -  "Body 2 
 typedef  ^            ^              R8Ki      P            {3}   -  -  "Joint point, global, reference configuration"   m
 typedef  ^            ^              R8Ki      Ax1          {3}   -  -  "Axis 1 (unit), carried by Body 1, global in reference configuration"   -
 typedef  ^            ^              R8Ki      Ax2          {3}   -  -  "Axis 2 (unit), carried by Body 2, global in reference configuration"   -
-typedef  ^            ^              R8Ki      e1           {3}   -  -  "Reference vector perpendicular to Ax1 (revolute angle)"   -
+typedef  ^            ^              R8Ki      e1           {3}   -  -  "Reference vector perpendicular to Ax1 (revolute and cylindrical angle)"   -
 typedef  ^            ^              R8Ki      sBar1        {3}   -  -  "Joint point offset from the CoG of Body 1 (body axes); joint point if ground"   m
 typedef  ^            ^              R8Ki      sBar2        {3}   -  -  "Joint point offset from the CoG of Body 2 (body axes); joint point if ground"   m
 typedef  ^            ^              IntKi     iRow1        -     -  -  "First constraint row of this joint"   -
 typedef  ^            ^              IntKi     nRow         -     -  -  "Number of constraint rows of this joint"   -
 typedef  ^            ^              IntKi     iRev         -     0  -  "Index into the stored revolute angles (0 if not a revolute)"   -
 typedef  ^            ^              LOGICAL   HasSpr       -  .false. -  "Joint carries a spring-damper"   -
-typedef  ^            ^              R8Ki      SprK         -     0  -  "Spring stiffness"   "N-m/rad"
-typedef  ^            ^              R8Ki      SprC         -     0  -  "Damping"   "N-m-s/rad"
-typedef  ^            ^              R8Ki      SprX0        -     0  -  "Unloaded joint coordinate"   rad
+typedef  ^            ^              R8Ki      SprK         -     0  -  "Spring stiffness (revolute: N-m/rad; prismatic: N/m)"   -
+typedef  ^            ^              R8Ki      SprC         -     0  -  "Damping (revolute: N-m-s/rad; prismatic: N-s/m)"   -
+typedef  ^            ^              R8Ki      SprX0        -     0  -  "Unloaded joint coordinate (revolute: rad; prismatic: m)"   -
 
 # Constraint primitive
 typedef  RigidDyn/RD  RD_PrimType    IntKi     Kind         -     -  -  "Primitive kind {RD_Prim_*}"   -
@@ -52,8 +55,9 @@ typedef  ^            ^              IntKi     Bi           -     -  -  "Body i 
 typedef  ^            ^              IntKi     Bj           -     -  -  "Body j (0 = ground)"   -
 typedef  ^            ^              IntKi     iRow         -     -  -  "First constraint row"   -
 typedef  ^            ^              IntKi     iJoint       -     -  -  "Owning joint"   -
-typedef  ^            ^              R8Ki      a            {3}   -  -  "P1: point offset on body i; P2: direction u on body i (body axes)"   -
-typedef  ^            ^              R8Ki      b            {3}   -  -  "P1: point offset on body j; P2: direction w on body j (body axes)"   -
+typedef  ^            ^              R8Ki      a            {3}   -  -  "P1, P3: point offset on body i; P2: direction u on body i (body axes)"   -
+typedef  ^            ^              R8Ki      b            {3}   -  -  "P1, P3: point offset on body j; P2: direction w on body j (body axes)"   -
+typedef  ^            ^              R8Ki      u            {3}   -  -  "P3: direction u on body i (body axes)"   -
 typedef  ^            ^              R8Ki      c            -     0  -  "P2: constant value of u.w"   -
 
 # Linear bushing (axes follow Body 1)
@@ -150,7 +154,7 @@ typedef  ^            ConstraintStateType ReKi  DummyConstrState - - - "Unused" 
 
 typedef  ^            OtherStateType      IntKi NActive      -   -  - "Number of active (independent) constraint rows"   -
 typedef  ^            ^                   IntKi iActive      {:} -  - "Active constraint rows"   -
-typedef  ^            ^                   R8Ki  JntAngPrev   {:} -  - "Revolute angles at the last accepted step (for unwrapping)"   rad
+typedef  ^            ^                   R8Ki  JntAngPrev   {:} -  - "Revolute and cylindrical angles at the last accepted step (for unwrapping)"   rad
 
 # ..... Parameters ................................................................................................................
 typedef  RigidDyn/RD  ParameterType  CHARACTER(1024) RootName   -    -  -  "Root name for output files"   -
@@ -219,9 +223,11 @@ typedef  ^            ^              LOGICAL   SChol        -  .false. - "S was 
 typedef  ^            ^              R8Ki      AccFree      {:}   -  -  "Unconstrained accelerations M^-1 Q (6*NBody)"   -
 typedef  ^            ^              R8Ki      VVec         {:}   -  -  "Velocity vector [v; w] per body (6*NBody)"   -
 typedef  ^            ^              R8Ki      MiGt         {:}{:} -  -  "M^-1 G^T work matrix (active rows)"   -
-typedef  ^            ^              R8Ki      JntAng       {:}   -  -  "Unwrapped revolute angles at the last evaluation"   rad
-typedef  ^            ^              R8Ki      JntAngVel    {:}   -  -  "Revolute angle rates at the last evaluation"   rad/s
-typedef  ^            ^              R8Ki      JntSpLd      {:}   -  -  "Joint spring-damper load at the last evaluation"   -
+typedef  ^            ^              R8Ki      JntAng       {:}   -  -  "Unwrapped revolute and cylindrical angles at the last evaluation"   rad
+typedef  ^            ^              R8Ki      JntAngVel    {:}   -  -  "Revolute and cylindrical angle rates at the last evaluation"   rad/s
+typedef  ^            ^              R8Ki      JntDisp      {:}   -  -  "Cylindrical and prismatic slide displacements at the last evaluation"   m
+typedef  ^            ^              R8Ki      JntDispVel   {:}   -  -  "Cylindrical and prismatic slide rates at the last evaluation"   m/s
+typedef  ^            ^              R8Ki      JntSpLd      {:}   -  -  "Joint spring-damper load at the last evaluation (moment or force)"   -
 typedef  ^            ^              LOGICAL   WarnedSolve  -  .false. - "Ill-conditioned solve warning issued"   -
 typedef  ^            ^              LOGICAL   WarnedProj   -  .false. - "Projection warning issued"   -
 typedef  ^            ^              LOGICAL   WarnedMon    -  .false. - "Active-set re-detection warning issued"   -
