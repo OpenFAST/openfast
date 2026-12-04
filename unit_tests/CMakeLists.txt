@@ -70,6 +70,14 @@ add_executable(beamdyn_utest
 target_link_libraries(beamdyn_utest beamdynlib versioninfolib testdrivelib)
 add_test(NAME beamdyn_utest COMMAND beamdyn_utest)
 
+# RigidDyn Unit Tests
+add_executable(rigiddyn_utest
+  ${PROJECT_SOURCE_DIR}/modules/rigiddyn/tests/rigiddyn_utest.F90
+  ${PROJECT_SOURCE_DIR}/modules/rigiddyn/tests/test_RD.F90
+)
+target_link_libraries(rigiddyn_utest rigiddynlib versioninfolib testdrivelib)
+add_test(NAME rigiddyn_utest COMMAND rigiddyn_utest)
+
 # InflowWind Unit Tests
 add_executable(inflowwind_utest 
   ${PROJECT_SOURCE_DIR}/modules/inflowwind/tests/inflowwind_utest.F90
@@ -134,8 +142,9 @@ add_custom_target(
   DEPENDS 
     nwtc_library_utest 
     versioninfo_utest
-    beamdyn_utest 
-    aerodyn_utest 
+    beamdyn_utest
+    rigiddyn_utest
+    aerodyn_utest
     inflowwind_utest 
     externalinflow_utest
     openfast_library_utest

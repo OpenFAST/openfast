@@ -1,0 +1,476 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2026  National Laboratory of the Rockies
+!
+!    This file is part of RigidDyn.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
+!> RigidDyn unit tests (Implementation Plan 8): rotation conventions, constraint primitives vs finite differences,
+!! Schur complement vs dense KKT, bushing frame invariance and momentum conservation, angle unwrapping, active-set
+!! re-detection, joint reactions, projection, analytical input Jacobians vs finite differences.
+module test_RD
+
+   use testdrive, only: new_unittest, unittest_type, error_type, check
+   use NWTC_Library
+   use RigidDyn_Types
+   use RigidDyn_Kin
+   use RigidDyn_Solve
+   use RigidDyn
+
+   implicit none
+   private
+   public :: test_RD_suite
+
+   integer, parameter :: LL = 256
+
+   type :: RD_Model
+      type(RD_InitInputType)        :: InitInp
+      type(RD_InitOutputType)       :: InitOut
+      type(RD_InputType)            :: u
+      type(RD_ParameterType)        :: p
+      type(RD_ContinuousStateType)  :: x
+      type(RD_DiscreteStateType)    :: xd
+      type(RD_ConstraintStateType)  :: z
+      type(RD_OtherStateType)       :: OtherSt
+      type(RD_OutputType)           :: y
+      type(RD_MiscVarType)          :: m
+   end type
+
+   character(LL), parameter :: NoRows(0) = [character(LL) ::]
+
+contains
+
+subroutine test_RD_suite(testsuite)
+   type(unittest_type), allocatable, intent(out) :: testsuite(:)
+   testsuite = [ &
+      new_unittest("rotation_conventions", test_rotation_conventions), &
+      new_unittest("primitives_vs_fd", test_primitives_vs_fd), &
+      new_unittest("schur_vs_kkt", test_schur_vs_kkt), &
+      new_unittest("bushing_invariance_momentum", test_bushing), &
+      new_unittest("revolute_unwrap", test_unwrap), &
+      new_unittest("active_set_redetection", test_redetect), &
+      new_unittest("joint_reaction", test_reaction), &
+      new_unittest("projection", test_projection), &
+      new_unittest("input_jacobian_vs_fd", test_input_jacobian) &
+      ]
+end subroutine
+
+!==================================================================================================================================
+! Helpers
+!==================================================================================================================================
+
+!> Assemble an input file (Plan 6 layout) from table rows; damping rows are zero.
+subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L)
+   character(*), intent(in) :: Bodies(:), Inertia(:), IC(:), Bush(:), Axial(:), Joints(:), Spr(:), Cpl(:), Markers(:), &
+                               Sensors(:), Outs(:)
+   integer,      intent(in) :: HDPRPBody
+   character(LL), allocatable, intent(out) :: L(:)
+   integer :: k
+   allocate(L(0))
+   call Add('------- RIGIDDYN v1.00.* INPUT FILE -------')
+   call Add('unit test model')
+   call Add('------- SIMULATION CONTROL -------')
+   call Add('False   Echo')
+   call Add('0.01    DT')
+   call Add('------- BODIES -------')
+   call Add(trim(Num2LStr(size(Bodies)))//'   NBody')
+   call Add('BodyID Name RefX RefY RefZ Mass CoGX CoGY CoGZ InertiaRef'); call Add('(-)')
+   do k = 1, size(Bodies); call Add(Bodies(k)); end do
+   call Add('------- INERTIA -------'); call Add('BodyID Ixx Iyy Izz Ixy Ixz Iyz'); call Add('(-)')
+   do k = 1, size(Inertia); call Add(Inertia(k)); end do
+   call Add('------- INITIAL CONDITIONS -------'); call Add('BodyID dX ...'); call Add('(-)')
+   do k = 1, size(IC); call Add(IC(k)); end do
+   call Add('------- BODY DAMPING -------'); call Add('BodyID C_tx ...'); call Add('(-)')
+   do k = 1, size(Bodies); call Add(trim(Num2LStr(k))//' 0 0 0 0 0 0'); end do
+   call Add('------- LINEAR BUSHINGS -------'); call Add(trim(Num2LStr(size(Bush)))//'  NBushing'); call Add('ID ...'); call Add('(-)')
+   do k = 1, size(Bush); call Add(Bush(k)); end do
+   call Add('------- AXIAL SPRINGS -------'); call Add(trim(Num2LStr(size(Axial)))//'  NAxial'); call Add('ID ...'); call Add('(-)')
+   do k = 1, size(Axial); call Add(Axial(k)); end do
+   call Add('------- JOINTS -------'); call Add(trim(Num2LStr(size(Joints)))//'  NJoint'); call Add('ID ...'); call Add('(-)')
+   do k = 1, size(Joints); call Add(Joints(k)); end do
+   call Add('------- JOINT SPRING-DAMPERS -------'); call Add(trim(Num2LStr(size(Spr)))//'  NJntSpr'); call Add('JointID ...'); call Add('(-)')
+   do k = 1, size(Spr); call Add(Spr(k)); end do
+   call Add('------- MODULE COUPLING -------'); call Add(trim(Num2LStr(HDPRPBody))//'  HDPRPBody'); call Add('BodyID HD MD ADsk'); call Add('(-)')
+   do k = 1, size(Cpl); call Add(Cpl(k)); end do
+   call Add('------- COUPLING MARKERS -------'); call Add(trim(Num2LStr(size(Markers)))//'  NMarker'); call Add('MarkerID ...'); call Add('(-)')
+   do k = 1, size(Markers); call Add(Markers(k)); end do
+   call Add('------- SENSORS -------'); call Add(trim(Num2LStr(size(Sensors)))//'  NSensor'); call Add('ID ...'); call Add('(-)')
+   do k = 1, size(Sensors); call Add(Sensors(k)); end do
+   call Add('------- OUTPUT -------')
+   call Add('False   SumPrint')
+   call Add('        OutList')
+   do k = 1, size(Outs); call Add(Outs(k)); end do
+   call Add('END of OutList')
+contains
+   subroutine Add(s)
+      character(*), intent(in) :: s
+      L = [character(LL) :: L, s]
+   end subroutine
+end subroutine
+
+subroutine InitModel(Lines, Gravity, Md, ErrStat, ErrMsg)
+   character(LL),    intent(in)    :: Lines(:)
+   real(R8Ki),       intent(in)    :: Gravity
+   type(RD_Model),   intent(inout) :: Md
+   integer(IntKi),   intent(out)   :: ErrStat
+   character(*),     intent(out)   :: ErrMsg
+   real(DbKi) :: Interval
+   call InitFileInfo(Lines, Md%InitInp%PassedFileData, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   Md%InitInp%UseInputFile = .false.
+   Md%InitInp%InputFile    = 'rd_utest.dat'
+   Md%InitInp%RootName     = 'rd_utest'
+   Md%InitInp%Gravity      = Gravity
+   Interval = 0.01_DbKi
+   call RD_Init(Md%InitInp, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, Interval, Md%InitOut, ErrStat, ErrMsg)
+end subroutine
+
+!> Advance positions kinematically by time h with constant v, w (spatial rotation increment).
+subroutine Drift(p, x, h, xt)
+   type(RD_ParameterType),       intent(in)    :: p
+   type(RD_ContinuousStateType), intent(in)    :: x
+   real(R8Ki),                   intent(in)    :: h
+   type(RD_ContinuousStateType), intent(inout) :: xt
+   integer :: k
+   do k = 1, p%NBody
+      xt%u(:,k)    = x%u(:,k) + h*x%v(:,k)
+      xt%quat(:,k) = RD_QuatFromRot(matmul(RD_ExpSO3(h*x%w(:,k)), RD_RotFromQuat(x%quat(:,k))))
+      xt%v(:,k)    = x%v(:,k)
+      xt%w(:,k)    = x%w(:,k)
+   end do
+end subroutine
+
+!> A generic off-manifold state for 2 or 3 bodies.
+subroutine SetGenericState(p, x)
+   type(RD_ParameterType),       intent(in)    :: p
+   type(RD_ContinuousStateType), intent(inout) :: x
+   integer :: k
+   real(R8Ki) :: e(3)
+   do k = 1, p%NBody
+      e = [0.3_R8Ki*k, -0.2_R8Ki + 0.1_R8Ki*k, 0.5_R8Ki - 0.3_R8Ki*k]
+      x%u(:,k)    = [0.05_R8Ki*k, -0.02_R8Ki, 0.03_R8Ki*k]
+      x%quat(:,k) = RD_QuatFromRot(transpose(EulerConstructZYX(e)))
+      x%v(:,k)    = [0.4_R8Ki, -0.3_R8Ki*k, 0.2_R8Ki]
+      x%w(:,k)    = [0.7_R8Ki*k, -1.1_R8Ki, 0.9_R8Ki - 0.2_R8Ki*k]
+   end do
+end subroutine
+
+function RelErr(a, b) result(e)
+   real(R8Ki), intent(in) :: a(:), b(:)
+   real(R8Ki) :: e
+   e = maxval(abs(a - b))/max(maxval(abs(b)), 1.0e-12_R8Ki)
+end function
+
+!==================================================================================================================================
+! Tests
+!==================================================================================================================================
+
+subroutine test_rotation_conventions(error)
+   type(error_type), allocatable, intent(out) :: error
+   real(R8Ki) :: R(3,3), q(3), p4(4), p4b(4), dpsi(3), Rn(3,3), R2(3,3)
+   call SetConstants()
+   R  = transpose(EulerConstructZYX([0.3_R8Ki, -0.4_R8Ki, 1.2_R8Ki]))
+   q  = RD_QuatFromRot(R)
+   call check(error, maxval(abs(RD_RotFromQuat(q) - R)) < 1.0e-14_R8Ki, 'quaternion round trip'); if (allocated(error)) return
+   p4 = RD_Quat4FromQuat3(q)
+   call check(error, maxval(abs(RD_Quat4ToRot(p4) - R)) < 1.0e-14_R8Ki, 'active 4-quaternion'); if (allocated(error)) return
+   call check(error, maxval(abs(RD_Quat3FromQuat4(p4) - q)) < 1.0e-15_R8Ki, '4 -> 3 quaternion'); if (allocated(error)) return
+   ! Glue increment q_new = quat_compose(q, rvec_to_quat(dpsi)) is the spatial increment R_new = exp(dpsi~) R
+   dpsi = [0.01_R8Ki, -0.02_R8Ki, 0.03_R8Ki]
+   Rn = RD_RotFromQuat(quat_compose(q, rvec_to_quat(dpsi)))
+   call check(error, maxval(abs(Rn - matmul(RD_ExpSO3(dpsi), R))) < 1.0e-14_R8Ki, 'spatial increment'); if (allocated(error)) return
+   ! Quaternion product composes active rotations
+   R2  = RD_ExpSO3([0.5_R8Ki, 0.1_R8Ki, -0.7_R8Ki])
+   p4b = RD_Quat4FromQuat3(RD_QuatFromRot(R2))
+   call check(error, maxval(abs(RD_Quat4ToRot(RD_QuatMul(p4b, p4)) - matmul(R2, R))) < 1.0e-14_R8Ki, 'quaternion product')
+end subroutine
+
+subroutine test_primitives_vs_fd(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   type(RD_ContinuousStateType) :: xt
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), allocatable      :: Pp(:), Pm(:), P0(:), GV(:)
+   real(R8Ki), parameter        :: h = 1.0e-4_R8Ki
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
+      NoRows, NoRows, &
+      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0', &
+                        '3 FIXED 2 0 2 1 0 0 0 0 0 0 0', '4 SPHERICAL 1 2 0.5 0.5 0.5 0 0 0 0 0 0'], &
+      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
+   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+
+   call SetGenericState(Md%p, Md%x)
+   call RD_CopyContState(Md%x, xt, MESH_NEWCOPY, ErrStat, ErrMsg)
+   allocate(GV(Md%p%NCnstr))
+   ! G*V and gamma at the state
+   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+   call RD_PackVel(Md%p, Md%x, Md%m%VVec)
+   GV = matmul(Md%m%G, Md%m%VVec) - Md%m%Nu
+   P0 = Md%m%Phi
+   associate (gam => Md%m%Gam)
+      call Drift(Md%p, Md%x,  h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(0.0_DbKi, Md%p, xt, Md%m); Pp = Md%m%Phi
+      call Drift(Md%p, Md%x, -h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(0.0_DbKi, Md%p, xt, Md%m); Pm = Md%m%Phi
+   end associate
+   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+   ! dPhi/dt = G V - nu ;  d2Phi/dt2 = -gamma along a motion with constant v, w
+   call check(error, RelErr((Pp - Pm)/(2*h), GV) < 1.0e-7_R8Ki, 'G*V vs FD, rel err '// &
+              trim(Num2LStr(RelErr((Pp - Pm)/(2*h), GV)))); if (allocated(error)) return
+   call check(error, RelErr((Pp - 2*P0 + Pm)/h**2, -Md%m%Gam) < 1.0e-5_R8Ki, 'gamma vs FD, rel err '// &
+              trim(Num2LStr(RelErr((Pp - 2*P0 + Pm)/h**2, -Md%m%Gam))))
+end subroutine
+
+subroutine test_schur_vs_kkt(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), allocatable      :: A(:,:), b(:)
+   integer, allocatable         :: ipiv(:)
+   integer                      :: n6, nc, k, info
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   external :: dgesv
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
+      [character(LL) :: '1 0 0 0 -1 1 0 0 -1 100 200 300 1 2 3'], NoRows, &
+      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0'], &
+      [character(LL) :: '1 50 3 10'], 0, [character(LL) :: '1 False False False', '2 False False False'], &
+      NoRows, NoRows, NoRows, L)
+   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   call check(error, Md%OtherSt%NActive == Md%p%NCnstr, 'no redundancy expected'); if (allocated(error)) return
+
+   call SetGenericState(Md%p, Md%x)
+   call RD_ComputeAcc(0.0_DbKi, Md%u, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+   n6 = 6*Md%p%NBody; nc = Md%p%NCnstr
+   allocate(A(n6+nc, n6+nc), b(n6+nc), ipiv(n6+nc))
+   A = 0.0_R8Ki
+   do k = 1, Md%p%NBody
+      A(6*k-5:6*k-3, 6*k-5:6*k-3) = Md%p%Mass(k)*RD_I33
+      A(6*k-2:6*k, 6*k-2:6*k) = matmul(Md%m%R(:,:,k), matmul(Md%p%Jbar(:,:,k), transpose(Md%m%R(:,:,k))))
+   end do
+   A(1:n6, n6+1:) = transpose(Md%m%G)
+   A(n6+1:, 1:n6) = Md%m%G
+   b(1:n6) = Md%m%Q
+   b(n6+1:) = Md%m%Gam          ! loose coupling: Baumgarte gains are zero
+   call dgesv(n6+nc, 1, A, n6+nc, ipiv, b, n6+nc, info)
+   call check(error, RelErr(Md%m%Acc, b(1:n6)) < 1.0e-10_R8Ki, 'accelerations vs KKT'); if (allocated(error)) return
+   call check(error, RelErr(Md%m%Lam, b(n6+1:)) < 1.0e-9_R8Ki, 'multipliers vs KKT')
+end subroutine
+
+subroutine test_bushing(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki)                   :: Rc(3,3), T(3), W(3), V0(3), Jg(3,3), Ftot(3), Mtot(3)
+   integer                      :: k
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 3 0 0 5 3.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
+      [character(LL) :: '1 1 1 0 0 2 2 0.5 0 1000 2000 3000 10 20 30'], NoRows, NoRows, NoRows, 0, &
+      [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
+   call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+
+   ! 1) A common rigid motion of both bodies produces no bushing load (frame invariance)
+   Rc = transpose(EulerConstructZYX([0.4_R8Ki, -0.3_R8Ki, 1.0_R8Ki]))
+   T  = [0.5_R8Ki, -1.0_R8Ki, 2.0_R8Ki]; W = [0.3_R8Ki, -0.8_R8Ki, 1.2_R8Ki]; V0 = [1.0_R8Ki, 0.5_R8Ki, -0.2_R8Ki]
+   do k = 1, 2
+      Md%x%u(:,k)    = T + matmul(Rc, Md%p%rCoGRef(:,k)) - Md%p%rCoGRef(:,k)
+      Md%x%quat(:,k) = RD_QuatFromRot(Rc)
+      Md%x%w(:,k)    = W
+      Md%x%v(:,k)    = V0 + RD_Cross(W, T + matmul(Rc, Md%p%rCoGRef(:,k)))
+   end do
+   call RD_BodyKin(Md%p, Md%x, Md%m)
+   call RD_Loads(0.0_DbKi, Md%u, Md%p, Md%x, Md%OtherSt, Md%m)
+   do k = 1, 2
+      Jg = matmul(Md%m%R(:,:,k), matmul(Md%p%Jbar(:,:,k), transpose(Md%m%R(:,:,k))))
+      call check(error, maxval(abs(Md%m%Q(6*k-5:6*k-3))) < 1.0e-9_R8Ki, 'rigid motion: no bushing force'); if (allocated(error)) return
+      call check(error, maxval(abs(Md%m%Q(6*k-2:6*k) + RD_Cross(W, matmul(Jg, W)))) < 1.0e-9_R8Ki, &
+                 'rigid motion: no bushing moment'); if (allocated(error)) return
+   end do
+
+   ! 2) General relative motion (w = 0, so no gyroscopic terms): the pair is momentum conserving
+   call SetGenericState(Md%p, Md%x)
+   Md%x%w = 0.0_R8Ki
+   call RD_BodyKin(Md%p, Md%x, Md%m)
+   call RD_Loads(0.0_DbKi, Md%u, Md%p, Md%x, Md%OtherSt, Md%m)
+   Ftot = 0.0_R8Ki; Mtot = 0.0_R8Ki
+   do k = 1, 2
+      Ftot = Ftot + Md%m%Q(6*k-5:6*k-3)
+      Mtot = Mtot + Md%m%Q(6*k-2:6*k) + RD_Cross(Md%m%rC(:,k), Md%m%Q(6*k-5:6*k-3))
+   end do
+   call check(error, maxval(abs(Md%m%Q)) > 1.0_R8Ki, 'bushing loads are nonzero'); if (allocated(error)) return
+   call check(error, maxval(abs(Ftot)) < 1.0e-9_R8Ki*maxval(abs(Md%m%Q)), 'net force zero'); if (allocated(error)) return
+   call check(error, maxval(abs(Mtot)) < 1.0e-9_R8Ki*maxval(abs(Md%m%Q)), 'net moment zero')
+end subroutine
+
+subroutine test_unwrap(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki)                   :: th, thd, h(3)
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 0 0'], [character(LL) :: '1 1 2 3 0 0 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
+      [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0'], NoRows, 0, [character(LL) :: '1 False False False'], &
+      NoRows, NoRows, NoRows, L)
+   call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   Md%x%quat(:,1) = RD_QuatFromRot(RD_ExpSO3([0.0_R8Ki, 0.0_R8Ki, 3.5_R8Ki]))
+   call RD_BodyKin(Md%p, Md%x, Md%m)
+   call RD_RevAngle(Md%p%Joint(1), Md%x, Md%m, 3.0_R8Ki, th, thd, h)
+   call check(error, abs(th - 3.5_R8Ki) < 1.0e-12_R8Ki, 'unwrapped past +pi'); if (allocated(error)) return
+   call RD_RevAngle(Md%p%Joint(1), Md%x, Md%m, 0.0_R8Ki, th, thd, h)
+   call check(error, abs(th - (3.5_R8Ki - TwoPi_D)) < 1.0e-12_R8Ki, 'nearest branch to 0'); if (allocated(error)) return
+   call RD_RevAngle(Md%p%Joint(1), Md%x, Md%m, 3.0_R8Ki + 4.0_R8Ki*Pi_D, th, thd, h)
+   call check(error, abs(th - (3.5_R8Ki + 4.0_R8Ki*Pi_D)) < 1.0e-12_R8Ki, 'multiple turns')
+end subroutine
+
+subroutine test_redetect(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   integer(IntKi)               :: nAct0
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   ! Pendulum hinged by two sphericals on the y axis: 6 rows, rank 5 (Theory 4.5)
+   call BuildFile([character(LL) :: '1 "A" 0 0 0 30 0.4 0 -1 0'], [character(LL) :: '1 5 6 2 0.3 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
+      [character(LL) :: '1 SPHERICAL 1 0 0 -0.7 0 0 0 0 0 0 0', '2 SPHERICAL 1 0 0 0.9 0 0 0 0 0 0 0'], NoRows, 0, &
+      [character(LL) :: '1 False False False'], NoRows, NoRows, NoRows, L)
+   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   nAct0 = Md%OtherSt%NActive
+   call check(error, nAct0 == 5, 'rank 5 expected, got '//trim(Num2LStr(nAct0))); if (allocated(error)) return
+
+   ! Make the active set stale (drop an independent row), then violate the constraints: re-detection must restore rank 5
+   Md%OtherSt%NActive = 4
+   Md%x%u(:,1) = Md%x%u(:,1) + [1.0e-3_R8Ki, 2.0e-3_R8Ki, -1.0e-3_R8Ki]
+   call RD_UpdateOtherStates(0.0_DbKi, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+   call check(error, ErrStat == ErrID_Warn, 'a re-detection warning is expected'); if (allocated(error)) return
+   call check(error, Md%OtherSt%NActive == 5, 'rank restored to 5')
+end subroutine
+
+subroutine test_reaction(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), parameter        :: mass = 10.0_R8Ki, g = 9.81_R8Ki
+   integer                      :: icase
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   character(LL)                :: jrow
+   real(R8Ki)                   :: sgn, tolOut
+
+   ! Pendulum hanging at rest. Reaction = load of Body1 on Body2 at the joint point, in Body1 axes (Theory 7.3)
+   do icase = 1, 2
+      if (icase == 1) then
+         jrow = '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'; sgn = 1.0_R8Ki    ! ground on body: upward
+      else
+         jrow = '1 REVOLUTE 1 0 0 0 0 0 1 0 0 0 0'; sgn = -1.0_R8Ki   ! body on ground: downward
+      end if
+      call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 -1 0'], [character(LL) :: '1 1 1 0.1 0 0 0'], &
+         [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [jrow], NoRows, 0, &
+         [character(LL) :: '1 False False False'], NoRows, NoRows, &
+         [character(LL) :: '"J1Fx, J1Fy, J1Fz, J1Mx, J1My, J1Mz"'], L)
+      call InitModel(L, g, Md, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+      call RD_CalcOutput(0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+      ! WriteOutput is ReKi: in single-precision builds it resolves the load only to ~1e-7 relative
+      tolOut = max(1.0e-9_R8Ki, 10.0_R8Ki*epsilon(1.0_ReKi))*mass*g
+      call check(error, abs(Md%y%WriteOutput(3) - sgn*mass*g) < tolOut, 'J1Fz = '// &
+                 trim(Num2LStr(Md%y%WriteOutput(3)))); if (allocated(error)) return
+      call check(error, maxval(abs(Md%y%WriteOutput([1,2,4,5,6]))) < tolOut, 'other reaction components zero')
+      if (allocated(error)) return
+      call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   end do
+end subroutine
+
+subroutine test_projection(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
+      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0'], &
+      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L)
+   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   ! Small drift off the manifold, then project
+   Md%x%u(:,2) = Md%x%u(:,2) + [1.0e-4_R8Ki, -2.0e-4_R8Ki, 1.0e-4_R8Ki]
+   Md%x%w(:,1) = Md%x%w(:,1) + [0.01_R8Ki, 0.02_R8Ki, -0.01_R8Ki]
+   call RD_ProjectStates(0.0_DbKi, Md%p, Md%x, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'projection: '//trim(ErrMsg)); if (allocated(error)) return
+   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+   call RD_PackVel(Md%p, Md%x, Md%m%VVec)
+   call check(error, maxval(abs(Md%m%Phi)) < 1.0e-10_R8Ki, 'positions on the manifold'); if (allocated(error)) return
+   call check(error, maxval(abs(matmul(Md%m%G, Md%m%VVec) - Md%m%Nu)) < 1.0e-12_R8Ki, 'velocities on the manifold')
+end subroutine
+
+subroutine test_input_jacobian(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), allocatable      :: dYdu(:,:), dXdu(:,:), dYduFD(:,:), dXduFD(:,:)
+   real(R8Ki)                   :: tolJac, eX, eY
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
+      [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
+      [character(LL) :: '1 0 0 0 5 0 0 0.1 0 0 0 0 10', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
+      [character(LL) :: '1 0 0 0 -1 1 0 0 -1 100 200 300 1 2 3'], NoRows, &
+      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0'], [character(LL) :: '1 50 3 10'], 1, &
+      [character(LL) :: '1 True False False', '2 True False False'], [character(LL) :: '1 2 2 0 0 True False False'], &
+      [character(LL) :: '1 2 2 0.5 0'], [character(LL) :: '"B1TAxi, S1TAzi, S1Fspxb, J1Fz, J1Mx, KinEnergy"'], L)
+   call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   call check(error, Md%InitOut%Vars%Nu == 18, 'three HD nodes x (force, moment)'); if (allocated(error)) return
+   call RD_JacobianPInput(Md%InitOut%Vars, 0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg, &
+                          dYdu=dYdu, dXdu=dXdu)
+   call RD_JacobianPInputFD(Md%InitOut%Vars, 0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg, &
+                            dYdu=dYduFD, dXdu=dXduFD)
+   ! The model is affine in u, so central differences are exact up to round-off. The mesh inputs and
+   ! outputs are ReKi, so in single-precision builds the FD Jacobians carry errors of ~epsilon(ReKi).
+   tolJac = max(1.0e-9_R8Ki, 100.0_R8Ki*epsilon(1.0_ReKi))
+   eX = maxval(abs(dXdu - dXduFD))/maxval(abs(dXduFD))
+   eY = maxval(abs(dYdu - dYduFD))/maxval(abs(dYduFD))
+   call check(error, eX < tolJac, 'dXdu analytical vs FD, rel err '//trim(Num2LStr(eX))); if (allocated(error)) return
+   call check(error, eY < tolJac, 'dYdu analytical vs FD, rel err '//trim(Num2LStr(eY)))
+end subroutine
+
+end module test_RD

@@ -248,6 +248,7 @@ set(OPENFAST_MODULES
   externalinflow
   openfast-library
   simple-elastodyn
+  rigiddyn
 )
 
 set(OPENFAST_REGISTRY_INCLUDES "" CACHE INTERNAL "Registry includes paths")

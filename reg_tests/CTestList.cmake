@@ -296,6 +296,15 @@ function(sed_regression TESTNAME LABEL)
   regression(${TEST_SCRIPT} ${SED_EXECUTABLE} ${SOURCE_DIRECTORY} ${BUILD_DIRECTORY} " " ${TESTNAME} "${LABEL}" " ")
 endfunction(sed_regression)
 
+# rigiddyn
+function(rd_regression TESTNAME LABEL)
+  set(TEST_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/executeRigiddynRegressionCase.py")
+  set(RIGIDDYN_EXECUTABLE "${CTEST_RIGIDDYN_EXECUTABLE}")
+  set(SOURCE_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/..")
+  set(BUILD_DIRECTORY "${CTEST_BINARY_DIR}/modules/rigiddyn")
+  regression(${TEST_SCRIPT} ${RIGIDDYN_EXECUTABLE} ${SOURCE_DIRECTORY} ${BUILD_DIRECTORY} " " ${TESTNAME} "${LABEL}" " ")
+endfunction(rd_regression)
+
 # # Python-based OpenFAST Library tests
 # function(py_openfast_library_regression TESTNAME LABEL)
 #   set(test_module "${CMAKE_SOURCE_DIR}/modules/openfast-library/tests/test_openfast_library.py")
@@ -634,6 +643,19 @@ adsk_regression("adsk_timeseries_shutdown"                    "aerodisk")
 # SimplifiedElastoDyn regression tests
 sed_regression("sed_test_HSSbrk"                              "simple-elastodyn")
 sed_regression("sed_test_freewheel"                           "simple-elastodyn")
+
+# RigidDyn regression tests (standalone driver)
+rd_regression("rd_free_tumble"                                "rigiddyn")
+rd_regression("rd_heavy_top"                                  "rigiddyn")
+rd_regression("rd_double_pendulum"                            "rigiddyn")
+rd_regression("rd_redundant_hinge"                            "rigiddyn")
+rd_regression("rd_fourbar"                                    "rigiddyn")
+rd_regression("rd_bushing_oscillator"                         "rigiddyn")
+rd_regression("rd_revolute_spring"                            "rigiddyn")
+rd_regression("rd_free_spin"                                  "rigiddyn")
+rd_regression("rd_mass_ratio"                                 "rigiddyn")
+rd_regression("rd_drone_rotor"                                "rigiddyn")
+rd_regression("rd_three_body"                                 "rigiddyn")
 
 # Wavetank library interface (MD + SS + AD)
 py_wavetank_regression("py_wavetank_test1"                    "wavetank;aerodyn;moordyn;seastate;python;scaled")
