@@ -412,6 +412,7 @@ of_regression("MinimalExample"                         "openfast;elastodyn")
 of_regression("Floating_Cylinder_Guide_Ropes"          "openfast;hydrodyn;moordyn;offshore")
 of_regression("Floating_Cylinder_RigidDyn"             "openfast;rigiddyn;seastate;hydrodyn;offshore")
 of_regression("Floating_Cylinder_RigidDyn_Guide_Ropes" "openfast;rigiddyn;seastate;hydrodyn;moordyn;offshore")
+of_regression("Floating_Cylinder_RigidDyn_3Rods"       "openfast;rigiddyn;seastate;hydrodyn;moordyn;offshore")
 of_regression("OC7_PhaseII_VolturnUS_Strip"            "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
 of_regression("OC7_PhaseII_VolturnUS_PotFlow"          "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
 
