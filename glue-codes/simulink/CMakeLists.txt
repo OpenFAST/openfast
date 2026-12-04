@@ -44,6 +44,7 @@ set(MEX_LIBS
   $<TARGET_FILE:seastlib>
   $<TARGET_FILE:aerodisklib>
   $<TARGET_FILE:sedlib>
+  $<TARGET_FILE:rigiddynlib>
 )
 
 # Build the matlab shared library (mex) using the current toolchain.
