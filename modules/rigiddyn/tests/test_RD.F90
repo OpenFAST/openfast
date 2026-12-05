@@ -62,6 +62,9 @@ subroutine test_RD_suite(testsuite)
       new_unittest("dof_locks_vs_fd", test_locks_vs_fd), &
       new_unittest("dof_lock_projection", test_lock_projection), &
       new_unittest("dof_lock_load", test_lock_load), &
+      new_unittest("drive_reference", test_drive_reference), &
+      new_unittest("drives_vs_fd", test_drives_vs_fd), &
+      new_unittest("drive_load_tracking", test_drive_load), &
       new_unittest("schur_vs_kkt", test_schur_vs_kkt), &
       new_unittest("bushing_invariance_momentum", test_bushing), &
       new_unittest("revolute_unwrap", test_unwrap), &
@@ -77,12 +80,13 @@ end subroutine
 !==================================================================================================================================
 
 !> Assemble an input file (Plan 6 layout) from table rows; damping rows are zero.
-subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L, DOFs)
+subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L, DOFs, Drv)
    character(*), intent(in) :: Bodies(:), Inertia(:), IC(:), Bush(:), Axial(:), Joints(:), Spr(:), Cpl(:), Markers(:), &
                                Sensors(:), Outs(:)
    integer,      intent(in) :: HDPRPBody
    character(LL), allocatable, intent(out) :: L(:)
    character(*), optional, intent(in) :: DOFs(:)     !< BODY DOFS rows (default: all DOFs free)
+   character(*), optional, intent(in) :: Drv(:)      !< JOINT DRIVES rows (default: none)
    integer :: k
    allocate(L(0))
    call Add('------- RIGIDDYN v1.00.* INPUT FILE -------')
@@ -114,6 +118,12 @@ subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, C
    do k = 1, size(Joints); call Add(Joints(k)); end do
    call Add('------- JOINT SPRING-DAMPERS -------'); call Add(trim(Num2LStr(size(Spr)))//'  NJntSpr'); call Add('JointID ...'); call Add('(-)')
    do k = 1, size(Spr); call Add(Spr(k)); end do
+   if (present(Drv)) then
+      call Add('------- JOINT DRIVES -------'); call Add(trim(Num2LStr(size(Drv)))//'  NJntDrv'); call Add('JointID ...'); call Add('(-)')
+      do k = 1, size(Drv); call Add(Drv(k)); end do
+   else
+      call Add('------- JOINT DRIVES -------'); call Add('0  NJntDrv'); call Add('JointID ...'); call Add('(-)')
+   end if
    call Add('------- MODULE COUPLING -------'); call Add(trim(Num2LStr(HDPRPBody))//'  HDPRPBody'); call Add('BodyID HD MD ADsk'); call Add('(-)')
    do k = 1, size(Cpl); call Add(Cpl(k)); end do
    call Add('------- COUPLING MARKERS -------'); call Add(trim(Num2LStr(size(Markers)))//'  NMarker'); call Add('MarkerID ...'); call Add('(-)')
@@ -307,6 +317,118 @@ subroutine test_lock_load(error)
               trim(Num2LStr(Md%y%WriteOutput(5))))
 end subroutine
 
+!> Write a small text file (a drive speed table) in the working directory
+subroutine WriteTable(FileName, Rows)
+   character(*), intent(in) :: FileName, Rows(:)
+   integer :: Un, k, ios
+   open(newunit=Un, file=FileName, status='replace', action='write', iostat=ios)
+   write(Un, '(A)') 'Time   Speed'
+   write(Un, '(A)') '(s)    (deg/s | m/s)'
+   do k = 1, size(Rows)
+      write(Un, '(A)') trim(Rows(k))
+   end do
+   close(Un)
+end subroutine
+
+!> Drive reference coordinate, speed and its rate vs hand-integrated values of a piecewise-linear speed table,
+!! before, inside and after the table (the speed is held at the end values outside it)
+subroutine test_drive_reference(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_DriveType) :: Dr
+   real(R8Ki)         :: Xr, Vr, Ar
+   real(DbKi), parameter :: tt(4) = [-0.1_DbKi, 0.1_DbKi, 0.35_DbKi, 1.4_DbKi]
+   real(R8Ki), parameter :: Xe(4) = 1.5_R8Ki + [-1.0_R8Ki, 1.0_R8Ki, 2.375_R8Ki, 15.0_R8Ki]
+   real(R8Ki), parameter :: Ve(4) = [10.0_R8Ki, 10.0_R8Ki, -5.0_R8Ki, 30.0_R8Ki]
+   real(R8Ki), parameter :: Ae(4) = [0.0_R8Ki, 0.0_R8Ki, -100.0_R8Ki, 0.0_R8Ki]
+   integer :: k
+   Dr%NTab = 3
+   Dr%TabT = [0.2_R8Ki, 0.5_R8Ki, 1.0_R8Ki]
+   Dr%TabV = [10.0_R8Ki, -20.0_R8Ki, 30.0_R8Ki]
+   Dr%X0   = 1.5_R8Ki
+   call RD_DriveSetup(Dr)
+   do k = 1, 4
+      call RD_DriveRef(Dr, tt(k), Xr, Vr, Ar)
+      call check(error, abs(Xr - Xe(k)) < 1.0e-13_R8Ki .and. abs(Vr - Ve(k)) < 1.0e-13_R8Ki .and. &
+                 abs(Ar - Ae(k)) < 1.0e-10_R8Ki, 't = '//trim(Num2LStr(tt(k)))//': X, V, A = '//trim(Num2LStr(Xr))//', '// &
+                 trim(Num2LStr(Vr))//', '//trim(Num2LStr(Ar)))
+      if (allocated(error)) return
+   end do
+end subroutine
+
+!> Drive rows (revolute and prismatic, constant and tabulated speed, ground as Body1 and as Body2) vs finite differences,
+!! at a time inside a sloped table segment so that the speed-rate terms are exercised
+subroutine test_drives_vs_fd(error)
+   type(error_type), allocatable, intent(out) :: error
+   call WriteTable('rd_utest_speed.dat', [character(LL) :: '0.0  0.0', '0.2  50.0', '0.5  -20.0', '1.0  10.0'])
+   call CheckPrimitivesFD(error, [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', &
+                                  '2 PRISMATIC 0 1 -0.5 0.4 0.2 0.5 -0.2 1 0 0 0'], &
+                          Drv=[character(LL) :: '1 SPEED "rd_utest_speed.dat"', '2 SPEED 0.7'], t0=0.37_DbKi)
+   if (allocated(error)) return
+   call CheckPrimitivesFD(error, [character(LL) :: '1 REVOLUTE 2 0 2 1 0 0.1 0.7 -0.4 0 0 0', &
+                                  '2 PRISMATIC 1 0 0.3 -1 0.6 0.2 0.3 1 0 0 0'], &
+                          Drv=[character(LL) :: '1 SPEED -45', '2 SPEED "rd_utest_speed.dat"'], t0=0.37_DbKi)
+end subroutine
+
+!> Driven pendulum (revolute to ground, constant speed) and driven slider (prismatic to ground, speed ramp): the joint starts
+!! at the drive speed, follows the prescribed coordinate, and the drive load is the one that balances gravity and inertia
+subroutine test_drive_load(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   type(RD_InputType)           :: uArr(1)
+   character(LL), allocatable   :: L(:)
+   real(R8Ki), parameter        :: mass = 10.0_R8Ki, g = 9.81_R8Ki, acc = 2.0_R8Ki
+   real(R8Ki)                   :: tol, th, ref(4), Om
+   real(DbKi)                   :: t
+   integer                      :: icase, n
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call SetConstants()
+   Om = 30.0_R8Ki*D2R_D
+   call WriteTable('rd_utest_ramp.dat', [character(LL) :: '0.0  0.0', '1.0  2.0'])
+   do icase = 1, 2
+      if (icase == 1) then
+         ! CoG 1 m from the hinge along x, hinge axis y; inertia principal, so no gyroscopic moment about the hinge
+         call BuildFile([character(LL) :: '1 "A" 0 0 0 10 1 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
+            [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'], &
+            NoRows, 0, [character(LL) :: '1 False False False'], NoRows, NoRows, &
+            [character(LL) :: '"J1DrvLd, J1DrvPwr, J1AngVel, J1Ang"'], L, Drv=[character(LL) :: '1 SPEED 30'])
+      else
+         call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
+            [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 PRISMATIC 0 1 0 0 0 0 0 1 0 0 0'], &
+            NoRows, 0, [character(LL) :: '1 False False False'], NoRows, NoRows, &
+            [character(LL) :: '"J1DrvLd, J1DrvPwr, J1Vel, J1Disp"'], L, Drv=[character(LL) :: '1 SPEED "rd_utest_ramp.dat"'])
+      end if
+      call InitModel(L, g, Md, ErrStat, ErrMsg)
+      call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+      call RD_CopyInput(Md%u, uArr(1), MESH_NEWCOPY, ErrStat, ErrMsg)
+      t = 0.0_DbKi
+      do n = 0, 50
+         if (n > 0) then
+            call RD_UpdateStates(t, n, uArr, [t], Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%m, ErrStat, ErrMsg)
+            call check(error, ErrStat < AbortErrLev, 'step: '//trim(ErrMsg)); if (allocated(error)) return
+            t = t + Md%p%DT
+         end if
+         if (n /= 0 .and. n /= 50) cycle
+         call RD_CalcOutput(t, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+         if (icase == 1) then
+            th  = Om*t                                     ! drive load balances the gravity moment m g L cos(th) about y
+            ref = [-mass*g*cos(th), -mass*g*cos(th)*Om, Om*R2D_D, th*R2D_D]
+         else
+            ref = [mass*(g + acc), mass*(g + acc)*acc*t, acc*t, 0.5_R8Ki*acc*t**2]
+         end if
+         tol = max(1.0e-8_R8Ki, 10.0_R8Ki*epsilon(1.0_ReKi))
+         call check(error, maxval(abs(Md%y%WriteOutput(1:4) - ref)/max(abs(ref), 1.0_R8Ki)) < tol, 'case '// &
+                    trim(Num2LStr(icase))//', t = '//trim(Num2LStr(t))//': outputs '//trim(Num2LStr(Md%y%WriteOutput(1)))// &
+                    ', '//trim(Num2LStr(Md%y%WriteOutput(2)))//', '//trim(Num2LStr(Md%y%WriteOutput(3)))//', '// &
+                    trim(Num2LStr(Md%y%WriteOutput(4))))
+         if (allocated(error)) return
+      end do
+      call RD_DestroyInput(uArr(1), ErrStat, ErrMsg)
+      call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   end do
+end subroutine
+
 !> Body DOF locks (P3 and P2 rows to ground) at nonzero initial angles, alone and with a joint
 subroutine test_locks_vs_fd(error)
    type(error_type), allocatable, intent(out) :: error
@@ -319,27 +441,32 @@ subroutine test_locks_vs_fd(error)
                           [character(LL) :: '1 False False False True True True', '2 True True True True True False'], IC)
 end subroutine
 
-!> G*V and gamma of all constraint rows vs finite differences along a constant-velocity motion, two-body model
-subroutine CheckPrimitivesFD(error, Joints, DOFs, IC)
+!> G*V and gamma of all constraint rows vs finite differences along a constant-velocity motion, two-body model.
+!! With drives, time advances with the motion (from t0), so the explicit time terms of nu and gamma are checked too.
+subroutine CheckPrimitivesFD(error, Joints, DOFs, IC, Drv, t0)
    type(error_type), allocatable, intent(out) :: error
    character(LL),                 intent(in)  :: Joints(:)
-   character(LL),       optional, intent(in)  :: DOFs(:), IC(:)
+   character(LL),       optional, intent(in)  :: DOFs(:), IC(:), Drv(:)
+   real(DbKi),          optional, intent(in)  :: t0
    character(LL)                :: ICrows(2)
    type(RD_Model)               :: Md
    type(RD_ContinuousStateType) :: xt
    character(LL), allocatable   :: L(:)
    real(R8Ki), allocatable      :: Pp(:), Pm(:), P0(:), GV(:)
    real(R8Ki), parameter        :: h = 1.0e-4_R8Ki
+   real(DbKi)                   :: t
    integer(IntKi)               :: ErrStat
    character(ErrMsgLen)         :: ErrMsg
 
    ICrows = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0']
    if (present(IC)) ICrows = IC
+   t = 0.0_DbKi
+   if (present(t0)) t = t0
    call BuildFile( &
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], ICrows, &
       NoRows, NoRows, Joints, &
-      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L, DOFs)
+      NoRows, 0, [character(LL) :: '1 False False False', '2 False False False'], NoRows, NoRows, NoRows, L, DOFs, Drv)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
 
@@ -347,15 +474,13 @@ subroutine CheckPrimitivesFD(error, Joints, DOFs, IC)
    call RD_CopyContState(Md%x, xt, MESH_NEWCOPY, ErrStat, ErrMsg)
    allocate(GV(Md%p%NCnstr))
    ! G*V and gamma at the state
-   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(t, Md%p, Md%x, Md%m)
    call RD_PackVel(Md%p, Md%x, Md%m%VVec)
    GV = matmul(Md%m%G, Md%m%VVec) - Md%m%Nu
    P0 = Md%m%Phi
-   associate (gam => Md%m%Gam)
-      call Drift(Md%p, Md%x,  h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(0.0_DbKi, Md%p, xt, Md%m); Pp = Md%m%Phi
-      call Drift(Md%p, Md%x, -h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(0.0_DbKi, Md%p, xt, Md%m); Pm = Md%m%Phi
-   end associate
-   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(0.0_DbKi, Md%p, Md%x, Md%m)
+   call Drift(Md%p, Md%x,  h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(t + h, Md%p, xt, Md%m); Pp = Md%m%Phi
+   call Drift(Md%p, Md%x, -h, xt); call RD_BodyKin(Md%p, xt, Md%m); call RD_Constraints(t - h, Md%p, xt, Md%m); Pm = Md%m%Phi
+   call RD_BodyKin(Md%p, Md%x, Md%m); call RD_Constraints(t, Md%p, Md%x, Md%m)
    ! dPhi/dt = G V - nu ;  d2Phi/dt2 = -gamma along a motion with constant v, w
    call check(error, RelErr((Pp - Pm)/(2*h), GV) < 1.0e-7_R8Ki, 'G*V vs FD, rel err '// &
               trim(Num2LStr(RelErr((Pp - Pm)/(2*h), GV)))); if (allocated(error)) return

@@ -28,6 +28,9 @@ param   ^             -   IntKi   RD_Jnt_Prismatic -  6   -   "Joint type: prism
 param   ^             -   IntKi   RD_Prim_P1     -   1   -   "Constraint primitive: point coincidence (3 rows)"   -
 param   ^             -   IntKi   RD_Prim_P2     -   2   -   "Constraint primitive: dot-1, fixed angle between two directions (1 row)"   -
 param   ^             -   IntKi   RD_Prim_P3     -   3   -   "Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row)"   -
+param   ^             -   IntKi   RD_Prim_RevDrv -   4   -   "Constraint primitive: revolute drive, hinge angle equals the prescribed angle (1 row)"   -
+param   ^             -   IntKi   RD_Prim_PrsDrv -   5   -   "Constraint primitive: prismatic drive, slide equals the prescribed displacement (1 row)"   -
+param   ^             -   IntKi   RD_Drv_Speed   -   1   -   "Joint drive mode: prescribed speed"   -
 
 # ..... Derived types used in parameters ..........................................................................................
 # Joint
@@ -48,6 +51,18 @@ typedef  ^            ^              LOGICAL   HasSpr       -  .false. -  "Joint
 typedef  ^            ^              R8Ki      SprK         -     0  -  "Spring stiffness (revolute: N-m/rad; prismatic: N/m)"   -
 typedef  ^            ^              R8Ki      SprC         -     0  -  "Damping (revolute: N-m-s/rad; prismatic: N-s/m)"   -
 typedef  ^            ^              R8Ki      SprX0        -     0  -  "Unloaded joint coordinate (revolute: rad; prismatic: m)"   -
+typedef  ^            ^              IntKi     iDrv         -     0  -  "Index into the joint drives (0 if the joint is not driven)"   -
+
+# Joint drive: prescribed joint speed, a piecewise-linear table in time (one row for a constant speed)
+typedef  RigidDyn/RD  RD_DriveType   IntKi     JointID      -     -  -  "Driven joint ID"   -
+typedef  ^            ^              IntKi     Mode         -     -  -  "Drive mode {RD_Drv_*}"   -
+typedef  ^            ^              CHARACTER(1024) Source -   -  -  "Speed source as given in the input file (value or file name)"   -
+typedef  ^            ^              IntKi     NTab         -     0  -  "Number of table points"   -
+typedef  ^            ^              R8Ki      TabT         {:}   -  -  "Table times (strictly increasing)"   s
+typedef  ^            ^              R8Ki      TabV         {:}   -  -  "Table speeds (revolute: rad/s after parameter setup; prismatic: m/s)"   -
+typedef  ^            ^              R8Ki      TabI         {:}   -  -  "Integral of the speed from TabT(1) to each table time"   -
+typedef  ^            ^              R8Ki      X0           -     0  -  "Joint coordinate at t = 0 (revolute: rad; prismatic: m)"   -
+typedef  ^            ^              IntKi     iRow         -     0  -  "Drive constraint row"   -
 
 # Constraint primitive
 typedef  RigidDyn/RD  RD_PrimType    IntKi     Kind         -     -  -  "Primitive kind {RD_Prim_*}"   -
@@ -115,6 +130,8 @@ typedef  ^            ^              IntKi     JointType    {:}   -  -  "Joint t
 typedef  ^            ^              R8Ki      Joint        {:}{:} -  -  "Joint table numbers: Body1 Body2 PX PY PZ Ax1X..Z Ax2X..Z (11,NJoint)"   -
 typedef  ^            ^              IntKi     NJntSpr      -     -  -  "Number of joint spring-dampers"   -
 typedef  ^            ^              R8Ki      JntSpr       {:}{:} -  -  "Joint spring-damper table: JointID K C X0 (4,NJntSpr)"   -
+typedef  ^            ^              IntKi     NJntDrv      -     -  -  "Number of joint drives"   -
+typedef  ^            ^              RD_DriveType JntDrv    {:}   -  -  "Joint drives (speeds in input units: deg/s or m/s)"   -
 typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP"   -
 typedef  ^            ^              LOGICAL   BodyCpl      {:}{:} -  -  "Body RefPos coupling flags (RD_NCpl,NBody)"   -
 typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of extra coupling markers"   -
@@ -175,6 +192,8 @@ typedef  ^            ^              R8Ki      Damp         {:}{:} -  -  "Body d
 typedef  ^            ^              IntKi     NJoint       -     -  -  "Number of joints"   -
 typedef  ^            ^              RD_JointType Joint     {:}   -  -  "Joints"   -
 typedef  ^            ^              IntKi     NRev         -     -  -  "Number of revolute joints"   -
+typedef  ^            ^              IntKi     NDrive       -     -  -  "Number of joint drives"   -
+typedef  ^            ^              RD_DriveType Drive     {:}   -  -  "Joint drives"   -
 typedef  ^            ^              IntKi     NPrim        -     -  -  "Number of constraint primitives"   -
 typedef  ^            ^              RD_PrimType Prim       {:}   -  -  "Constraint primitives"   -
 typedef  ^            ^              IntKi     NCnstr       -     -  -  "Number of constraint rows (all, including redundant)"   -

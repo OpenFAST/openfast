@@ -62,7 +62,7 @@ subroutine RD_Init(InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut,
    type(RD_ContinuousStateType)  :: x0
    integer(IntKi)                :: UnEc, k, nRed, nActOld, it
    real(R8Ki)                    :: Err, KE0, KE1, PE, dq4
-   real(R8Ki), allocatable       :: InitCorr(:,:)
+   real(R8Ki), allocatable       :: InitCorr(:,:), DrvX0(:)
    integer(IntKi)                :: ErrStat2
    character(ErrMsgLen)          :: ErrMsg2
    character(*), parameter       :: RoutineName = 'RD_Init'
@@ -97,13 +97,20 @@ subroutine RD_Init(InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut,
    do k = 1, p%NBody
       call SetBodyIC(k)
    end do
+   ! Driven joints start at the prescribed speed; the prescribed coordinate starts from the initial one (Theory 5.2c)
+   allocate(DrvX0(p%NDrive))
+   call DriveIC()
 
    !------ Active constraint set at the reference configuration, then consistent initialization (Theory 4.5, 6.2)
    nRed = 0
    call RD_CopyContState(x, x0, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
    if (p%NCnstr > 0) then
+      ! Reference configuration: joint coordinates are zero, and so are the drive coordinates (X0 = 0 until set below)
       x0%u = 0.0_R8Ki; x0%quat = 0.0_R8Ki; x0%v = 0.0_R8Ki; x0%w = 0.0_R8Ki
       call RD_DetectActive(0.0_DbKi, p, x0, OtherState, m, nRed, ErrStat2, ErrMsg2); if (Failed()) return
+      do k = 1, p%NDrive
+         p%Drive(k)%X0 = DrvX0(k)
+      end do
       call RD_CopyContState(x, x0, MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
       call ProjectIC(); if (ErrStat >= AbortErrLev) return
       ! Repeat the rank test at the projected initial configuration
@@ -224,6 +231,45 @@ contains
       x%w(:,kb) = w0
    end subroutine
 
+   !> Set the relative rate of each driven joint to the prescribed speed at t = 0 by turning (sliding) Body2 about (along)
+   !! the joint axis, or Body1 the other way if Body2 is ground; the projection then makes the rest of the system consistent.
+   !! Also stores the initial joint coordinate, from which the prescribed coordinate is integrated.
+   subroutine DriveIC()
+      integer(IntKi) :: i, id
+      real(R8Ki)     :: Xr, Vr, Ar, Xj, Xjd, h(3), pB(3), a(3), pos(3), vel(3), dlt
+      if (p%NDrive == 0) return
+      call RD_BodyKin(p, x, m)
+      do i = 1, p%NJoint
+         id = p%Joint(i)%iDrv
+         if (id == 0) cycle
+         associate (J => p%Joint(i))
+            call RD_DriveRef(p%Drive(id), 0.0_DbKi, Xr, Vr, Ar)
+            if (J%JType == RD_Jnt_Revolute) then
+               call RD_RevAngle(J, x, m, 0.0_R8Ki, Xj, Xjd, h)
+               dlt = Vr - Xjd
+               if (J%B2 > 0) then
+                  call RD_PointKin(J%B2, J%sBar2, x, m, pos, vel, a)
+                  x%w(:,J%B2) = x%w(:,J%B2) + dlt*h
+                  x%v(:,J%B2) = x%v(:,J%B2) - dlt*RD_Cross(h, a)
+               else
+                  call RD_PointKin(J%B1, J%sBar1, x, m, pos, vel, a)
+                  x%w(:,J%B1) = x%w(:,J%B1) - dlt*h
+                  x%v(:,J%B1) = x%v(:,J%B1) + dlt*RD_Cross(h, a)
+               end if
+            else
+               call RD_SlideDisp(J, x, m, Xj, Xjd, h, pB)
+               dlt = Vr - Xjd
+               if (J%B2 > 0) then
+                  x%v(:,J%B2) = x%v(:,J%B2) + dlt*h
+               else
+                  x%v(:,J%B1) = x%v(:,J%B1) - dlt*h
+               end if
+            end if
+            DrvX0(id) = Xj
+         end associate
+      end do
+   end subroutine
+
    subroutine ProjectIC()
       call RD_Project(0.0_DbKi, p, x, OtherState, m, RD_ProjTolInit, RD_ProjMaxItInit, Err, it, ErrStat2, ErrMsg2)
          if (Failed()) return
@@ -340,6 +386,8 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
    real(R8Ki)       :: Jc(3,3), rho(3), L(3,3), ev(3), work(20), h(3), h2(3), e1(3), e2(3), hB, P1(3), P2(3)
    real(R8Ki), parameter :: E(3,3) = reshape([1.0_R8Ki, 0.0_R8Ki, 0.0_R8Ki, 0.0_R8Ki, 1.0_R8Ki, 0.0_R8Ki, &
                                               0.0_R8Ki, 0.0_R8Ki, 1.0_R8Ki], [3,3])
+   integer(IntKi)   :: ErrStat2
+   character(ErrMsgLen) :: ErrMsg2
    character(*), parameter :: RoutineName = 'SetParameters'
    external :: dpotrf, dsyev
 
@@ -405,9 +453,25 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
       case (RD_Jnt_Prismatic); nPrim = nPrim + 5
       end select
    end do
+   nPrim = nPrim + F%NJntDrv                ! one row per joint drive
    nPrim = nPrim + count(.not. F%BodyDOF)   ! one row per locked body DOF
    p%NPrim = nPrim
    allocate(p%Prim(nPrim))
+
+   ! Joint drives (Theory 5.2c): revolute speeds deg/s -> rad/s; X0 is set at initialization from the initial conditions
+   p%NDrive = F%NJntDrv
+   allocate(p%Drive(F%NJntDrv))
+   do i = 1, F%NJntDrv
+      call RD_CopyDriveType(F%JntDrv(i), p%Drive(i), MESH_NEWCOPY, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName); if (ErrStat >= AbortErrLev) return
+      do j = 1, F%NJoint
+         if (F%JointID(j) == p%Drive(i)%JointID .and. F%JointType(j) == RD_Jnt_Revolute) &
+            p%Drive(i)%TabV = p%Drive(i)%TabV*D2R_D
+      end do
+      p%Drive(i)%X0 = 0.0_R8Ki
+      call RD_DriveSetup(p%Drive(i))
+   end do
+
    ip  = 0
    row = 1
    p%NRev = 0
@@ -415,6 +479,10 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
       associate (Jt => p%Joint(i))
          Jt%ID    = F%JointID(i)
          Jt%JType = F%JointType(i)
+         Jt%iDrv  = 0
+         do j = 1, p%NDrive
+            if (p%Drive(j)%JointID == Jt%ID) Jt%iDrv = j
+         end do
          Jt%B1    = nint(F%Joint(1,i))
          Jt%B2    = nint(F%Joint(2,i))
          Jt%P     = F%Joint(3:5,i)
@@ -457,6 +525,15 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
             if (Jt%JType == RD_Jnt_Prismatic) call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, e1, e2, 0.0_R8Ki)
          end select
          Jt%nRow = row - Jt%iRow1
+         ! Drive row right after the joint's rows: the joint reaction excludes the drive load, reported as J<n>DrvLd (Theory 7.3)
+         if (Jt%iDrv > 0) then
+            p%Drive(Jt%iDrv)%iRow = row
+            if (Jt%JType == RD_Jnt_Revolute) then
+               call AddPrim(RD_Prim_RevDrv, Jt%B1, Jt%B2, i, Jt%e1, Jt%e1, 0.0_R8Ki, Jt%Ax1)
+            else
+               call AddPrim(RD_Prim_PrsDrv, Jt%B1, Jt%B2, i, Jt%sBar1, Jt%sBar2, 0.0_R8Ki, Jt%Ax1)
+            end if
+         end if
       end associate
    end do
 
@@ -617,7 +694,7 @@ contains
    subroutine AddPrim(Kind, Bi, Bj, iJ, a, b, c, u)
       integer(IntKi), intent(in)           :: Kind, Bi, Bj, iJ
       real(R8Ki),     intent(in)           :: a(3), b(3), c
-      real(R8Ki),     intent(in), optional :: u(3)     !< P3 direction on body i
+      real(R8Ki),     intent(in), optional :: u(3)     !< P3 and drives: direction on body i
       ip = ip + 1
       p%Prim(ip)%Kind = Kind; p%Prim(ip)%Bi = Bi; p%Prim(ip)%Bj = Bj; p%Prim(ip)%iJoint = iJ
       p%Prim(ip)%a = a; p%Prim(ip)%b = b; p%Prim(ip)%c = c

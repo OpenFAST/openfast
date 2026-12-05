@@ -43,6 +43,7 @@ module RigidDyn_Kin
    public :: RD_Constraints
    public :: RD_RevAngle
    public :: RD_SlideDisp
+   public :: RD_DriveSetup, RD_DriveRef
 
 contains
 
@@ -198,7 +199,7 @@ end subroutine
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Constraint residuals Phi, Jacobian G (w.r.t. V), acceleration terms gamma = -Gdot*V, and velocity targets nu
 !! for ALL rows (Theory 5.1). m%R and m%rC must be current (RD_BodyKin). Rows with units of length (P1, P3) are scaled by 1/Lc.
-!! t is carried for rheonomic (driven) rows (Theory 5.2c); all V1 rows are scleronomic, so nu = 0.
+!! Joint drive rows (Theory 5.2c) depend on t explicitly: for them G*V = nu /= 0 and gamma carries the explicit time terms.
 subroutine RD_Constraints(t, p, x, m)
    real(DbKi),                   intent(in   ) :: t
    type(RD_ParameterType),       intent(in   ) :: p
@@ -208,6 +209,7 @@ subroutine RD_Constraints(t, p, x, m)
    integer(IntKi)  :: ip, row, ci, cj
    real(R8Ki)      :: s, rCi(3), Ri(3,3), vi(3), wi(3), rCj(3), Rj(3,3), vj(3), wj(3)
    real(R8Ki)      :: ai(3), aj(3), uu(3), ww(3), uxw(3), dd(3), dv(3)
+   real(R8Ki)      :: Xr, Vr, Ar, cr, sr, e2b(3), ut(3), utt(3)
 
    if (p%NCnstr == 0) return
    m%Phi = 0.0_R8Ki
@@ -237,8 +239,19 @@ subroutine RD_Constraints(t, p, x, m)
                m%G(row:row+2, cj+4:cj+6) = m%G(row:row+2, cj+4:cj+6) + s*RD_Skew(aj)
             end if
             m%Gam(row:row+2) = s*(-RD_Cross(wi, RD_Cross(wi, ai)) + RD_Cross(wj, RD_Cross(wj, aj)))
-         case (RD_Prim_P2)
-            uu  = matmul(Ri, pr%a)
+         case (RD_Prim_P2, RD_Prim_RevDrv)
+            if (pr%Kind == RD_Prim_P2) then
+               uu = matmul(Ri, pr%a)
+            else
+               ! Revolute drive: u = Ri*dBar(t) with dBar = -sin(Xr) e1 + cos(Xr) (h x e1), so that u.w = sin(theta - Xr)
+               ! for w = Rj*e1 (a = b = e1, u = h). dBar turns with the prescribed angle: dBar_t and dBar_tt below.
+               call RD_DriveRef(p%Drive(p%Joint(pr%iJoint)%iDrv), t, Xr, Vr, Ar)
+               cr  = cos(Xr); sr = sin(Xr)
+               e2b = RD_Cross(pr%u, pr%a)
+               uu  = matmul(Ri, -sr*pr%a + cr*e2b)
+               ut  = matmul(Ri, Vr*(-cr*pr%a - sr*e2b))
+               utt = matmul(Ri, Ar*(-cr*pr%a - sr*e2b) + Vr**2*(sr*pr%a - cr*e2b))
+            end if
             ww  = matmul(Rj, pr%b)
             m%Phi(row) = dot_product(uu, ww) - pr%c
             uxw = RD_Cross(uu, ww)
@@ -247,8 +260,15 @@ subroutine RD_Constraints(t, p, x, m)
             m%Gam(row) = -( dot_product(RD_Cross(wi, RD_Cross(wi, uu)), ww) &
                           + 2.0_R8Ki*dot_product(RD_Cross(wi, uu), RD_Cross(wj, ww)) &
                           + dot_product(uu, RD_Cross(wj, RD_Cross(wj, ww))) )
-         case (RD_Prim_P3)
-            ! Phi = u.d, u = Ri*uBar, d = (rj + aj) - (ri + ai): the separation has no component along u
+            if (pr%Kind == RD_Prim_RevDrv) then
+               ! dPhi/dt = G*V + ut.w = 0  ->  nu = -ut.w; the explicit time terms of d2Phi/dt2 move to gamma
+               m%Nu(row)  = -dot_product(ut, ww)
+               m%Gam(row) = m%Gam(row) - ( dot_product(2.0_R8Ki*RD_Cross(wi, ut) + utt, ww) &
+                                         + 2.0_R8Ki*dot_product(ut, RD_Cross(wj, ww)) )
+            end if
+         case (RD_Prim_P3, RD_Prim_PrsDrv)
+            ! Phi = u.d, u = Ri*uBar, d = (rj + aj) - (ri + ai): the separation has no component along u.
+            ! Prismatic drive: Phi = u.d - Xr(t), with u = h, so the slide follows the prescribed displacement.
             uu = matmul(Ri, pr%u)
             ai = matmul(Ri, pr%a)
             aj = matmul(Rj, pr%b)
@@ -266,6 +286,12 @@ subroutine RD_Constraints(t, p, x, m)
             m%Gam(row) = -s*( dot_product(RD_Cross(wi, RD_Cross(wi, uu)), dd) &
                             + 2.0_R8Ki*dot_product(RD_Cross(wi, uu), dv) &
                             + dot_product(uu, RD_Cross(wj, RD_Cross(wj, aj)) - RD_Cross(wi, RD_Cross(wi, ai))) )
+            if (pr%Kind == RD_Prim_PrsDrv) then
+               call RD_DriveRef(p%Drive(p%Joint(pr%iJoint)%iDrv), t, Xr, Vr, Ar)
+               m%Phi(row) = m%Phi(row) - s*Xr
+               m%Nu(row)  = s*Vr
+               m%Gam(row) = m%Gam(row) + s*Ar
+            end if
          end select
       end associate
    end do
@@ -308,6 +334,64 @@ subroutine RD_SlideDisp(Jnt, x, m, Sl, SlDot, h, pB)
    d    = pB - pA
    Sl    = dot_product(h, d)
    SlDot = dot_product(RD_Cross(wi, h), d) + dot_product(h, vB - vA)
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Integral of a drive's speed table from TabT(1) to each table time (trapezoid rule, exact for the piecewise-linear speed).
+subroutine RD_DriveSetup(Dr)
+   type(RD_DriveType),           intent(inout) :: Dr
+   integer(IntKi)  :: k
+   if (allocated(Dr%TabI)) deallocate(Dr%TabI)
+   allocate(Dr%TabI(Dr%NTab))
+   Dr%TabI(1) = 0.0_R8Ki
+   do k = 2, Dr%NTab
+      Dr%TabI(k) = Dr%TabI(k-1) + 0.5_R8Ki*(Dr%TabV(k-1) + Dr%TabV(k))*(Dr%TabT(k) - Dr%TabT(k-1))
+   end do
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Prescribed joint coordinate of a drive at time t (Theory 5.2c): Xr = X0 + integral of the speed from 0 to t, with the
+!! speed Vr linear between table points and held at the end values outside the table, and its rate Ar (piecewise constant).
+subroutine RD_DriveRef(Dr, t, Xr, Vr, Ar)
+   type(RD_DriveType),           intent(in   ) :: Dr
+   real(DbKi),                   intent(in   ) :: t
+   real(R8Ki),                   intent(  out) :: Xr, Vr, Ar
+   real(R8Ki)  :: I0, V0, A0
+   Xr = Dr%X0 + SpeedInt(real(t, R8Ki), Vr, Ar)
+   I0 = SpeedInt(0.0_R8Ki, V0, A0)
+   Xr = Xr - I0
+contains
+   !> Integral of the speed from TabT(1) to tt (negative before TabT(1)), with the speed and its rate at tt
+   real(R8Ki) function SpeedInt(tt, V, A)
+      real(R8Ki), intent(in ) :: tt
+      real(R8Ki), intent(out) :: V, A
+      integer(IntKi)          :: n, lo, hi, mid
+      real(R8Ki)              :: dt
+      n = Dr%NTab
+      A = 0.0_R8Ki
+      ! The speed rate is right-continuous: at a table time it is the rate of the segment that follows
+      if (tt < Dr%TabT(1)) then
+         V = Dr%TabV(1)
+         SpeedInt = V*(tt - Dr%TabT(1))
+      else if (tt >= Dr%TabT(n)) then
+         V = Dr%TabV(n)
+         SpeedInt = Dr%TabI(n) + V*(tt - Dr%TabT(n))
+      else
+         lo = 1; hi = n           ! TabT(lo) <= tt < TabT(hi)
+         do while (hi - lo > 1)
+            mid = (lo + hi)/2
+            if (Dr%TabT(mid) <= tt) then
+               lo = mid
+            else
+               hi = mid
+            end if
+         end do
+         dt = tt - Dr%TabT(lo)
+         A  = (Dr%TabV(hi) - Dr%TabV(lo))/(Dr%TabT(hi) - Dr%TabT(lo))
+         V  = Dr%TabV(lo) + A*dt
+         SpeedInt = Dr%TabI(lo) + Dr%TabV(lo)*dt + 0.5_R8Ki*A*dt**2
+      end if
+   end function
 end subroutine
 
 end module RigidDyn_Kin

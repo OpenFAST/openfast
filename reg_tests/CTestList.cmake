@@ -663,6 +663,7 @@ rd_regression("rd_prismatic_pto"                              "rigiddyn")
 rd_regression("rd_cylindrical_slide"                          "rigiddyn")
 rd_regression("rd_prismatic_two_body"                         "rigiddyn")
 rd_regression("rd_dof_locks"                                  "rigiddyn")
+rd_regression("rd_driven_joint"                               "rigiddyn")
 
 # Wavetank library interface (MD + SS + AD)
 py_wavetank_regression("py_wavetank_test1"                    "wavetank;aerodyn;moordyn;seastate;python;scaled")

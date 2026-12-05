@@ -46,6 +46,9 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P1                       = 1      ! Constraint primitive: point coincidence (3 rows) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P2                       = 2      ! Constraint primitive: dot-1, fixed angle between two directions (1 row) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P3                       = 3      ! Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_RevDrv                   = 4      ! Constraint primitive: revolute drive, hinge angle equals the prescribed angle (1 row) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_PrsDrv                   = 5      ! Constraint primitive: prismatic drive, slide equals the prescribed displacement (1 row) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Drv_Speed                     = 1      ! Joint drive mode: prescribed speed [-]
 ! =========  RD_JointType  =======
   TYPE, PUBLIC :: RD_JointType
     INTEGER(IntKi)  :: ID = 0_IntKi      !< Joint ID from the input file [-]
@@ -65,7 +68,21 @@ IMPLICIT NONE
     REAL(R8Ki)  :: SprK = 0      !< Spring stiffness (revolute: N-m/rad; prismatic: N/m) [-]
     REAL(R8Ki)  :: SprC = 0      !< Damping (revolute: N-m-s/rad; prismatic: N-s/m) [-]
     REAL(R8Ki)  :: SprX0 = 0      !< Unloaded joint coordinate (revolute: rad; prismatic: m) [-]
+    INTEGER(IntKi)  :: iDrv = 0      !< Index into the joint drives (0 if the joint is not driven) [-]
   END TYPE RD_JointType
+! =======================
+! =========  RD_DriveType  =======
+  TYPE, PUBLIC :: RD_DriveType
+    INTEGER(IntKi)  :: JointID = 0_IntKi      !< Driven joint ID [-]
+    INTEGER(IntKi)  :: Mode = 0_IntKi      !< Drive mode {RD_Drv_*} [-]
+    CHARACTER(1024)  :: Source      !< Speed source as given in the input file (value or file name) [-]
+    INTEGER(IntKi)  :: NTab = 0      !< Number of table points [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: TabT      !< Table times (strictly increasing) [s]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: TabV      !< Table speeds (revolute: rad/s after parameter setup; prismatic: m/s) [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: TabI      !< Integral of the speed from TabT(1) to each table time [-]
+    REAL(R8Ki)  :: X0 = 0      !< Joint coordinate at t = 0 (revolute: rad; prismatic: m) [-]
+    INTEGER(IntKi)  :: iRow = 0      !< Drive constraint row [-]
+  END TYPE RD_DriveType
 ! =======================
 ! =========  RD_PrimType  =======
   TYPE, PUBLIC :: RD_PrimType
@@ -144,6 +161,8 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Joint      !< Joint table numbers: Body1 Body2 PX PY PZ Ax1X..Z Ax2X..Z (11,NJoint) [-]
     INTEGER(IntKi)  :: NJntSpr = 0_IntKi      !< Number of joint spring-dampers [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: JntSpr      !< Joint spring-damper table: JointID K C X0 (4,NJntSpr) [-]
+    INTEGER(IntKi)  :: NJntDrv = 0_IntKi      !< Number of joint drives [-]
+    TYPE(RD_DriveType) , DIMENSION(:), ALLOCATABLE  :: JntDrv      !< Joint drives (speeds in input units: deg/s or m/s) [-]
     INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP [-]
     LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: BodyCpl      !< Body RefPos coupling flags (RD_NCpl,NBody) [-]
     INTEGER(IntKi)  :: NMarker = 0_IntKi      !< Number of extra coupling markers [-]
@@ -223,6 +242,8 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NJoint = 0_IntKi      !< Number of joints [-]
     TYPE(RD_JointType) , DIMENSION(:), ALLOCATABLE  :: Joint      !< Joints [-]
     INTEGER(IntKi)  :: NRev = 0_IntKi      !< Number of revolute joints [-]
+    INTEGER(IntKi)  :: NDrive = 0_IntKi      !< Number of joint drives [-]
+    TYPE(RD_DriveType) , DIMENSION(:), ALLOCATABLE  :: Drive      !< Joint drives [-]
     INTEGER(IntKi)  :: NPrim = 0_IntKi      !< Number of constraint primitives [-]
     TYPE(RD_PrimType) , DIMENSION(:), ALLOCATABLE  :: Prim      !< Constraint primitives [-]
     INTEGER(IntKi)  :: NCnstr = 0_IntKi      !< Number of constraint rows (all, including redundant) [-]
@@ -338,6 +359,7 @@ subroutine RD_CopyJointType(SrcJointTypeData, DstJointTypeData, CtrlCode, ErrSta
    DstJointTypeData%SprK = SrcJointTypeData%SprK
    DstJointTypeData%SprC = SrcJointTypeData%SprC
    DstJointTypeData%SprX0 = SrcJointTypeData%SprX0
+   DstJointTypeData%iDrv = SrcJointTypeData%iDrv
 end subroutine
 
 subroutine RD_DestroyJointType(JointTypeData, ErrStat, ErrMsg)
@@ -371,6 +393,7 @@ subroutine RD_PackJointType(RF, Indata)
    call RegPack(RF, InData%SprK)
    call RegPack(RF, InData%SprC)
    call RegPack(RF, InData%SprX0)
+   call RegPack(RF, InData%iDrv)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -396,6 +419,116 @@ subroutine RD_UnPackJointType(RF, OutData)
    call RegUnpack(RF, OutData%SprK); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SprC); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SprX0); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%iDrv); if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
+subroutine RD_CopyDriveType(SrcDriveTypeData, DstDriveTypeData, CtrlCode, ErrStat, ErrMsg)
+   type(RD_DriveType), intent(in) :: SrcDriveTypeData
+   type(RD_DriveType), intent(inout) :: DstDriveTypeData
+   integer(IntKi),  intent(in   ) :: CtrlCode
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(IntKi)                 :: ErrStat2
+   character(*), parameter        :: RoutineName = 'RD_CopyDriveType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+   DstDriveTypeData%JointID = SrcDriveTypeData%JointID
+   DstDriveTypeData%Mode = SrcDriveTypeData%Mode
+   DstDriveTypeData%Source = SrcDriveTypeData%Source
+   DstDriveTypeData%NTab = SrcDriveTypeData%NTab
+   if (allocated(SrcDriveTypeData%TabT)) then
+      LB(1:1) = lbound(SrcDriveTypeData%TabT)
+      UB(1:1) = ubound(SrcDriveTypeData%TabT)
+      if (.not. allocated(DstDriveTypeData%TabT)) then
+         allocate(DstDriveTypeData%TabT(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstDriveTypeData%TabT.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstDriveTypeData%TabT = SrcDriveTypeData%TabT
+   end if
+   if (allocated(SrcDriveTypeData%TabV)) then
+      LB(1:1) = lbound(SrcDriveTypeData%TabV)
+      UB(1:1) = ubound(SrcDriveTypeData%TabV)
+      if (.not. allocated(DstDriveTypeData%TabV)) then
+         allocate(DstDriveTypeData%TabV(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstDriveTypeData%TabV.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstDriveTypeData%TabV = SrcDriveTypeData%TabV
+   end if
+   if (allocated(SrcDriveTypeData%TabI)) then
+      LB(1:1) = lbound(SrcDriveTypeData%TabI)
+      UB(1:1) = ubound(SrcDriveTypeData%TabI)
+      if (.not. allocated(DstDriveTypeData%TabI)) then
+         allocate(DstDriveTypeData%TabI(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstDriveTypeData%TabI.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstDriveTypeData%TabI = SrcDriveTypeData%TabI
+   end if
+   DstDriveTypeData%X0 = SrcDriveTypeData%X0
+   DstDriveTypeData%iRow = SrcDriveTypeData%iRow
+end subroutine
+
+subroutine RD_DestroyDriveType(DriveTypeData, ErrStat, ErrMsg)
+   type(RD_DriveType), intent(inout) :: DriveTypeData
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   character(*), parameter        :: RoutineName = 'RD_DestroyDriveType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+   if (allocated(DriveTypeData%TabT)) then
+      deallocate(DriveTypeData%TabT)
+   end if
+   if (allocated(DriveTypeData%TabV)) then
+      deallocate(DriveTypeData%TabV)
+   end if
+   if (allocated(DriveTypeData%TabI)) then
+      deallocate(DriveTypeData%TabI)
+   end if
+end subroutine
+
+subroutine RD_PackDriveType(RF, Indata)
+   type(RegFile), intent(inout) :: RF
+   type(RD_DriveType), intent(in) :: InData
+   character(*), parameter         :: RoutineName = 'RD_PackDriveType'
+   if (RF%ErrStat >= AbortErrLev) return
+   call RegPack(RF, InData%JointID)
+   call RegPack(RF, InData%Mode)
+   call RegPack(RF, InData%Source)
+   call RegPack(RF, InData%NTab)
+   call RegPackAlloc(RF, InData%TabT)
+   call RegPackAlloc(RF, InData%TabV)
+   call RegPackAlloc(RF, InData%TabI)
+   call RegPack(RF, InData%X0)
+   call RegPack(RF, InData%iRow)
+   if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
+subroutine RD_UnPackDriveType(RF, OutData)
+   type(RegFile), intent(inout)    :: RF
+   type(RD_DriveType), intent(inout) :: OutData
+   character(*), parameter            :: RoutineName = 'RD_UnPackDriveType'
+   integer(B4Ki)   :: LB(1), UB(1)
+   integer(IntKi)  :: stat
+   logical         :: IsAllocAssoc
+   if (RF%ErrStat /= ErrID_None) return
+   call RegUnpack(RF, OutData%JointID); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Mode); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Source); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NTab); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%TabT); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%TabV); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%TabI); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%X0); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%iRow); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine RD_CopyPrimType(SrcPrimTypeData, DstPrimTypeData, CtrlCode, ErrStat, ErrMsg)
@@ -697,8 +830,10 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
+   character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'RD_CopyInputFile'
    ErrStat = ErrID_None
    ErrMsg  = ''
@@ -889,6 +1024,23 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
       end if
       DstInputFileData%JntSpr = SrcInputFileData%JntSpr
    end if
+   DstInputFileData%NJntDrv = SrcInputFileData%NJntDrv
+   if (allocated(SrcInputFileData%JntDrv)) then
+      LB(1:1) = lbound(SrcInputFileData%JntDrv)
+      UB(1:1) = ubound(SrcInputFileData%JntDrv)
+      if (.not. allocated(DstInputFileData%JntDrv)) then
+         allocate(DstInputFileData%JntDrv(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%JntDrv.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_CopyDriveType(SrcInputFileData%JntDrv(i1), DstInputFileData%JntDrv(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    DstInputFileData%HDPRPBody = SrcInputFileData%HDPRPBody
    if (allocated(SrcInputFileData%BodyCpl)) then
       LB(1:2) = lbound(SrcInputFileData%BodyCpl)
@@ -960,6 +1112,10 @@ subroutine RD_DestroyInputFile(InputFileData, ErrStat, ErrMsg)
    type(RD_InputFile), intent(inout) :: InputFileData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
+   integer(IntKi)                 :: ErrStat2
+   character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'RD_DestroyInputFile'
    ErrStat = ErrID_None
    ErrMsg  = ''
@@ -1008,6 +1164,15 @@ subroutine RD_DestroyInputFile(InputFileData, ErrStat, ErrMsg)
    if (allocated(InputFileData%JntSpr)) then
       deallocate(InputFileData%JntSpr)
    end if
+   if (allocated(InputFileData%JntDrv)) then
+      LB(1:1) = lbound(InputFileData%JntDrv)
+      UB(1:1) = ubound(InputFileData%JntDrv)
+      do i1 = LB(1), UB(1)
+         call RD_DestroyDriveType(InputFileData%JntDrv(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InputFileData%JntDrv)
+   end if
    if (allocated(InputFileData%BodyCpl)) then
       deallocate(InputFileData%BodyCpl)
    end if
@@ -1029,6 +1194,8 @@ subroutine RD_PackInputFile(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(RD_InputFile), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'RD_PackInputFile'
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%Echo)
    call RegPack(RF, InData%DT)
@@ -1052,6 +1219,16 @@ subroutine RD_PackInputFile(RF, Indata)
    call RegPackAlloc(RF, InData%Joint)
    call RegPack(RF, InData%NJntSpr)
    call RegPackAlloc(RF, InData%JntSpr)
+   call RegPack(RF, InData%NJntDrv)
+   call RegPack(RF, allocated(InData%JntDrv))
+   if (allocated(InData%JntDrv)) then
+      call RegPackBounds(RF, 1, lbound(InData%JntDrv), ubound(InData%JntDrv))
+      LB(1:1) = lbound(InData%JntDrv)
+      UB(1:1) = ubound(InData%JntDrv)
+      do i1 = LB(1), UB(1)
+         call RD_PackDriveType(RF, InData%JntDrv(i1)) 
+      end do
+   end if
    call RegPack(RF, InData%HDPRPBody)
    call RegPackAlloc(RF, InData%BodyCpl)
    call RegPack(RF, InData%NMarker)
@@ -1069,6 +1246,7 @@ subroutine RD_UnPackInputFile(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(RD_InputFile), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'RD_UnPackInputFile'
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
@@ -1095,6 +1273,20 @@ subroutine RD_UnPackInputFile(RF, OutData)
    call RegUnpackAlloc(RF, OutData%Joint); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NJntSpr); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%JntSpr); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NJntDrv); if (RegCheckErr(RF, RoutineName)) return
+   if (allocated(OutData%JntDrv)) deallocate(OutData%JntDrv)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%JntDrv(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%JntDrv.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_UnpackDriveType(RF, OutData%JntDrv(i1)) ! JntDrv 
+      end do
+   end if
    call RegUnpack(RF, OutData%HDPRPBody); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BodyCpl); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NMarker); if (RegCheckErr(RF, RoutineName)) return
@@ -1707,6 +1899,23 @@ subroutine RD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end do
    end if
    DstParamData%NRev = SrcParamData%NRev
+   DstParamData%NDrive = SrcParamData%NDrive
+   if (allocated(SrcParamData%Drive)) then
+      LB(1:1) = lbound(SrcParamData%Drive)
+      UB(1:1) = ubound(SrcParamData%Drive)
+      if (.not. allocated(DstParamData%Drive)) then
+         allocate(DstParamData%Drive(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%Drive.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_CopyDriveType(SrcParamData%Drive(i1), DstParamData%Drive(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    DstParamData%NPrim = SrcParamData%NPrim
    if (allocated(SrcParamData%Prim)) then
       LB(1:1) = lbound(SrcParamData%Prim)
@@ -1943,6 +2152,15 @@ subroutine RD_DestroyParam(ParamData, ErrStat, ErrMsg)
       end do
       deallocate(ParamData%Joint)
    end if
+   if (allocated(ParamData%Drive)) then
+      LB(1:1) = lbound(ParamData%Drive)
+      UB(1:1) = ubound(ParamData%Drive)
+      do i1 = LB(1), UB(1)
+         call RD_DestroyDriveType(ParamData%Drive(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ParamData%Drive)
+   end if
    if (allocated(ParamData%Prim)) then
       LB(1:1) = lbound(ParamData%Prim)
       UB(1:1) = ubound(ParamData%Prim)
@@ -2055,6 +2273,16 @@ subroutine RD_PackParam(RF, Indata)
       end do
    end if
    call RegPack(RF, InData%NRev)
+   call RegPack(RF, InData%NDrive)
+   call RegPack(RF, allocated(InData%Drive))
+   if (allocated(InData%Drive)) then
+      call RegPackBounds(RF, 1, lbound(InData%Drive), ubound(InData%Drive))
+      LB(1:1) = lbound(InData%Drive)
+      UB(1:1) = ubound(InData%Drive)
+      do i1 = LB(1), UB(1)
+         call RD_PackDriveType(RF, InData%Drive(i1)) 
+      end do
+   end if
    call RegPack(RF, InData%NPrim)
    call RegPack(RF, allocated(InData%Prim))
    if (allocated(InData%Prim)) then
@@ -2173,6 +2401,20 @@ subroutine RD_UnPackParam(RF, OutData)
       end do
    end if
    call RegUnpack(RF, OutData%NRev); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NDrive); if (RegCheckErr(RF, RoutineName)) return
+   if (allocated(OutData%Drive)) deallocate(OutData%Drive)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%Drive(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Drive.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_UnpackDriveType(RF, OutData%Drive(i1)) ! Drive 
+      end do
+   end if
    call RegUnpack(RF, OutData%NPrim); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%Prim)) deallocate(OutData%Prim)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return

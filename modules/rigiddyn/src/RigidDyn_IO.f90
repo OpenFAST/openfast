@@ -53,17 +53,17 @@ module RigidDyn_IO
       '(m)', '(m)', '(m)', '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)', &
       '(m/s)', '(m/s)', '(m/s)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', '(m/s^2)', &
       '(deg/s)', '(deg/s)', '(deg/s)']
-   character(8), parameter :: JntQty(11) = [character(8) :: 'FX', 'FY', 'FZ', 'MX', 'MY', 'MZ', 'ANG', 'ANGVEL', 'SPLD', &
-                                                            'DISP', 'VEL']
-   character(10), parameter :: JntUnt(11) = [character(10) :: '(N)', '(N)', '(N)', '(N-m)', '(N-m)', '(N-m)', &
-                                                              '(deg)', '(deg/s)', '(N-m)', '(m)', '(m/s)']
+   character(8), parameter :: JntQty(13) = [character(8) :: 'FX', 'FY', 'FZ', 'MX', 'MY', 'MZ', 'ANG', 'ANGVEL', 'SPLD', &
+                                                            'DISP', 'VEL', 'DRVLD', 'DRVPWR']
+   character(10), parameter :: JntUnt(13) = [character(10) :: '(N)', '(N)', '(N)', '(N-m)', '(N-m)', '(N-m)', &
+                                                              '(deg)', '(deg/s)', '(N-m)', '(m)', '(m/s)', '(N-m)', '(W)']
    character(10), parameter :: SysQty(4) = [character(10) :: 'KINENERGY', 'POTENERGY', 'CNSTRPOS', 'CNSTRVEL']
    character(10), parameter :: SysUnt(4) = [character(10) :: '(J)', '(J)', '(-)', '(1/s)']
 
    character(4), parameter, public :: RD_CplName(RD_NCpl) = [character(4) :: 'HD', 'MD', 'ADsk']
 
    public :: RD_ParseInputFile, RD_ValidateInput, RD_SetOutParam, RD_CalcWriteOutput, RD_WriteSummary
-   public :: RD_Energy
+   public :: RD_Energy, RD_DriveLoad
 
 contains
 
@@ -83,6 +83,7 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
    real(R8Ki)            :: rv(16)
    logical               :: lv(3)
    character(ChanLen)    :: str
+   character(1024)       :: PriPath
    integer(IntKi)        :: ErrStat2
    character(ErrMsgLen)  :: ErrMsg2
    character(*), parameter :: RoutineName = 'RD_ParseInputFile'
@@ -216,6 +217,38 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       F%JntSpr(:,i) = [real(id,R8Ki), rv(1:3)]
    end do
 
+   !------ JOINT DRIVES (Theory 5.2c): Value is a constant speed or a quoted file name of a time-speed table. Speeds are
+   !       converted at parameter setup, where the joint type is known.
+   call SkipLines(1)
+   call ParseVar(FileInfo, CurLine, 'NJntDrv', F%NJntDrv, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   if (CountError('NJntDrv', F%NJntDrv)) return
+   allocate(F%JntDrv(F%NJntDrv))
+   call SkipLines(2)
+   call GetPath(InputFile, PriPath)
+   do i = 1, F%NJntDrv
+      associate (Dr => F%JntDrv(i))
+         read(FileInfo%Lines(CurLine), *, iostat=ios) id, str, Dr%Source
+         if (RowError('JOINT DRIVES', 3)) return
+         Dr%JointID = id
+         call Conv2UC(str)
+         if (trim(str) /= 'SPEED') then
+            call SetErrStat(ErrID_Fatal, 'Joint drive row '//trim(Num2LStr(i))//': unknown Mode "'//trim(str)// &
+                            '". The valid mode is SPEED.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+         Dr%Mode = RD_Drv_Speed
+         read(Dr%Source, *, iostat=ios) rv(1)
+         if (ios == 0) then
+            Dr%NTab = 1
+            allocate(Dr%TabT(1), Dr%TabV(1))
+            Dr%TabT = 0.0_R8Ki
+            Dr%TabV = rv(1)
+         else
+            call ReadSpeedFile(Dr, PriPath, ErrStat2, ErrMsg2); if (Failed()) return
+         end if
+      end associate
+   end do
+
    !------ MODULE COUPLING
    call SkipLines(1)
    call ParseVar(FileInfo, CurLine, 'HDPRPBody', F%HDPRPBody, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
@@ -311,6 +344,72 @@ contains
 end subroutine
 
 !----------------------------------------------------------------------------------------------------------------------------------
+!> Read a joint drive speed table: two columns, time (s) and speed (deg/s or m/s), times strictly increasing. Lines before the
+!! first numeric row are header lines; blank lines and lines starting with ! or # are skipped. A relative file name is taken
+!! relative to the primary input file.
+subroutine ReadSpeedFile(Dr, PriPath, ErrStat, ErrMsg)
+   type(RD_DriveType),   intent(inout) :: Dr
+   character(*),         intent(in   ) :: PriPath
+   integer(IntKi),       intent(  out) :: ErrStat
+   character(*),         intent(  out) :: ErrMsg
+
+   integer(IntKi)          :: Un, ios, n, nLine
+   character(2048)         :: line, FileName
+   real(R8Ki)              :: tv(2)
+   real(R8Ki), allocatable :: buf(:,:), tmp(:,:)
+   character(*), parameter :: RoutineName = 'ReadSpeedFile'
+
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+   FileName = Dr%Source
+   if (PathIsRelative(FileName)) FileName = trim(PriPath)//trim(Dr%Source)
+   call GetNewUnit(Un, ErrStat, ErrMsg)
+   call OpenFInpFile(Un, trim(FileName), ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+
+   allocate(buf(2, 64))
+   n = 0; nLine = 0
+   do
+      read(Un, '(A)', iostat=ios) line
+      if (ios /= 0) exit
+      nLine = nLine + 1
+      line = adjustl(line)
+      if (len_trim(line) == 0 .or. line(1:1) == '!' .or. line(1:1) == '#') cycle
+      read(line, *, iostat=ios) tv
+      if (ios /= 0) then
+         if (n == 0) cycle          ! header line
+         call Fatal('cannot read a time and a speed at line '//trim(Num2LStr(nLine))//': "'//trim(line)//'"'); return
+      end if
+      if (n > 0) then
+         if (tv(1) <= buf(1,n)) then
+            call Fatal('times must be strictly increasing (line '//trim(Num2LStr(nLine))//').'); return
+         end if
+      end if
+      if (n == size(buf, 2)) then
+         allocate(tmp(2, 2*n)); tmp(:,1:n) = buf; call move_alloc(tmp, buf)
+      end if
+      n = n + 1
+      buf(:,n) = tv
+   end do
+   close(Un)
+   if (n == 0) then
+      call Fatal('no data rows found.'); return
+   end if
+   Dr%NTab = n
+   allocate(Dr%TabT(n), Dr%TabV(n))
+   Dr%TabT = buf(1,1:n)
+   Dr%TabV = buf(2,1:n)
+
+contains
+   subroutine Fatal(Msg)
+      character(*), intent(in) :: Msg
+      call SetErrStat(ErrID_Fatal, 'Joint '//trim(Num2LStr(Dr%JointID))//' drive speed file "'//trim(FileName)//'": '// &
+                      Msg, ErrStat, ErrMsg, RoutineName)
+      close(Un)
+   end subroutine
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------
 !> Validate the input file data that does not need derived parameters.
 subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
    type(RD_InputFile),   intent(in   ) :: F
@@ -382,6 +481,21 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       do ic = 1, i - 1
          if (nint(F%JntSpr(1,ic)) == nint(F%JntSpr(1,i))) &
             call Fatal('Joint '//trim(Num2LStr(nint(F%JntSpr(1,i))))//' has more than one spring-damper row.')
+      end do
+   end do
+
+   do i = 1, F%NJntDrv
+      j = JointIndex(F%JntDrv(i)%JointID)
+      if (j == 0) then
+         call Fatal('Joint drive row '//trim(Num2LStr(i))//': JointID '//trim(Num2LStr(F%JntDrv(i)%JointID))// &
+                    ' does not exist.')
+      else if (F%JointType(j) /= RD_Jnt_Revolute .and. F%JointType(j) /= RD_Jnt_Prismatic) then
+         call Fatal('Joint drive row '//trim(Num2LStr(i))//': joint '//trim(Num2LStr(F%JointID(j)))// &
+                    ' is not REVOLUTE or PRISMATIC. Drives are supported only on these single-DOF joints.')
+      end if
+      do ic = 1, i - 1
+         if (F%JntDrv(ic)%JointID == F%JntDrv(i)%JointID) &
+            call Fatal('Joint '//trim(Num2LStr(F%JntDrv(i)%JointID))//' has more than one drive row.')
       end do
    end do
 
@@ -516,12 +630,14 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
                   do iq = 1, size(JntQty)
                      if (trim(rest) == trim(JntQty(iq))) then
                         jt = p%Joint(k)%JType
-                        ! angle: revolute and cylindrical; slide: cylindrical and prismatic; spring load: needs a spring-damper
+                        ! angle: revolute and cylindrical; slide: cylindrical and prismatic; spring load: needs a
+                        ! spring-damper; drive load and power: needs a drive
                         if ((iq == 7 .or. iq == 8) .and. jt /= RD_Jnt_Revolute .and. jt /= RD_Jnt_Cylindrical) exit
-                        if (iq >= 10 .and. jt /= RD_Jnt_Cylindrical .and. jt /= RD_Jnt_Prismatic) exit
+                        if ((iq == 10 .or. iq == 11) .and. jt /= RD_Jnt_Cylindrical .and. jt /= RD_Jnt_Prismatic) exit
                         if (iq == 9 .and. .not. p%Joint(k)%HasSpr) exit
+                        if (iq >= 12 .and. p%Joint(k)%iDrv == 0) exit
                         p%OutKind(i) = OutK_Joint; p%OutObj(i) = k; p%OutQty(i) = iq; p%OutParam(i)%Units = JntUnt(iq)
-                        if (iq == 9 .and. jt == RD_Jnt_Prismatic) p%OutParam(i)%Units = '(N)'
+                        if ((iq == 9 .or. iq == 12) .and. jt == RD_Jnt_Prismatic) p%OutParam(i)%Units = '(N)'
                         ok = .true.
                      end if
                   end do
@@ -579,6 +695,34 @@ subroutine RD_Energy(p, x, m, KE, PE)
       end if
    end do
 end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Load of the drive of joint k on Body2 (Theory 5.2c): moment about the axis (revolute, N-m) or force along it (prismatic, N),
+!! from the multiplier of the drive row. Positive drives the joint coordinate positive. Requires current m%G and m%Lam.
+real(R8Ki) function RD_DriveLoad(p, x, m, k)
+   type(RD_ParameterType),       intent(in   ) :: p
+   type(RD_ContinuousStateType), intent(in   ) :: x
+   type(RD_MiscVarType),         intent(in   ) :: m
+   integer(IntKi),               intent(in   ) :: k
+   integer(IntKi)  :: r, c
+   real(R8Ki)      :: fn(6), h(3), rr(3), Ri(3,3), vv(3), ww(3), sgn
+   associate (J => p%Joint(k))
+      r = p%Drive(J%iDrv)%iRow
+      if (J%B2 > 0) then
+         c = 6*(J%B2 - 1); sgn = 1.0_R8Ki
+      else
+         c = 6*(J%B1 - 1); sgn = -1.0_R8Ki     ! Body2 is ground: the reaction on Body1, reversed
+      end if
+      fn = -m%G(r, c+1:c+6)*m%Lam(r)
+      call RD_BodyState(J%B1, x, m, rr, Ri, vv, ww)
+      h = matmul(Ri, J%Ax1)
+      if (J%JType == RD_Jnt_Revolute) then
+         RD_DriveLoad = sgn*dot_product(h, fn(4:6))
+      else
+         RD_DriveLoad = sgn*dot_product(h, fn(1:3))
+      end if
+   end associate
+end function
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Evaluate the WriteOutput channels. Requires the misc state of RD_ComputeAcc at x (accelerations, multipliers, G, Phi).
@@ -680,6 +824,10 @@ subroutine RD_CalcWriteOutput(p, x, m, WriteOutput)
             case (9);  val = m%JntSpLd(k)
             case (10); val = m%JntDisp(k)
             case (11); val = m%JntDispVel(k)
+            case (12:13)
+               ! Drive load on Body2 along/about the joint axis (Theory 5.2c), and the power it puts into the joint
+               val = RD_DriveLoad(p, x, m, k)
+               if (iq == 13) val = val*merge(m%JntAngVel(k), m%JntDispVel(k), J%JType == RD_Jnt_Revolute)
             end select
          end associate
 
@@ -792,6 +940,19 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
                write(Un, '(A,3ES15.6)') '   Spring-damper K, C, X0 (rad):    ', J%SprK, J%SprC, J%SprX0
             end if
          end if
+         if (J%iDrv > 0) then
+            associate (Dr => p%Drive(J%iDrv))
+               write(Un, '(A,A,A,I6)') '   Drive: SPEED from ', trim(Dr%Source), ';  row', Dr%iRow
+               if (.not. isActive(Dr%iRow)) write(Un, '(A,I6,A)') '   row ', Dr%iRow, ' (drive) is redundant (inactive)'
+               if (J%JType == RD_Jnt_Prismatic) then
+                  write(Un, '(A,I6,A,2ES15.6)') '   Drive table points:', Dr%NTab, ';  X0 (m), speed at t = 0 (m/s):    ', &
+                                                Dr%X0, SpeedAt0(Dr)
+               else
+                  write(Un, '(A,I6,A,2ES15.6)') '   Drive table points:', Dr%NTab, ';  X0 (deg), speed at t = 0 (deg/s):', &
+                                                Dr%X0*R2D_D, SpeedAt0(Dr)*R2D_D
+               end if
+            end associate
+         end if
          do r = J%iRow1, J%iRow1 + J%nRow - 1
             if (.not. isActive(r)) write(Un, '(A,I6,A)') '   row ', r, ' is redundant (inactive)'
          end do
@@ -827,6 +988,13 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
       write(Un, '(I6,2X,A,2X,A)') i, p%OutParam(i)%Name, p%OutParam(i)%Units
    end do
    close(Un)
+
+contains
+   real(R8Ki) function SpeedAt0(Dr)
+      type(RD_DriveType), intent(in) :: Dr
+      real(R8Ki)                     :: Xr, Ar
+      call RD_DriveRef(Dr, 0.0_DbKi, Xr, SpeedAt0, Ar)
+   end function
 end subroutine
 
 end module RigidDyn_IO
