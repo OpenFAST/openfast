@@ -1078,6 +1078,9 @@ end if
                   MaxAllowedWvDir = HdroWvDir(NInpWvDir)+RotateZdegOffset+InitInp%PtfmRefY*R2D
                   ! For robustness, check every single incident wave direction
                   DO I = 0,InitInp%WaveField%NStepWave2
+                     ! Skip components with exactly zero amplitude: their direction is not meaningful (e.g., WaveMod=7 leaves the
+                     !   zero-frequency component and every frequency not listed in the wave-component file at WaveDirArr = 0)
+                     IF ( (InitInp%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (InitInp%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) CYCLE
                      IF (.NOT. GetAngleInRange(InitInp%WaveField%WaveDirArr(I),MinAllowedWvDir,MaxAllowedWvDir,unusedReal)) THEN
                         CALL SetErrStat( ErrID_Fatal,TRIM(InitInp%WAMITFile)//'.3 does not cover the wave heading of '//TRIM(Num2LStr(InitInp%WaveField%WaveDirArr(I)))//' deg (in the global frame).', &
                            ErrStat, ErrMsg, RoutineName)
@@ -1204,7 +1207,11 @@ end if
                         TmpCoord(2) = p%WaveField%WaveDirArr(I) - PRPHdg*R2D
                         dirInRange = GetAngleInRange(TmpCoord(2),HdroWvDir(1),HdroWvDir(NInpWvDir),tmpDir2); TmpCoord(2) = tmpDir2
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( (p%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (p%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) THEN
+                              TmpCoord(2) = HdroWvDir(1)   ! zero-amplitude component: any in-range heading gives the same (zero) force
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF (Failed()) RETURN
                         WaveExctnC(I,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX(p%WaveField%WaveElevC0(1,I), p%WaveField%WaveElevC0(2,I))
@@ -1277,7 +1284,11 @@ end if
                         TmpCoord(2) = p%WaveField%WaveDirArr(I) - PRPHdg*R2D
                         dirInRange = GetAngleInRange(TmpCoord(2),HdroWvDir(1),HdroWvDir(NInpWvDir),tmpDir2); TmpCoord(2) = tmpDir2
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( (p%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (p%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) THEN
+                              TmpCoord(2) = HdroWvDir(1)   ! zero-amplitude component: any in-range heading gives the same (zero) force
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF(FAILED()) RETURN
                         do iGrid = 1, p%ExctnGridParams%n(2)*p%ExctnGridParams%n(3)
