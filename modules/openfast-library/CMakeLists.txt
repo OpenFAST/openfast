@@ -62,6 +62,7 @@ target_link_libraries(openfast_prelib
   mappplib
   moordynlib
   orcaflexlib
+  rigiddynlib
   seastlib
   sedlib
   servodynlib

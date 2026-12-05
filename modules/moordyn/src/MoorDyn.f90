@@ -93,6 +93,9 @@ CONTAINS
       REAL(ReKi)                                   :: OrMat(3,3)     ! rotation matrix for setting fairlead positions correctly if there is initial platform rotation
       REAL(ReKi)                                   :: OrMat2(3,3)
       REAL(R8Ki)                                   :: OrMatRef(3,3)
+      LOGICAL                                      :: UseInitMotion  ! initial poses of coupled objects come from InitInp%CplInitMotion instead of PtfmInit
+      TYPE(MeshType)                               :: InitMotion     ! coupled-object reference points, displaced by mapping InitInp%CplInitMotion onto them
+      TYPE(MeshMapType)                            :: InitMotionMap  ! mapping from InitInp%CplInitMotion to InitMotion
       REAL(DbKi), ALLOCATABLE                      :: FairTensIC(:,:)! array of size nCpldCons, 3 to store three latest fairlead tensions of each line
 !      CHARACTER(20)                                :: TempString     ! temporary string for incidental use
       INTEGER(IntKi)                               :: ErrStat2       ! Error status of the operation
@@ -2949,9 +2952,43 @@ CONTAINS
          ! CALL CheckError( ErrStat2, ErrMsg2 )
          ! IF (ErrStat >= AbortErrLev) RETURN
          OrMat = EulerConstructZYX((/InitInp%PtfmInit(4,iTurb),InitInp%PtfmInit(5,iTurb),InitInp%PtfmInit(6,iTurb)/))
-         
+
          ! count number of coupling nodes needed for the mesh of this turbine
          K = p%nCpldBodies(iTurb) + p%nCpldRods(iTurb) + p%nCpldPoints(iTurb)
+
+         ! Optional initial-motion mesh: the structure the coupled objects attach to may not move as one rigid platform
+         ! (e.g., several RigidDyn bodies). Map that mesh onto the coupled objects' reference points with the standard
+         ! mesh mapping, so each object gets its own initial displacement and orientation. It describes one coupling
+         ! group (CoupledKinematics(1)), so it is not used in FAST.Farm farm-level mode (nTurbines > 1).
+         UseInitMotion = p%nTurbines == 1 .and. K > 0 .and. InitInp%CplInitMotion%Committed
+         if (UseInitMotion) then
+            CALL MeshCreate(BlankMesh=InitMotion, IOS=COMPONENT_INPUT, Nnodes=K, &
+                            TranslationDisp=.TRUE., Orientation=.TRUE., ErrStat=ErrStat2, ErrMess=ErrMsg2)
+            CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
+            J = 0
+            DO l = 1,p%nCpldBodies(iTurb)
+               J = J + 1
+               CALL MeshPositionNode(InitMotion, J, REAL(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3),ReKi), ErrStat2, ErrMsg2)
+               CALL MeshConstructElement(InitMotion, ELEMENT_POINT, ErrStat2, ErrMsg2, J)
+            END DO
+            DO l = 1,p%nCpldRods(iTurb)
+               J = J + 1
+               CALL MeshPositionNode(InitMotion, J, REAL(m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3),ReKi), ErrStat2, ErrMsg2)
+               CALL MeshConstructElement(InitMotion, ELEMENT_POINT, ErrStat2, ErrMsg2, J)
+            END DO
+            DO l = 1,p%nCpldPoints(iTurb)
+               J = J + 1
+               CALL MeshPositionNode(InitMotion, J, REAL(m%PointList(m%CpldPointIs(l,iTurb))%r,ReKi), ErrStat2, ErrMsg2)
+               CALL MeshConstructElement(InitMotion, ELEMENT_POINT, ErrStat2, ErrMsg2, J)
+            END DO
+            CALL MeshCommit(InitMotion, ErrStat2, ErrMsg2)
+            CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
+            CALL MeshMapCreate(InitInp%CplInitMotion, InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
+            CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
+            CALL Transfer_Point_to_Point(InitInp%CplInitMotion, InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
+            CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
+         end if
+
          if (K == 0) K = 1         ! Always have at least one node (it will be a dummy node if no fairleads are attached)
 
          ! create input mesh for fairlead kinematics
@@ -2984,7 +3021,13 @@ CONTAINS
             OrMatRef = ( m%BodyList(m%CpldBodyIs(l,iTurb))%OrMat )  ! set reference orientation as per input file
             CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2, OrMatRef)
 
-            ! set absolute initial positions in MoorDyn 
+            if (UseInitMotion) then
+               ! initial pose from the mapped initial-motion mesh
+               OrMat2 = MATMUL(InitMotion%Orientation(:,:,J), OrMatRef)
+               u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2
+               u%CoupledKinematics(iTurb)%TranslationDisp(:,J) = InitMotion%TranslationDisp(:,J)
+            else
+            ! set absolute initial positions in MoorDyn
             OrMat2 = MATMUL(OrMat, OrMatRef)  ! combine the Body's relative orientation with the turbine's initial orientation
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2  ! set the result as the current orientation of the body
 
@@ -2992,6 +3035,7 @@ CONTAINS
             u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
             u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
             u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            end if
             m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = EulerExtract( TRANSPOSE(OrMat2) )   ! apply rotation from PtfmInit onto input file's body orientation to get its true initial orientation
 
@@ -3010,13 +3054,20 @@ CONTAINS
             ! set absolute initial positions in MoorDyn
             OrMatRef = ( m%RodList(m%CpldRodIs(l,iTurb))%OrMat )  ! set reference orientation as per input file
             CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2, OrMatRef)  ! assign the reference position and orientation
+            if (UseInitMotion) then
+               ! initial pose from the mapped initial-motion mesh
+               OrMat2 = MATMUL(InitMotion%Orientation(:,:,J), OrMatRef)
+               u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2
+               u%CoupledKinematics(iTurb)%TranslationDisp(:,J) = InitMotion%TranslationDisp(:,J)
+            else
             OrMat2 = MATMUL(OrMat, OrMatRef)  ! combine the Rod's relative orientation with the turbine's initial orientation
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2          ! set the result as the current orientation of the rod <<<
-            
+
             ! calculate initial rod relative position, adjusted due to initial platform rotations and translations  <<< could convert to array math
             u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
             u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
             u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            end if
             m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) = MATMUL(OrMat2 , (/0.0, 0.0, 1.0/) )     ! apply rotation from PtfmInit onto input file's rod orientation to get its true initial orientation
             
@@ -3035,18 +3086,28 @@ CONTAINS
             rRef(1:3) = m%PointList(m%CpldPointIs(l,iTurb))%r                           
 
             ! set absolute initial positions in MoorDyn
-            CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2)  
+            CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2)
+            if (UseInitMotion) then
+               ! initial displacement from the mapped initial-motion mesh
+               u%CoupledKinematics(iTurb)%TranslationDisp(:,J) = InitMotion%TranslationDisp(:,J)
+            else
             ! calculate initial point relative position, adjusted due to initial platform rotations and translations  <<< could convert to array math
             u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
             u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
-            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)   
+            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            end if
             m%PointList(m%CpldPointIs(l,iTurb))%r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             CALL MeshConstructElement(u%CoupledKinematics(iTurb), ELEMENT_POINT, ErrStat2, ErrMsg2, J)
 
             ! lastly, do this to set the attached line endpoint positions:
             rRefDub = rRef(1:3)
             CALL Point_SetKinematics(m%PointList(m%CpldPointIs(l,iTurb)), rRefDub, m%zeros6(1:3), m%zeros6(1:3), 0.0_DbKi, m)
-         END DO 
+         END DO
+
+         if (UseInitMotion) then
+            CALL MeshMapDestroy(InitMotionMap, ErrStat2, ErrMsg2)
+            CALL MeshDestroy(InitMotion, ErrStat2, ErrMsg2)
+         end if
 
          CALL CheckError( ErrStat2, ErrMsg2 )
          IF (ErrStat >= AbortErrLev) RETURN

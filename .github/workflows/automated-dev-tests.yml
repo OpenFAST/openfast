@@ -288,6 +288,8 @@ jobs:
         uses: ./.github/actions/tests-module-moordyn
       - name: Run NWTC Library tests
         uses: ./.github/actions/tests-module-nwtclibrary
+      - name: Run RigidDyn tests
+        uses: ./.github/actions/tests-module-rigiddyn
       - name: Run SeaState tests
         uses: ./.github/actions/tests-module-seastate
       - name: Run SubDyn tests
@@ -655,6 +657,10 @@ jobs:
         uses: ./.github/actions/tests-module-aerodisk
       - name: Run SimplifiedElastoDyn tests
         uses: ./.github/actions/tests-module-simple-elastodyn
+      - name: Run RigidDyn tests
+        uses: ./.github/actions/tests-module-rigiddyn
+        with:
+          test-target: regression
       - name: Failing test artifacts
         uses: actions/upload-artifact@v6
         if: failure()

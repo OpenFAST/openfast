@@ -1,0 +1,264 @@
+###################################################################################################################################
+# Copyright (C) 2026  National Laboratory of the Rockies
+#
+# Registry for RigidDyn in the FAST Modularization Framework
+# This Registry file is used to create MODULE RigidDyn_Types, which contains all of the user-defined types needed in RigidDyn.
+# It also contains copy, destroy, pack, and unpack routines associated with each defined data type.
+# See the NWTC Programmer's Handbook for further information on the format/contents of this file.
+#
+# Entries are of the form
+# <keyword>   <ModuleName/ModName>   <TypeName>   <FieldType>   <FieldName>   <Dims>   <IO>   <DNAME>   <DESCRIP>   <UNITS>
+#
+# Use ^ as a shortcut for the value in the same column from the previous line.
+###################################################################################################################################
+# ...... Include files (definitions from NWTC Library) ............................................................................
+include   Registry_NWTC_Library.txt
+
+# ..... Constants .................................................................................................................
+param   RigidDyn/RD   -   IntKi   RD_NCpl        -   3   -   "Number of modules RigidDyn can couple to (size of coupling mesh arrays)"   -
+param   ^             -   IntKi   RD_Cpl_HD      -   1   -   "Coupling mesh index: HydroDyn"   -
+param   ^             -   IntKi   RD_Cpl_MD      -   2   -   "Coupling mesh index: MoorDyn"   -
+param   ^             -   IntKi   RD_Cpl_ADsk    -   3   -   "Coupling mesh index: AeroDisk"   -
+param   ^             -   IntKi   RD_Jnt_Spherical -  1   -   "Joint type: spherical"   -
+param   ^             -   IntKi   RD_Jnt_Revolute  -  2   -   "Joint type: revolute"   -
+param   ^             -   IntKi   RD_Jnt_Universal -  3   -   "Joint type: universal"   -
+param   ^             -   IntKi   RD_Jnt_Fixed     -  4   -   "Joint type: fixed"   -
+param   ^             -   IntKi   RD_Jnt_Cylindrical - 5  -   "Joint type: cylindrical (slide along and rotate about Ax1)"   -
+param   ^             -   IntKi   RD_Jnt_Prismatic -  6   -   "Joint type: prismatic (slide along Ax1)"   -
+param   ^             -   IntKi   RD_Prim_P1     -   1   -   "Constraint primitive: point coincidence (3 rows)"   -
+param   ^             -   IntKi   RD_Prim_P2     -   2   -   "Constraint primitive: dot-1, fixed angle between two directions (1 row)"   -
+param   ^             -   IntKi   RD_Prim_P3     -   3   -   "Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row)"   -
+param   ^             -   IntKi   RD_Prim_RevDrv -   4   -   "Constraint primitive: revolute drive, hinge angle equals the prescribed angle (1 row)"   -
+param   ^             -   IntKi   RD_Prim_PrsDrv -   5   -   "Constraint primitive: prismatic drive, slide equals the prescribed displacement (1 row)"   -
+param   ^             -   IntKi   RD_Drv_Speed   -   1   -   "Joint drive mode: prescribed speed"   -
+
+# ..... Derived types used in parameters ..........................................................................................
+# Joint
+typedef  RigidDyn/RD  RD_JointType   IntKi     ID           -     -  -  "Joint ID from the input file"   -
+typedef  ^            ^              IntKi     JType        -     -  -  "Joint type {RD_Jnt_*}"   -
+typedef  ^            ^              IntKi     B1           -     -  -  "Body 1 (leader; 0 = ground)"   -
+typedef  ^            ^              IntKi     B2           -     -  -  "Body 2 (0 = ground)"   -
+typedef  ^            ^              R8Ki      P            {3}   -  -  "Joint point, global, reference configuration"   m
+typedef  ^            ^              R8Ki      Ax1          {3}   -  -  "Axis 1 (unit), carried by Body 1, global in reference configuration"   -
+typedef  ^            ^              R8Ki      Ax2          {3}   -  -  "Axis 2 (unit), carried by Body 2, global in reference configuration"   -
+typedef  ^            ^              R8Ki      e1           {3}   -  -  "Reference vector perpendicular to Ax1 (revolute and cylindrical angle)"   -
+typedef  ^            ^              R8Ki      sBar1        {3}   -  -  "Joint point offset from the CoG of Body 1 (body axes); joint point if ground"   m
+typedef  ^            ^              R8Ki      sBar2        {3}   -  -  "Joint point offset from the CoG of Body 2 (body axes); joint point if ground"   m
+typedef  ^            ^              IntKi     iRow1        -     -  -  "First constraint row of this joint"   -
+typedef  ^            ^              IntKi     nRow         -     -  -  "Number of constraint rows of this joint"   -
+typedef  ^            ^              IntKi     iRev         -     0  -  "Index into the stored revolute angles (0 if not a revolute)"   -
+typedef  ^            ^              LOGICAL   HasSpr       -  .false. -  "Joint carries a spring-damper"   -
+typedef  ^            ^              R8Ki      SprK         -     0  -  "Spring stiffness (revolute: N-m/rad; prismatic: N/m)"   -
+typedef  ^            ^              R8Ki      SprC         -     0  -  "Damping (revolute: N-m-s/rad; prismatic: N-s/m)"   -
+typedef  ^            ^              R8Ki      SprX0        -     0  -  "Unloaded joint coordinate (revolute: rad; prismatic: m)"   -
+typedef  ^            ^              IntKi     iDrv         -     0  -  "Index into the joint drives (0 if the joint is not driven)"   -
+
+# Joint drive: prescribed joint speed, a piecewise-linear table in time (one row for a constant speed)
+typedef  RigidDyn/RD  RD_DriveType   IntKi     JointID      -     -  -  "Driven joint ID"   -
+typedef  ^            ^              IntKi     Mode         -     -  -  "Drive mode {RD_Drv_*}"   -
+typedef  ^            ^              CHARACTER(1024) Source -   -  -  "Speed source as given in the input file (value or file name)"   -
+typedef  ^            ^              IntKi     NTab         -     0  -  "Number of table points"   -
+typedef  ^            ^              R8Ki      TabT         {:}   -  -  "Table times (strictly increasing)"   s
+typedef  ^            ^              R8Ki      TabV         {:}   -  -  "Table speeds (revolute: rad/s after parameter setup; prismatic: m/s)"   -
+typedef  ^            ^              R8Ki      TabI         {:}   -  -  "Integral of the speed from TabT(1) to each table time"   -
+typedef  ^            ^              R8Ki      X0           -     0  -  "Joint coordinate at t = 0 (revolute: rad; prismatic: m)"   -
+typedef  ^            ^              IntKi     iRow         -     0  -  "Drive constraint row"   -
+
+# Constraint primitive
+typedef  RigidDyn/RD  RD_PrimType    IntKi     Kind         -     -  -  "Primitive kind {RD_Prim_*}"   -
+typedef  ^            ^              IntKi     Bi           -     -  -  "Body i (0 = ground)"   -
+typedef  ^            ^              IntKi     Bj           -     -  -  "Body j (0 = ground)"   -
+typedef  ^            ^              IntKi     iRow         -     -  -  "First constraint row"   -
+typedef  ^            ^              IntKi     iJoint       -     -  -  "Owning joint (0 for a body DOF lock)"   -
+typedef  ^            ^              R8Ki      a            {3}   -  -  "P1, P3: point offset on body i; P2: direction u on body i (body axes)"   -
+typedef  ^            ^              R8Ki      b            {3}   -  -  "P1, P3: point offset on body j; P2: direction w on body j (body axes)"   -
+typedef  ^            ^              R8Ki      u            {3}   -  -  "P3: direction u on body i (body axes)"   -
+typedef  ^            ^              R8Ki      c            -     0  -  "P2: constant value of u.w"   -
+
+# Linear bushing (axes follow Body 1)
+typedef  RigidDyn/RD  RD_BushType    IntKi     ID           -     -  -  "Bushing ID"   -
+typedef  ^            ^              IntKi     B1           -     -  -  "Body 1 (leader; 0 = ground)"   -
+typedef  ^            ^              IntKi     B2           -     -  -  "Body 2 (0 = ground)"   -
+typedef  ^            ^              R8Ki      sBar1        {3}   -  -  "Attachment A offset from CoG of Body 1 (body axes); point if ground"   m
+typedef  ^            ^              R8Ki      sBar2        {3}   -  -  "Attachment B offset from CoG of Body 2 (body axes); point if ground"   m
+typedef  ^            ^              R8Ki      dRef         {3}   -  -  "Reference separation B - A in Body-1 axes"   m
+typedef  ^            ^              R8Ki      K            {3}   -  -  "Stiffness along Body-1 axes"   N/m
+typedef  ^            ^              R8Ki      C            {3}   -  -  "Damping along Body-1 axes"   N-s/m
+
+# Axial spring-damper
+typedef  RigidDyn/RD  RD_AxialType   IntKi     ID           -     -  -  "Axial element ID"   -
+typedef  ^            ^              IntKi     B1           -     -  -  "Body 1 (0 = ground)"   -
+typedef  ^            ^              IntKi     B2           -     -  -  "Body 2 (0 = ground)"   -
+typedef  ^            ^              R8Ki      sBar1        {3}   -  -  "Attachment A offset from CoG of Body 1 (body axes); point if ground"   m
+typedef  ^            ^              R8Ki      sBar2        {3}   -  -  "Attachment B offset from CoG of Body 2 (body axes); point if ground"   m
+typedef  ^            ^              R8Ki      K            -     -  -  "Stiffness"   N/m
+typedef  ^            ^              R8Ki      C            -     -  -  "Damping"   N-s/m
+typedef  ^            ^              R8Ki      L0           -     -  -  "Unstretched length"   m
+typedef  ^            ^              LOGICAL   TensOnly     -     -  -  "Tension-only element"   -
+
+# Body-fixed point (coupling marker or sensor)
+typedef  RigidDyn/RD  RD_PointType   IntKi     ID           -     -  -  "Point ID (0 for automatic body RefPos markers)"   -
+typedef  ^            ^              IntKi     iBody        -     -  -  "Owning body"   -
+typedef  ^            ^              R8Ki      PosRef       {3}   -  -  "Global position in the reference configuration"   m
+typedef  ^            ^              R8Ki      sBar         {3}   -  -  "Offset from the CoG of the owning body (body axes)"   m
+typedef  ^            ^              LOGICAL   CplFlag      {RD_NCpl} .false. - "Couples to module {HD, MD, ADsk}"   -
+
+# Coupling mesh bookkeeping
+typedef  RigidDyn/RD  RD_CplType     IntKi     nNode        -     0  -  "Number of nodes in this module's coupling mesh"   -
+typedef  ^            ^              IntKi     iMarker      {:}   -  -  "Marker index of each mesh node"   -
+
+# ..... Input file data ...........................................................................................................
+typedef  RigidDyn/RD  RD_InputFile   LOGICAL   Echo         -     -  -  "Echo the input file"   -
+typedef  ^            ^              DbKi      DT           -     -  -  "Integration time step for loose coupling / driver"   s
+typedef  ^            ^              IntKi     NBody        -     -  -  "Number of bodies"   -
+typedef  ^            ^              CHARACTER(ChanLen) BodyName {:}  -  -  "Body names"   -
+typedef  ^            ^              R8Ki      RefPos       {:}{:} -  -  "Body reference points (3,NBody)"   m
+typedef  ^            ^              R8Ki      Mass         {:}   -  -  "Body masses"   kg
+typedef  ^            ^              R8Ki      CoG          {:}{:} -  -  "Body CoG positions (3,NBody), reference configuration"   m
+typedef  ^            ^              IntKi     InertiaRef   {:}   -  -  "Inertia given about 0: CoG, 1: RefPos"   -
+typedef  ^            ^              R8Ki      Inertia      {:}{:} -  -  "Ixx Iyy Izz Ixy Ixz Iyz (6,NBody), tensor components"   kg-m^2
+typedef  ^            ^              R8Ki      IC           {:}{:} -  -  "dX dY dZ Roll Pitch Yaw VX VY VZ WX WY WZ (12,NBody); angles in rad"   -
+typedef  ^            ^              R8Ki      Damp         {:}{:} -  -  "Body damping, body axes about CoG (6,NBody)"   -
+typedef  ^            ^              LOGICAL   BodyDOF      {:}{:} -  -  "DOF enabled flags: surge sway heave roll pitch yaw (6,NBody); False locks the DOF at its initial value"   -
+typedef  ^            ^              IntKi     NBushing     -     -  -  "Number of linear bushings"   -
+typedef  ^            ^              R8Ki      Bushing      {:}{:} -  -  "Bushing table (15,NBushing)"   -
+typedef  ^            ^              IntKi     NAxial       -     -  -  "Number of axial springs"   -
+typedef  ^            ^              R8Ki      Axial        {:}{:} -  -  "Axial spring table (13,NAxial); TensOnly as 0/1"   -
+typedef  ^            ^              IntKi     NJoint       -     -  -  "Number of joints"   -
+typedef  ^            ^              IntKi     JointID      {:}   -  -  "Joint IDs"   -
+typedef  ^            ^              IntKi     JointType    {:}   -  -  "Joint types"   -
+typedef  ^            ^              R8Ki      Joint        {:}{:} -  -  "Joint table numbers: Body1 Body2 PX PY PZ Ax1X..Z Ax2X..Z (11,NJoint)"   -
+typedef  ^            ^              IntKi     NJntSpr      -     -  -  "Number of joint spring-dampers"   -
+typedef  ^            ^              R8Ki      JntSpr       {:}{:} -  -  "Joint spring-damper table: JointID K C X0 (4,NJntSpr)"   -
+typedef  ^            ^              IntKi     NJntDrv      -     -  -  "Number of joint drives"   -
+typedef  ^            ^              RD_DriveType JntDrv    {:}   -  -  "Joint drives (speeds in input units: deg/s or m/s)"   -
+typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP"   -
+typedef  ^            ^              LOGICAL   BodyCpl      {:}{:} -  -  "Body RefPos coupling flags (RD_NCpl,NBody)"   -
+typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of extra coupling markers"   -
+typedef  ^            ^              R8Ki      Marker       {:}{:} -  -  "Marker table: MarkerID BodyID X Y Z (5,NMarker)"   -
+typedef  ^            ^              LOGICAL   MarkerCpl    {:}{:} -  -  "Marker coupling flags (RD_NCpl,NMarker)"   -
+typedef  ^            ^              IntKi     NSensor      -     -  -  "Number of sensors"   -
+typedef  ^            ^              R8Ki      Sensor       {:}{:} -  -  "Sensor table: ID BodyID X Y Z (5,NSensor)"   -
+typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a summary file"   -
+typedef  ^            ^              IntKi     NumOuts      -     -  -  "Number of requested outputs"   -
+typedef  ^            ^              CHARACTER(ChanLen) OutList {:}  -  -  "Requested output channels"   -
+
+# ..... Initialization data .......................................................................................................
+typedef  RigidDyn/RD  InitInputType  CHARACTER(1024) InputFile    -    -  -  "Name of the input file"   -
+typedef  ^            ^              CHARACTER(1024) RootName     -    -  -  "Root name for output files"   -
+typedef  ^            ^              LOGICAL         UseInputFile -  .true. - "Read the input file (else use PassedFileData)"   -
+typedef  ^            ^              FileInfoType    PassedFileData - - -  "Input file contents if UseInputFile is false"   -
+typedef  ^            ^              R8Ki            Gravity      -  9.80665 - "Gravitational acceleration"   m/s^2
+typedef  ^            ^              LOGICAL         Linearize    - .false. - "Linearization requested"   -
+typedef  ^            ^              LOGICAL         TightCoupled - .false. - "Module is integrated by the glue tight-coupling solver (selects the internal Baumgarte constant)"   -
+
+typedef  ^            InitOutputType CHARACTER(ChanLen) WriteOutputHdr {:} - - "Names of the output-to-file channels"   -
+typedef  ^            ^              CHARACTER(ChanLen) WriteOutputUnt {:} - - "Units of the output-to-file channels"   -
+typedef  ^            ^              ProgDesc        Ver          -    -  -  "This module's name, version, and date"   -
+typedef  ^            ^              ModVarsType     Vars         -    -  -  "Module variables"   -
+typedef  ^            ^              LOGICAL         CplActive    {RD_NCpl} .false. - "Modules with at least one coupled marker {HD, MD, ADsk}"   -
+typedef  ^            ^              R8Ki            BodyRefPos   {:}{:} - -  "Body reference points (3,NBody)"   m
+typedef  ^            ^              R8Ki            BodyInitPose {:}{:} - -  "Initial pose of each body RefPos after projection: displacement and ZYX Euler angles (6,NBody)"   "m, rad"
+typedef  ^            ^              IntKi           HDPRPBody    -    -  -  "Body driving the HydroDyn PRP (0 if none)"   -
+
+# ..... States ....................................................................................................................
+typedef  RigidDyn/RD  ContinuousStateType R8Ki  u     {:}{:} - - "CoG translational displacement (3,NBody), global"   m
+typedef  ^            ^                   R8Ki  quat  {:}{:} - - "Orientation, canonical 3-component quaternion of the passive DCM (3,NBody)"   -
+typedef  ^            ^                   R8Ki  v     {:}{:} - - "CoG translational velocity (3,NBody), global"   m/s
+typedef  ^            ^                   R8Ki  w     {:}{:} - - "Angular velocity (3,NBody), global"   rad/s
+
+typedef  ^            DiscreteStateType   ReKi  DummyDiscState - - - "Unused"   -
+typedef  ^            ConstraintStateType ReKi  DummyConstrState - - - "Unused"   -
+
+typedef  ^            OtherStateType      IntKi NActive      -   -  - "Number of active (independent) constraint rows"   -
+typedef  ^            ^                   IntKi iActive      {:} -  - "Active constraint rows"   -
+typedef  ^            ^                   R8Ki  JntAngPrev   {:} -  - "Revolute and cylindrical angles at the last accepted step (for unwrapping)"   rad
+
+# ..... Parameters ................................................................................................................
+typedef  RigidDyn/RD  ParameterType  CHARACTER(1024) RootName   -    -  -  "Root name for output files"   -
+typedef  ^            ^              DbKi      DT           -     -  -  "Time step"   s
+typedef  ^            ^              LOGICAL   TightCoupled -     -  -  "Tight coupling (glue integrates the states)"   -
+typedef  ^            ^              R8Ki      Gravity      -     -  -  "Gravitational acceleration"   m/s^2
+typedef  ^            ^              IntKi     NBody        -     -  -  "Number of bodies"   -
+typedef  ^            ^              CHARACTER(ChanLen) BodyName {:} - - "Body names"   -
+typedef  ^            ^              R8Ki      Mass         {:}   -  -  "Body masses"   kg
+typedef  ^            ^              R8Ki      Jbar         {:}{:}{:} - - "Inertia about CoG, body axes (3,3,NBody)"   kg-m^2
+typedef  ^            ^              R8Ki      JbarInv      {:}{:}{:} - - "Inverse inertia (3,3,NBody)"   -
+typedef  ^            ^              R8Ki      JbarInvL     {:}{:}{:} - - "Lower Cholesky factor of JbarInv (3,3,NBody)"   -
+typedef  ^            ^              R8Ki      rCoGRef      {:}{:} -  -  "CoG positions, reference configuration (3,NBody)"   m
+typedef  ^            ^              R8Ki      RefPos       {:}{:} -  -  "Body reference points, reference configuration (3,NBody)"   m
+typedef  ^            ^              R8Ki      sBarRef      {:}{:} -  -  "RefPos offset from CoG, body axes (3,NBody)"   m
+typedef  ^            ^              R8Ki      Damp         {:}{:} -  -  "Body damping, body axes (6,NBody)"   -
+typedef  ^            ^              IntKi     NJoint       -     -  -  "Number of joints"   -
+typedef  ^            ^              RD_JointType Joint     {:}   -  -  "Joints"   -
+typedef  ^            ^              IntKi     NRev         -     -  -  "Number of revolute joints"   -
+typedef  ^            ^              IntKi     NDrive       -     -  -  "Number of joint drives"   -
+typedef  ^            ^              RD_DriveType Drive     {:}   -  -  "Joint drives"   -
+typedef  ^            ^              IntKi     NPrim        -     -  -  "Number of constraint primitives"   -
+typedef  ^            ^              RD_PrimType Prim       {:}   -  -  "Constraint primitives"   -
+typedef  ^            ^              IntKi     NCnstr       -     -  -  "Number of constraint rows (all, including redundant)"   -
+typedef  ^            ^              LOGICAL   BodyDOF      {:}{:} -  -  "DOF enabled flags: surge sway heave roll pitch yaw (6,NBody)"   -
+typedef  ^            ^              IntKi     LockRow1     {:}   -  -  "First constraint row of the DOF locks of each body (0 if none)"   -
+typedef  ^            ^              IntKi     NLockRow     {:}   -  -  "Number of locked DOFs (constraint rows) of each body"   -
+typedef  ^            ^              IntKi     NBushing     -     -  -  "Number of bushings"   -
+typedef  ^            ^              RD_BushType Bushing    {:}   -  -  "Linear bushings"   -
+typedef  ^            ^              IntKi     NAxial       -     -  -  "Number of axial springs"   -
+typedef  ^            ^              RD_AxialType Axial     {:}   -  -  "Axial springs"   -
+typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of coupling markers (NBody RefPos markers + user markers)"   -
+typedef  ^            ^              RD_PointType Marker    {:}   -  -  "Coupling markers"   -
+typedef  ^            ^              RD_CplType Cpl         {RD_NCpl} - - "Coupling mesh bookkeeping per module"   -
+typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP (0 if none)"   -
+typedef  ^            ^              IntKi     NSensor      -     -  -  "Number of sensors"   -
+typedef  ^            ^              RD_PointType Sensor    {:}   -  -  "Sensors"   -
+typedef  ^            ^              R8Ki      Lc           -     -  -  "Characteristic length (constraint scaling)"   m
+typedef  ^            ^              R8Ki      BaumAlpha    -     -  -  "Baumgarte velocity gain (2*alpha multiplies dPhi/dt)"   1/s
+typedef  ^            ^              R8Ki      BaumBeta     -     -  -  "Baumgarte position gain (beta^2 multiplies Phi)"   1/s
+typedef  ^            ^              IntKi     NumOuts      -     -  -  "Number of outputs"   -
+typedef  ^            ^              OutParmType OutParam   {:}   -  -  "Output channel names and units"   -
+typedef  ^            ^              IntKi     OutKind      {:}   -  -  "Output channel object kind (body, sensor, joint, system)"   -
+typedef  ^            ^              IntKi     OutObj       {:}   -  -  "Output channel object index"   -
+typedef  ^            ^              IntKi     OutQty       {:}   -  -  "Output channel quantity code"   -
+typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a summary file"   -
+
+# ..... Inputs ....................................................................................................................
+typedef  RigidDyn/RD  InputType      MeshType  BodyLoads    -     -  -  "Loads at each body RefPos (driver)"   -
+typedef  ^            ^              MeshType  CplLoads     {RD_NCpl} - - "Loads from coupled modules {HD, MD, ADsk}"   -
+
+# ..... Outputs ...................................................................................................................
+typedef  RigidDyn/RD  OutputType     MeshType  BodyMotion   -     -  -  "Motion of each body RefPos"   -
+typedef  ^            ^              MeshType  CplMotion    {RD_NCpl} - - "Motion of the coupling markers for {HD, MD, ADsk}"   -
+typedef  ^            ^              MeshType  HDPRPMotion  -     -  -  "Motion of the HydroDyn PRP body RefPos"   -
+typedef  ^            ^              ReKi      WriteOutput  {:}   -  -  "Data to be written to an output file"   "see WriteOutputUnt"
+
+# ..... Misc/Optimization variables ...............................................................................................
+typedef  RigidDyn/RD  MiscVarType    R8Ki      R            {:}{:}{:} - - "Active rotation body to global (3,3,NBody)"   -
+typedef  ^            ^              R8Ki      rC           {:}{:} -  -  "CoG positions (3,NBody)"   m
+typedef  ^            ^              R8Ki      Phi          {:}   -  -  "Constraint residuals (scaled)"   -
+typedef  ^            ^              R8Ki      G            {:}{:} -  -  "Constraint Jacobian (NCnstr,6*NBody)"   -
+typedef  ^            ^              R8Ki      Gam          {:}   -  -  "Constraint acceleration terms"   -
+typedef  ^            ^              R8Ki      Nu           {:}   -  -  "Constraint velocity targets"   -
+typedef  ^            ^              R8Ki      Q            {:}   -  -  "Generalized forces (6*NBody)"   -
+typedef  ^            ^              R8Ki      Acc          {:}   -  -  "Accelerations dV/dt (6*NBody)"   -
+typedef  ^            ^              R8Ki      Lam          {:}   -  -  "Lagrange multipliers of all rows (zero for inactive rows)"   -
+typedef  ^            ^              R8Ki      S            {:}{:} -  -  "Schur complement of the active rows, G M^-1 G^T"   -
+typedef  ^            ^              R8Ki      Sfac         {:}{:} -  -  "Cholesky factor of S (lower) when SChol is true"   -
+typedef  ^            ^              LOGICAL   SChol        -  .false. - "S was factored by Cholesky (else the SVD fallback is used)"   -
+typedef  ^            ^              R8Ki      AccFree      {:}   -  -  "Unconstrained accelerations M^-1 Q (6*NBody)"   -
+typedef  ^            ^              R8Ki      VVec         {:}   -  -  "Velocity vector [v; w] per body (6*NBody)"   -
+typedef  ^            ^              R8Ki      MiGt         {:}{:} -  -  "M^-1 G^T work matrix (active rows)"   -
+typedef  ^            ^              R8Ki      JntAng       {:}   -  -  "Unwrapped revolute and cylindrical angles at the last evaluation"   rad
+typedef  ^            ^              R8Ki      JntAngVel    {:}   -  -  "Revolute and cylindrical angle rates at the last evaluation"   rad/s
+typedef  ^            ^              R8Ki      JntDisp      {:}   -  -  "Cylindrical and prismatic slide displacements at the last evaluation"   m
+typedef  ^            ^              R8Ki      JntDispVel   {:}   -  -  "Cylindrical and prismatic slide rates at the last evaluation"   m/s
+typedef  ^            ^              R8Ki      JntSpLd      {:}   -  -  "Joint spring-damper load at the last evaluation (moment or force)"   -
+typedef  ^            ^              LOGICAL   WarnedSolve  -  .false. - "Ill-conditioned solve warning issued"   -
+typedef  ^            ^              LOGICAL   WarnedProj   -  .false. - "Projection warning issued"   -
+typedef  ^            ^              LOGICAL   WarnedMon    -  .false. - "Active-set re-detection warning issued"   -
+typedef  ^            ^              R8Ki      ProjErr      -     0  -  "Scaled constraint residual after the last position projection"   -
+typedef  ^            ^              IntKi     ProjIter     -     0  -  "Gauss-Newton iterations used in the last position projection"   -
+typedef  ^            ^              ReKi      AllOuts      {:}   -  -  "All output values"   -
+typedef  ^            ^              ModJacType Jac         -     -  -  "Jacobian work data"   -
+typedef  ^            ^              RD_ContinuousStateType x_perturb - - - "Perturbed continuous states"   -
+typedef  ^            ^              RD_ContinuousStateType dxdt_lin  - - - "State derivatives for Jacobians"   -
+typedef  ^            ^              RD_InputType   u_perturb  -  -  -  "Perturbed inputs"   -
+typedef  ^            ^              RD_OutputType  y_lin      -  -  -  "Outputs for Jacobians"   -
