@@ -525,7 +525,7 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
             if (Jt%JType == RD_Jnt_Prismatic) call AddPrim(RD_Prim_P2, Jt%B1, Jt%B2, i, e1, e2, 0.0_R8Ki)
          end select
          Jt%nRow = row - Jt%iRow1
-         ! Drive row right after the joint's rows: the joint reaction excludes the drive load, reported as J<n>DrvLd (Theory 7.3)
+         ! Drive row right after the joint's rows: the joint reaction excludes the drive load, reported as RDJ<n>DrvLd (Theory 7.3)
          if (Jt%iDrv > 0) then
             p%Drive(Jt%iDrv)%iRow = row
             if (Jt%JType == RD_Jnt_Revolute) then

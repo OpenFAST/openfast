@@ -33,7 +33,7 @@ module RigidDyn_IO
    ! Output channel object kinds
    integer(IntKi), parameter :: OutK_Body = 1, OutK_Sensor = 2, OutK_Joint = 3, OutK_System = 4
 
-   ! Output quantity names (upper case, without the B<n>/S<n>/J<n> prefix) and units
+   ! Output quantity names (upper case, without the RDB<n>/RDS<n>/RDJ<n> or RD prefix) and units
    character(8), parameter :: BodyQty(40) = [character(8) :: &
       'TDXI', 'TDYI', 'TDZI', 'ROLL', 'PITCH', 'YAW', 'Q0', 'Q1', 'Q2', 'Q3', &
       'TVXI', 'TVYI', 'TVZI', 'RVXI', 'RVYI', 'RVZI', 'RVXB', 'RVYB', 'RVZB', &
@@ -562,7 +562,7 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
 
    integer(IntKi)        :: i, k, n, iq, pos, jt
    character(ChanLen)    :: up, rest
-   logical               :: ok
+   logical               :: ok, HasPrefix
    character(*), parameter :: RoutineName = 'RD_SetOutParam'
 
    ErrStat = ErrID_None
@@ -584,6 +584,10 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
          p%OutParam(i)%SignM = -1
          up = up(2:)
       end if
+      ! Every RigidDyn channel starts with "RD", so the names cannot clash with other modules' channels
+      ! (e.g. HydroDyn's WAMIT-body channels B<n>Roll, B<n>TVxi, ... or AeroDyn's B<n>Pitch)
+      HasPrefix = up(1:2) == 'RD'
+      if (HasPrefix) up = up(3:)
       ok = .false.
 
       ! System channels
@@ -594,7 +598,7 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
          end if
       end do
 
-      ! Body, sensor and joint channels: <letter><number><quantity>
+      ! Body, sensor and joint channels: RD<letter><number><quantity> (prefix already removed)
       if (.not. ok .and. len_trim(up) > 2 .and. index('BSJ', up(1:1)) > 0) then
          pos = verify(up(2:), '0123456789') + 1     ! first non-digit after the letter
          if (pos > 2) then
@@ -646,7 +650,14 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
          end if
       end if
 
-      if (.not. ok) then
+      if (ok .and. .not. HasPrefix) then
+         rest = adjustl(OutList(i))
+         if (p%OutParam(i)%SignM == -1) rest = rest(2:)
+         p%OutParam(i)%Units = 'INVALID'
+         p%OutParam(i)%SignM = 0
+         call SetErrStat(ErrID_Fatal, trim(OutList(i))//' is not an available output channel. RigidDyn channel names '// &
+                         'start with "RD" (e.g. RD'//trim(rest)//').', ErrStat, ErrMsg, RoutineName)
+      else if (.not. ok) then
          p%OutParam(i)%Units = 'INVALID'
          p%OutParam(i)%SignM = 0
          call SetErrStat(ErrID_Fatal, trim(OutList(i))//' is not an available output channel.', ErrStat, ErrMsg, RoutineName)
