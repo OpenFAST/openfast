@@ -71,7 +71,8 @@ subroutine test_RD_suite(testsuite)
       new_unittest("active_set_redetection", test_redetect), &
       new_unittest("joint_reaction", test_reaction), &
       new_unittest("projection", test_projection), &
-      new_unittest("input_jacobian_vs_fd", test_input_jacobian) &
+      new_unittest("input_jacobian_vs_fd", test_input_jacobian), &
+      new_unittest("spinning_orientation_kinematics", test_spin_kinematics) &
       ]
 end subroutine
 
@@ -786,6 +787,73 @@ subroutine test_input_jacobian(error)
    eY = maxval(abs(dYdu - dYduFD))/maxval(abs(dYduFD))
    call check(error, eX < tolJac, 'dXdu analytical vs FD, rel err '//trim(Num2LStr(eX))); if (allocated(error)) return
    call check(error, eY < tolJac, 'dYdu analytical vs FD, rel err '//trim(Num2LStr(eY)))
+end subroutine
+
+!> Linearization kinematics of a spinning body. A torque-free body with isotropic inertia keeps w constant, so
+!! Drift is its exact motion. Perturb the orientation (and the angular velocity) with the glue's own convention
+!! (MV_Perturb), let both the reference and the perturbed state drift, measure the rate of the orientation
+!! difference with MV_ComputeDiff, and compare it with the orientation rows of dXdx. This needs
+!! A(eps,eps) = skew(w0): finite differences of dxdt alone give zero there.
+subroutine test_spin_kinematics(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   type(RD_ContinuousStateType) :: xp, xt
+   type(ModVarType)             :: VarP
+   real(R8Ki), allocatable      :: dXdx(:,:), a0(:), ap(:), aPos(:), aNeg(:), dP(:), dN(:)
+   real(R8Ki), parameter        :: h = 1.0e-4_R8Ki, del = 1.0e-6_R8Ki
+   real(R8Ki)                   :: rate(3), pred(3), e, eMax, wNorm
+   integer(IntKi)               :: iV, iE, iCol, j, k, ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+
+   call BuildFile( &
+      [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
+      [character(LL) :: '1 0 0 0 10 -20 30 0 0 0 40 -60 25'], NoRows, NoRows, NoRows, NoRows, 0, &
+      [character(LL) :: '1 False False False'], NoRows, NoRows, [character(LL) :: '"B1RVxi"'], L)
+   call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
+   wNorm = TwoNorm(Md%x%w(:,1))
+   call check(error, wNorm > 1.0_R8Ki, 'initial spin not applied'); if (allocated(error)) return
+
+   call RD_JacobianPContState(Md%InitOut%Vars, 0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, &
+                              ErrStat, ErrMsg, dXdx=dXdx)
+   call check(error, ErrStat < AbortErrLev, 'dXdx: '//trim(ErrMsg)); if (allocated(error)) return
+
+   associate (Vars => Md%InitOut%Vars)
+      allocate(a0(Vars%Nx), ap(Vars%Nx), aPos(Vars%Nx), aNeg(Vars%Nx), dP(Vars%Nx), dN(Vars%Nx))
+      call RD_CopyContState(Md%x, xp, MESH_NEWCOPY, ErrStat, ErrMsg)
+      call RD_CopyContState(Md%x, xt, MESH_NEWCOPY, ErrStat, ErrMsg)
+      call RD_VarsPackContState(Vars, Md%x, a0)
+      iE = 0
+      eMax = 0.0_R8Ki
+      do iV = 1, size(Vars%x)
+         if (Vars%x(iV)%Field == FieldOrientation) iE = Vars%x(iV)%iLoc(1)
+         if (Vars%x(iV)%Field /= FieldOrientation .and. Vars%x(iV)%Field /= FieldAngularVel) cycle
+         VarP = Vars%x(iV)
+         VarP%Perturb = del
+         do j = 1, 3
+            iCol = Vars%x(iV)%iLoc(1) + j - 1
+            call MV_Perturb(VarP, j, 1, a0, ap)
+            call RD_VarsUnpackContState(Vars, ap, xp)
+            ! Orientation difference (perturbed vs reference) after drifting both by +h and by -h
+            do k = 1, 2
+               call Drift(Md%p, xp, merge(h, -h, k == 1), xt); call RD_VarsPackContState(Vars, xt, aPos)
+               call Drift(Md%p, Md%x, merge(h, -h, k == 1), xt); call RD_VarsPackContState(Vars, xt, aNeg)
+               if (k == 1) then
+                  call MV_ComputeDiff(Vars%x, aPos, aNeg, dP)
+               else
+                  call MV_ComputeDiff(Vars%x, aPos, aNeg, dN)
+               end if
+            end do
+            rate = (dP(iE:iE+2) - dN(iE:iE+2))/(2.0_R8Ki*h)
+            pred = dXdx(iE:iE+2, iCol)*del
+            e = maxval(abs(rate - pred))/(del*max(wNorm, 1.0_R8Ki))
+            eMax = max(eMax, e)
+         end do
+      end do
+   end associate
+   call check(error, iE > 0, 'orientation variable not found'); if (allocated(error)) return
+   call check(error, eMax < 1.0e-5_R8Ki, 'orientation rows of dXdx vs drifted perturbation, rel err '//trim(Num2LStr(eMax)))
 end subroutine
 
 end module test_RD

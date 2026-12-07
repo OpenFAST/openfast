@@ -1243,7 +1243,7 @@ subroutine RD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
    real(R8Ki), allocatable, optional, intent(inout) :: dXddx(:,:)
    real(R8Ki), allocatable, optional, intent(inout) :: dZdx(:,:)
 
-   integer(IntKi)                :: i, j, iCol
+   integer(IntKi)                :: i, j, iCol, kb
    integer(IntKi)                :: ErrStat2
    character(ErrMsgLen)          :: ErrMsg2
    character(*), parameter       :: RoutineName = 'RD_JacobianPContState'
@@ -1290,6 +1290,17 @@ subroutine RD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
             call RD_VarsPackContState(Vars, m%dxdt_lin, m%Jac%x_neg)
             dXdx(:,iCol) = (m%Jac%x_pos - m%Jac%x_neg)/(2.0_R8Ki*Vars%x(i)%Perturb)
          end do
+      end do
+      ! Orientation kinematics: dxdt returns w for the rotation rows, so the differences above
+      ! miss the transport of the (left, global) rotation increment by the operating-point spin:
+      ! d(eps)/dt = dw + w0 x eps  =>  A(eps,eps) = skew(w0). Zero at rest; the TC solver uses only
+      ! the acceleration rows of dXdx, so the time-domain solution is unaffected.
+      kb = 0
+      do i = 1, size(Vars%x)
+         if (Vars%x(i)%Field /= FieldOrientation) cycle
+         kb = kb + 1
+         iCol = Vars%x(i)%iLoc(1)
+         dXdx(iCol:iCol+2, iCol:iCol+2) = dXdx(iCol:iCol+2, iCol:iCol+2) + SkewSymMat(x%w(:,kb))
       end do
    end if
 
