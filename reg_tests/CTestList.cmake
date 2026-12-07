@@ -465,6 +465,8 @@ of_regression_linear("WP_Stationary_Linear"           ""                "openfas
 of_regression_linear("5MW_OC3Spar_Linear"             ""                "openfast;linear;map;hydrodyn")
 of_regression_linear("5MW_OC3Mnpl_Linear"             ""                "openfast;linear;hydrodyn;servodyn;moordyn")
 of_regression_linear("MHK_RM1_Floating_MR_Linear"     "-highpass=0.05"  "openfast;linear;elastodyn;aerodyn;servodyn;hydrodyn;moordyn;multirotor;offshore;mhk")
+of_regression_linear("RigidDyn_DoublePendulum_Linear" ""                "openfast;linear;rigiddyn")
+of_regression_linear("RigidDyn_SubmergedPendulum_Linear" ""             "openfast;linear;rigiddyn;seastate;hydrodyn;offshore")
 
 # FAST Farm regression tests
 if(BUILD_FASTFARM)
