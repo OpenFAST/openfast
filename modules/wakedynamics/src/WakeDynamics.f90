@@ -696,7 +696,10 @@ subroutine WD_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
 
          ! Report planes removed at the MaxNumPlanes cap (before the data are destroyed; errStat is overwritten by the destroy calls)
       capMsg = WD_CapSummary(p, OtherState)
-      if (len_trim(capMsg) > 0) call WrScr(trim(capMsg))
+      if (len_trim(capMsg) > 0) then
+         call WrScr('')      ! start on a new line: the progress line before this has no line ending
+         call WrScr(trim(capMsg))
+      end if
 
          ! Destroy the input data:
       call WD_DestroyInput( u, errStat, errMsg )
