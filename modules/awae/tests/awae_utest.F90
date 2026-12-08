@@ -2,6 +2,7 @@ program awae_utest
 use, intrinsic :: iso_fortran_env, only: error_unit
 use testdrive, only: run_testsuite, new_testsuite, testsuite_type
 use test_awae_planeoutofdomain, only: test_awae_planeoutofdomain_suite
+use test_awae_activeregion, only: test_awae_activeregion_suite
 use NWTC_Num
 
 implicit none
@@ -14,7 +15,8 @@ stat = 0
 call SetConstants()
 
 testsuites = [ &
-             new_testsuite("AWAE_WakePlaneOutOfDomain", test_awae_planeoutofdomain_suite) &
+             new_testsuite("AWAE_WakePlaneOutOfDomain", test_awae_planeoutofdomain_suite), &
+             new_testsuite("AWAE_ComputeActiveRegionBounds", test_awae_activeregion_suite) &
              ]
 
 do is = 1, size(testsuites)

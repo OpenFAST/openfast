@@ -153,7 +153,7 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: AllPlanePoints      !< X,Y plane coordinates for points (all planes/turbines) in K-d tree [-]
     INTEGER(IntKi) , DIMENSION(:,:,:), ALLOCATABLE  :: iPlaneTurbTurb      !< First and Last plane index by source turbine and destination turbine index [-]
     INTEGER(IntKi) , DIMENSION(:,:,:), ALLOCATABLE  :: iPlaneTurbChunk      !< First and Last plane index by source turbine and destination chunk index [-]
-    LOGICAL , DIMENSION(:), ALLOCATABLE  :: LowResChunkHasWake      !< Low-res gridFirst and Last plane index by source turbine and destination chunk index [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: LowResChunkHasWake      !< Flag per low-res grid chunk: at least one wake plane is within the chunk's search radius [-]
     REAL(ReKi)  :: MaxWakePointSep = 0.0_ReKi      !< Maximum separation between wake points [-]
     LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: parallelFlag      !< Flag indicating whether adjacent wake planes np and np+1 are (numerically) parallel for each turbine; dims: (plane-pair index np, turbine index nt) [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: r_s      !< Perpendicular distance from the start wake-plane center p_plane(:,np,nt) to the intersection line of adjacent (non-parallel) wake planes np and np+1; dims: (plane-pair index np, turbine index nt) [m]
@@ -171,6 +171,13 @@ IMPLICIT NONE
     TYPE(InflowWind_OutputType) , DIMENSION(:), ALLOCATABLE  :: y_IfW_High      !< InflowWind module outputs for the high-resolution grid [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: V_amb_low_disk      !< Rotor averaged ambiend wind speed for each wind turbine (3 x nWT) [m/s]
     LOGICAL , DIMENSION(:), ALLOCATABLE  :: PlaneExitWarned      !< Flag per turbine: the first wake-plane domain-exit warning has been issued [-]
+    INTEGER(IntKi) , DIMENSION(1:3)  :: ActiveLo = 0_IntKi      !< Lower 0-based cell indices of the low-res region read from AMReX this step (partial reads) [-]
+    INTEGER(IntKi) , DIMENSION(1:3)  :: ActiveHi = 0_IntKi      !< Upper 0-based cell indices of the low-res region read from AMReX this step (partial reads) [-]
+    LOGICAL  :: ReadFullDomain = .false.      !< Read the entire low-res domain from AMReX this step [-]
+    REAL(R8Ki)  :: NumBoxesRead = 0      !< Number of low-res AMReX boxes read by partial reads so far [-]
+    REAL(R8Ki)  :: NumBoxesTotal = 0      !< Number of low-res AMReX boxes in the plotfiles read by partial reads so far [-]
+    INTEGER(IntKi)  :: NumPartialReads = 0      !< Number of low-res AMReX reads that were partial [-]
+    INTEGER(IntKi)  :: NumFullReads = 0      !< Number of low-res AMReX reads that were full [-]
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: WakeVTK_StartN      !< VTK output index (n/WrDisSkp1) when wake plane is first written. Indices [wakenum,turbnum] [-]
   END TYPE AWAE_MiscVarType
 ! =======================
@@ -238,6 +245,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: DirIndexLen = 0_IntKi      !< Number of characters in directory index [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: DirIndexLow      !< AMReX directory index for each low-resolution time step; 0-based, indexed by the time step number n [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: DirIndexHigh      !< AMReX directory index for each high-resolution time step; 0-based, shared by all high-resolution sub-volumes [-]
+    LOGICAL  :: PartialLowRead = .false.      !< Read only the wake-affected region of the low-resolution AMReX wind (Mod_AmbWind=4); cells not read are NaN [-]
     TYPE(InflowWind_ParameterType) , DIMENSION(:), ALLOCATABLE  :: IfW      !< InflowWind module parameters [-]
     INTEGER(IntKi)  :: WrDisSkp1 = 0_IntKi      !< Number of time steps to skip plus one [-]
     LOGICAL  :: WrDisWind = .false.      !< Write disturbed wind data to <WindFilePath>/Low/Dis.t<n>.vtk etc.? [-]
@@ -1461,6 +1469,13 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%PlaneExitWarned = SrcMiscData%PlaneExitWarned
    end if
+   DstMiscData%ActiveLo = SrcMiscData%ActiveLo
+   DstMiscData%ActiveHi = SrcMiscData%ActiveHi
+   DstMiscData%ReadFullDomain = SrcMiscData%ReadFullDomain
+   DstMiscData%NumBoxesRead = SrcMiscData%NumBoxesRead
+   DstMiscData%NumBoxesTotal = SrcMiscData%NumBoxesTotal
+   DstMiscData%NumPartialReads = SrcMiscData%NumPartialReads
+   DstMiscData%NumFullReads = SrcMiscData%NumFullReads
    if (allocated(SrcMiscData%WakeVTK_StartN)) then
       LB(1:2) = lbound(SrcMiscData%WakeVTK_StartN)
       UB(1:2) = ubound(SrcMiscData%WakeVTK_StartN)
@@ -1650,6 +1665,13 @@ subroutine AWAE_PackMisc(RF, Indata)
    end if
    call RegPackAlloc(RF, InData%V_amb_low_disk)
    call RegPackAlloc(RF, InData%PlaneExitWarned)
+   call RegPack(RF, InData%ActiveLo)
+   call RegPack(RF, InData%ActiveHi)
+   call RegPack(RF, InData%ReadFullDomain)
+   call RegPack(RF, InData%NumBoxesRead)
+   call RegPack(RF, InData%NumBoxesTotal)
+   call RegPack(RF, InData%NumPartialReads)
+   call RegPack(RF, InData%NumFullReads)
    call RegPackAlloc(RF, InData%WakeVTK_StartN)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -1728,6 +1750,13 @@ subroutine AWAE_UnPackMisc(RF, OutData)
    end if
    call RegUnpackAlloc(RF, OutData%V_amb_low_disk); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%PlaneExitWarned); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ActiveLo); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ActiveHi); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ReadFullDomain); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumBoxesRead); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumBoxesTotal); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumPartialReads); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumFullReads); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%WakeVTK_StartN); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2122,6 +2151,7 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstParamData%DirIndexHigh = SrcParamData%DirIndexHigh
    end if
+   DstParamData%PartialLowRead = SrcParamData%PartialLowRead
    if (allocated(SrcParamData%IfW)) then
       LB(1:1) = lbound(SrcParamData%IfW)
       UB(1:1) = ubound(SrcParamData%IfW)
@@ -2330,6 +2360,7 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPack(RF, InData%DirIndexLen)
    call RegPackAlloc(RF, InData%DirIndexLow)
    call RegPackAlloc(RF, InData%DirIndexHigh)
+   call RegPack(RF, InData%PartialLowRead)
    call RegPack(RF, allocated(InData%IfW))
    if (allocated(InData%IfW)) then
       call RegPackBounds(RF, 1, lbound(InData%IfW), ubound(InData%IfW))
@@ -2415,6 +2446,7 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%DirIndexLen); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%DirIndexLow); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%DirIndexHigh); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%PartialLowRead); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%IfW)) deallocate(OutData%IfW)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then

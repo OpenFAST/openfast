@@ -129,7 +129,7 @@ typedef   ^ MiscVarType    IntKi       KdTResults                  {:} - -  "KdT
 typedef   ^ MiscVarType    ReKi        AllPlanePoints           {:}{:} - -  "X,Y plane coordinates for points (all planes/turbines) in K-d tree" -
 typedef   ^ MiscVarType    IntKi       iPlaneTurbTurb        {:}{:}{:} - -  "First and Last plane index by source turbine and destination turbine index" -
 typedef   ^ MiscVarType    IntKi       iPlaneTurbChunk       {:}{:}{:} - -  "First and Last plane index by source turbine and destination chunk index" -
-typedef   ^ MiscVarType    Logical     LowResChunkHasWake          {:} - -  "Low-res gridFirst and Last plane index by source turbine and destination chunk index" -
+typedef   ^ MiscVarType    Logical     LowResChunkHasWake          {:} - -  "Flag per low-res grid chunk: at least one wake plane is within the chunk's search radius" -
 typedef   ^ MiscVarType    ReKi        MaxWakePointSep              -  - -  "Maximum separation between wake points" -
 typedef   ^ MiscVarType    Logical  parallelFlag   {:}{:}    - -  "Flag indicating whether adjacent wake planes np and np+1 are (numerically) parallel for each turbine; dims: (plane-pair index np, turbine index nt)" -
 typedef   ^ MiscVarType    ReKi     r_s   {:}{:}    - -  "Perpendicular distance from the start wake-plane center p_plane(:,np,nt) to the intersection line of adjacent (non-parallel) wake planes np and np+1; dims: (plane-pair index np, turbine index nt)" m
@@ -150,6 +150,13 @@ typedef   ^ MiscVarType    InflowWind_OutputType   y_IfW_High {:} - -  "InflowWi
 #wake added turbulence
 typedef   ^ MiscVarType    ReKi     V_amb_low_disk       {:}{:} - -  "Rotor averaged ambiend wind speed for each wind turbine (3 x nWT)" m/s
 typedef   ^ MiscVarType    Logical  PlaneExitWarned      {:} - -  "Flag per turbine: the first wake-plane domain-exit warning has been issued" -
+typedef   ^ MiscVarType    IntKi    ActiveLo            {3} - -  "Lower 0-based cell indices of the low-res region read from AMReX this step (partial reads)" -
+typedef   ^ MiscVarType    IntKi    ActiveHi            {3} - -  "Upper 0-based cell indices of the low-res region read from AMReX this step (partial reads)" -
+typedef   ^ MiscVarType    Logical  ReadFullDomain       - - -  "Read the entire low-res domain from AMReX this step" -
+typedef   ^ MiscVarType    R8Ki     NumBoxesRead         - 0 -  "Number of low-res AMReX boxes read by partial reads so far" -
+typedef   ^ MiscVarType    R8Ki     NumBoxesTotal        - 0 -  "Number of low-res AMReX boxes in the plotfiles read by partial reads so far" -
+typedef   ^ MiscVarType    IntKi    NumPartialReads      - 0 -  "Number of low-res AMReX reads that were partial" -
+typedef   ^ MiscVarType    IntKi    NumFullReads         - 0 -  "Number of low-res AMReX reads that were full" -
 
 #visualization
 typedef   ^ MiscVarType    IntKi    WakeVTK_StartN       {:}{:} - - "VTK output index (n/WrDisSkp1) when wake plane is first written. Indices [wakenum,turbnum]" -
@@ -215,6 +222,7 @@ typedef   ^ ParameterType  character(12)    DirStartIndex    -  - -    "Starting
 typedef   ^ ParameterType  IntKi            DirIndexLen      -  - -    "Number of characters in directory index"
 typedef   ^ ParameterType  IntKi            DirIndexLow     {:} - -    "AMReX directory index for each low-resolution time step; 0-based, indexed by the time step number n" -
 typedef   ^ ParameterType  IntKi            DirIndexHigh    {:} - -    "AMReX directory index for each high-resolution time step; 0-based, shared by all high-resolution sub-volumes" -
+typedef   ^ ParameterType  Logical          PartialLowRead   - .false. -   "Read only the wake-affected region of the low-resolution AMReX wind (Mod_AmbWind=4); cells not read are NaN" -
 typedef   ^ ParameterType  InflowWind_ParameterType IfW     {:} - -   "InflowWind module parameters" -
 # parameters for output  
 #typedef   ^ ParameterType  IntKi            NumOuts           -  - -   "Number of parameters in the output list (number of outputs requested)"      -

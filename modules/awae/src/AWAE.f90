@@ -35,6 +35,7 @@ module AWAE
 
 #ifdef _OPENMP
    use OMP_LIB
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
 #endif
 #ifdef FF_TIMING_PRINTS
    use AWAE_Timings
@@ -49,6 +50,7 @@ module AWAE
 
    public :: AWAE_Init                           ! Initialization routine
    public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
+   public :: ComputeActiveRegionBounds           ! Low-res region to read for partial AMReX reads (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
@@ -1000,6 +1002,68 @@ subroutine WakePlaneOutOfDomain(p_plane, PlaneHalfWidth, oXYZ, Size, dt_low, Ufa
 end subroutine WakePlaneOutOfDomain
 
 !----------------------------------------------------------------------------------------------------------------------------------
+!> Find the region of the low-resolution domain to read from AMReX this step (partial reads, Mod_AmbWind = 4).
+!!
+!! The region is one box, always the full height of the domain in Z, covering in X and Y:
+!!   (a) every low-res chunk that a wake plane reaches (m%LowResChunkHasWake, from CalcWakePointTurbineGridInteractions);
+!!   (b) the polar sampling disk of every wake plane in LowResGridCalcOutput, bounded by a sphere of radius
+!!       max(C_Meander/2, C_ScaleDiam)*D_wake. With the windowed-jinc meander model, C_ScaleDiam*D_wake can exceed the
+!!       chunk search radius (MaxWakeRadius), so (a) alone does not cover the sampling disks.
+!! plus one cell for the INTERP3D stencil, clamped to the domain. Planes outside the domain are not sampled
+!! (see WakePlaneOutOfDomain), and the clamping keeps their contribution inside the domain.
+!!
+!! The full domain is read (m%ReadFullDomain = .true.) at initialization (n = 0), when no chunk is active, and when every
+!! chunk is active (nothing to save).
+!!
+!! Index conventions: WakeChunks(c)%iSubGridX/Y are 1-based and inclusive; m%ActiveLo/Hi are 0-based cell indices,
+!! matching m%Vamb_low(:, 0:nX-1, 0:nY-1, 0:nZ-1).
+subroutine ComputeActiveRegionBounds(n, p, u, m)
+   integer(IntKi),           intent(in   ) :: n     !< Current low-resolution time step
+   type(AWAE_ParameterType), intent(in   ) :: p     !< Parameters
+   type(AWAE_InputType),     intent(in   ) :: u     !< Inputs (wake plane positions and diameters)
+   type(AWAE_MiscVarType),   intent(inout) :: m     !< Misc variables (LowResChunkHasWake in; ActiveLo/Hi, ReadFullDomain out)
+
+   integer(IntKi) :: c, nt, np, iDim
+   real(ReKi)     :: R                               ! radius bounding the sampling disk of a wake plane
+
+   m%ActiveLo = 0
+   m%ActiveHi = p%LowRes%nXYZ - 1
+
+   m%ReadFullDomain = (n == 0) .or. (.not. any(m%LowResChunkHasWake)) .or. all(m%LowResChunkHasWake)
+   if (m%ReadFullDomain) return
+
+   m%ActiveLo(1:2) = p%LowRes%nXYZ(1:2) - 1
+   m%ActiveHi(1:2) = 0
+
+   ! (a) active chunks
+   do c = 1, size(p%LowRes%WakeChunks)
+      if (.not. m%LowResChunkHasWake(c)) cycle
+      m%ActiveLo(1) = min(m%ActiveLo(1), p%LowRes%WakeChunks(c)%iSubGridX(1) - 1)
+      m%ActiveLo(2) = min(m%ActiveLo(2), p%LowRes%WakeChunks(c)%iSubGridY(1) - 1)
+      m%ActiveHi(1) = max(m%ActiveHi(1), p%LowRes%WakeChunks(c)%iSubGridX(2) - 1)
+      m%ActiveHi(2) = max(m%ActiveHi(2), p%LowRes%WakeChunks(c)%iSubGridY(2) - 1)
+   end do
+
+   ! (b) sampling disks of the wake planes (same plane range as the sampling loop in LowResGridCalcOutput)
+   do nt = 1, p%NumTurbines
+      do np = 0, nint(u%NumPlanes(nt)) - 1
+         R = max(0.5_ReKi*p%C_Meander, p%C_ScaleDiam) * u%D_wake(np,nt)
+         do iDim = 1, 2
+            m%ActiveLo(iDim) = min(m%ActiveLo(iDim), &
+                                   floor((u%p_plane(iDim,np,nt) - R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)))
+            m%ActiveHi(iDim) = max(m%ActiveHi(iDim), &
+                                   ceiling((u%p_plane(iDim,np,nt) + R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)))
+         end do
+      end do
+   end do
+
+   ! One cell for the INTERP3D stencil, clamped to the domain
+   m%ActiveLo(1:2) = max(0,                      m%ActiveLo(1:2) - 1)
+   m%ActiveHi(1:2) = min(p%LowRes%nXYZ(1:2) - 1, m%ActiveHi(1:2) + 1)
+
+end subroutine ComputeActiveRegionBounds
+
+!----------------------------------------------------------------------------------------------------------------------------------
 !> Loop over each point of the high resolution ambient wind to compute:
 !!    1) the disturbed flow at each point and 2) the averaged disturbed velocity of each wake plane
 !! TODO explain algorithm
@@ -1233,6 +1297,7 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    !----------------------------------------------------------------------------
 
    p%Mod_AmbWind      = InitInp%InputFileData%Mod_AmbWind
+   p%PartialLowRead   = (p%Mod_AmbWind == 4)   ! read only the wake-affected low-res region; no input-file switch yet
    p%dt_high          = InitInp%InputFileData%dt_high
    p%dt_low           = InitInp%InputFileData%dt_low
    p%NumRadii         = InitInp%InputFileData%NumRadii
@@ -1722,6 +1787,20 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
       errStat = ErrID_None
       errMsg  = ""
 
+#ifdef FF_TIMING_PRINTS
+      ! Report how much of the low-res AMReX data the partial reads skipped
+      if (p%PartialLowRead) then
+         call WrScr('')
+         call WrScr('AWAE low-res AMReX reads: '//trim(Num2LStr(m%NumPartialReads))//' partial, '// &
+                    trim(Num2LStr(m%NumFullReads))//' full.')
+         if (m%NumBoxesTotal > 0.0_R8Ki) then
+            call WrScr('   Partial reads read '//trim(Num2LStr(real(m%NumBoxesRead,ReKi)))//' of '// &
+                       trim(Num2LStr(real(m%NumBoxesTotal,ReKi)))//' boxes ('// &
+                       trim(Num2LStr(real(100.0_R8Ki*m%NumBoxesRead/m%NumBoxesTotal,ReKi)))//'%).')
+         end if
+      end if
+#endif
+
       ! Write .vtk.series files for disturbed-wind output slices
       do nt = 1, p%NOutDisWindXY
          if (.not. p%OutDisWindZvalid(nt)) cycle
@@ -1806,8 +1885,10 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    real(ReKi), allocatable    :: AccUVW(:,:)
    logical                    :: WriteWindVTK
    real(DbKi)                 :: t
+   integer(IntKi)             :: nBoxesRead, nBoxes   ! AMReX boxes read by a partial read, and boxes in the plotfile
 #ifdef FF_TIMING_PRINTS
    real(DbKi)                                      :: tmSer0, tmPar0
+   real(DbKi)                                      :: tmSerA, tmParA
 #endif
 
    errStat = ErrID_None
@@ -1860,8 +1941,38 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    ! AMReX-based inflow
    case (4)
 
-      call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
-      if (Failed()) return
+      ! Partial reads: find the region of the low-res domain the wakes need this step. The wake-grid
+      ! interactions are computed here from the current wake planes (Transfer_WD_to_AWAE has already
+      ! run), and again in AWAE_CalcOutput with the same inputs. At n = 0 (AWAE_Init) there are no
+      ! wake planes yet, so the full domain is read.
+      if (p%PartialLowRead .and. n > 0) then
+#ifdef FF_TIMING_PRINTS
+         call cpu_time(tmSerA)
+         tmParA = AWAE_WallTime()
+#endif
+         call CalcWakePointTurbineGridInteractions(p, m, u)
+         call ComputeActiveRegionBounds(n, p, u, m)
+#ifdef FF_TIMING_PRINTS
+         call AWAE_AddStageTiming('ActiveRegion', tmSerA, tmParA)
+#endif
+      else
+         m%ReadFullDomain = .true.
+      end if
+
+      if (m%ReadFullDomain) then
+         call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
+         if (Failed()) return
+         m%NumFullReads = m%NumFullReads + 1
+      else
+         ! Cells outside the region are NaN, so any use of them fails visibly instead of using stale
+         ! wind; they appear as NaN in the disturbed-wind VTK output.
+         m%Vamb_low = ieee_value(0.0_SiKi, ieee_quiet_nan)
+         call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ActiveLo, m%ActiveHi, errStat2, errMsg2, nBoxesRead, nBoxes)
+         if (Failed()) return
+         m%NumPartialReads = m%NumPartialReads + 1
+         m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)
+         m%NumBoxesTotal   = m%NumBoxesTotal + real(nBoxes, R8Ki)
+      end if
 
    end select
 
