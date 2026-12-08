@@ -85,9 +85,9 @@ output files are not output at a frame rate of :math:`1/`\ **DT_High**,
 but are only output every **WrDisDT** seconds.
 
 With AMReX precursor data (**Mod_AmbWind** = 4), FAST.Farm reads only the
-part of the low-resolution domain that the wakes need (see
-:numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values outside that
-region are written as NaN. Some ParaView readers may not handle NaN values.
+parts of the low-resolution domain that the wakes need (see
+:numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values in parts that
+were not read are written as NaN. Some ParaView readers may not handle NaN values.
 
 Each visualization output file follows the same VTK format used for the
 ambient wind data files for the high-fidelity precursor simulations. See

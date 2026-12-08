@@ -53,15 +53,14 @@ interface
       integer(kind=c_int), intent(in)       :: err_msg_len
    end subroutine
    
-   subroutine amrex_read_data_partial_c(dir_path, data, dims_expected, sub_lo, sub_hi, n_boxes_read, n_boxes, &
-                                        err_stat, err_msg, err_msg_len) bind(c)
+   subroutine amrex_read_data_masked_c(dir_path, data, dims_expected, read_mask, n_boxes_read, n_boxes, &
+                                       err_stat, err_msg, err_msg_len) bind(c)
       import
       implicit none
       character(kind=c_char), intent(in)    :: dir_path(*)
-      real(kind=c_float), intent(inout)     :: data(*)          ! cells outside the region are not modified
+      real(kind=c_float), intent(inout)     :: data(*)          ! cells of boxes not read are not modified
       integer(kind=c_int), intent(in)       :: dims_expected(3)
-      integer(kind=c_int), intent(in)       :: sub_lo(3)
-      integer(kind=c_int), intent(in)       :: sub_hi(3)
+      integer(kind=c_int), intent(in)       :: read_mask(*)     ! [NX, NY]; nonzero = needed
       integer(kind=c_int), intent(out)      :: n_boxes_read
       integer(kind=c_int), intent(out)      :: n_boxes
       integer(kind=c_int), intent(out)      :: err_stat
@@ -97,7 +96,7 @@ interface
 end interface
 
 public :: amrex_init, amrex_finalize
-public :: amrex_read_header, amrex_read_data, amrex_read_data_partial, amrex_find_subvols, amrex_parse_header_text
+public :: amrex_read_header, amrex_read_data, amrex_read_data_masked, amrex_find_subvols, amrex_parse_header_text
 
 contains
 
@@ -203,25 +202,26 @@ subroutine amrex_read_data(DirPath, gridData, ErrStat, ErrMsg)
 #endif
 end subroutine
 
-! Read the cells [subLo, subHi] (0-based, inclusive) of the XYZ velocity grid data into the FAST.Farm ambient wind data
-! array [XYZ,NX,NY,NZ]. Only the AMReX boxes that intersect the region are read; cells outside the region are not modified.
+! Read the AMReX boxes whose X-Y footprint touches a cell marked in ReadMask into the FAST.Farm ambient wind data array
+! [XYZ,NX,NY,NZ]. ReadMask is [NX,NY] (nonzero = needed); Z is not masked. Boxes that are read are copied whole, so cells
+! next to the marked ones may also receive data; cells of boxes that are not read are not modified.
 ! NumBoxesRead and NumBoxes (optional) return the number of boxes read and the total number of boxes in the plotfile.
 ! This function cannot be called in parallel due to internal restrictions of the AMReX library.
-subroutine amrex_read_data_partial(DirPath, gridData, subLo, subHi, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+subroutine amrex_read_data_masked(DirPath, gridData, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
    character(*), intent(in)                :: DirPath
    real(SiKi), intent(inout)               :: gridData(:,:,:,:)
-   integer(IntKi), intent(in)              :: subLo(3)
-   integer(IntKi), intent(in)              :: subHi(3)
+   integer(IntKi), intent(in)              :: ReadMask(:,:)
    integer(IntKi), intent(out)             :: ErrStat
    character(*), intent(out)               :: ErrMsg
    integer(IntKi), optional, intent(out)   :: NumBoxesRead
    integer(IntKi), optional, intent(out)   :: NumBoxes
 
-   character(*), parameter        :: RoutineName = 'amrex_read_data_partial'
+   character(*), parameter        :: RoutineName = 'amrex_read_data_masked'
    character(c_char), allocatable :: dir_path(:)
    integer(c_int)    :: err_stat_c
    integer(c_int)    :: dims_expected(3)
    integer(c_int)    :: n_boxes_read_c, n_boxes_c
+   integer(c_int), allocatable :: read_mask_c(:,:)
    character(c_char) :: err_msg_c(ErrMsgLen)
    integer(IntKi)    :: i
 
@@ -241,23 +241,22 @@ subroutine amrex_read_data_partial(DirPath, gridData, subLo, subHi, ErrStat, Err
    end if
    dims_expected = int([size(gridData, 2), size(gridData, 3), size(gridData, 4)], c_int)
 
-   ! The region must lie inside the grid
-   if (any(subLo < 0) .or. any(subLo > subHi) .or. any(subHi > dims_expected - 1)) then
-      call SetErrStat(ErrID_Fatal, "invalid read region: lower indices ("//trim(Num2LStr(subLo(1)))//", "// &
-                      trim(Num2LStr(subLo(2)))//", "//trim(Num2LStr(subLo(3)))//"), upper indices ("// &
-                      trim(Num2LStr(subHi(1)))//", "//trim(Num2LStr(subHi(2)))//", "//trim(Num2LStr(subHi(3)))// &
-                      ") for a grid of ("//trim(Num2LStr(dims_expected(1)))//", "//trim(Num2LStr(dims_expected(2)))// &
-                      ", "//trim(Num2LStr(dims_expected(3)))//") points", ErrStat, ErrMsg, RoutineName)
+   ! The mask must cover the X-Y extent of the grid
+   if (size(ReadMask, 1) /= dims_expected(1) .or. size(ReadMask, 2) /= dims_expected(2)) then
+      call SetErrStat(ErrID_Fatal, "read mask is ("//trim(Num2LStr(size(ReadMask, 1)))//", "// &
+                      trim(Num2LStr(size(ReadMask, 2)))//") but the grid is ("//trim(Num2LStr(dims_expected(1)))// &
+                      ", "//trim(Num2LStr(dims_expected(2)))//") points in X and Y", ErrStat, ErrMsg, RoutineName)
       return
    end if
+   read_mask_c = int(ReadMask, c_int)
 
    ! Convert directory path to C type
    allocate(dir_path(len_trim(DirPath) + 1))
    dir_path = transfer(trim(DirPath) // c_null_char, dir_path)
 
-   ! Call C++ function to read the region
-   call amrex_read_data_partial_c(dir_path, gridData, dims_expected, int(subLo, c_int), int(subHi, c_int), &
-                                  n_boxes_read_c, n_boxes_c, err_stat_c, err_msg_c, ErrMsgLen)
+   ! Call C++ function to read the boxes
+   call amrex_read_data_masked_c(dir_path, gridData, dims_expected, read_mask_c, &
+                                 n_boxes_read_c, n_boxes_c, err_stat_c, err_msg_c, ErrMsgLen)
 
    ! Transfer outputs back to fortran types
    if (present(NumBoxesRead)) NumBoxesRead = int(n_boxes_read_c, IntKi)

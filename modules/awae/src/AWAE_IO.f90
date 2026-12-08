@@ -181,17 +181,17 @@ subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
 end subroutine
 
 !----------------------------------------------------------------------------------------------------------------------------------   
-!> This subroutine reads only the cells in [subLo, subHi] (0-based, inclusive) of the AMReX sub-volume `sv` at time step `n`.
-!! Only the AMReX boxes that intersect the region are read from disk; cells of Vamb outside the region are not modified.
-subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, subLo, subHi, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+!> This subroutine reads the AMReX boxes of sub-volume `sv` at time step `n` whose X-Y footprint touches a cell marked in
+!! ReadMask (nonzero = needed; [NX,NY], Z not masked). Boxes that are read are copied whole; cells of Vamb in boxes that
+!! are not read are not modified.
+subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
    use amrex_utils
 
    integer(IntKi),           intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
    integer(IntKi),           intent(in   )  :: n               !< time increment
    type(AWAE_ParameterType), intent(in   )  :: p               !< Parameters
-   real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Full grid of ambient wind velocities; only the region is written
-   integer(IntKi),           intent(in   )  :: subLo(3)        !< Lower cell indices of the region (0-based, inclusive)
-   integer(IntKi),           intent(in   )  :: subHi(3)        !< Upper cell indices of the region (0-based, inclusive)
+   real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Full grid of ambient wind velocities; only the boxes read are written
+   integer(IntKi),           intent(in   )  :: ReadMask(:,:)   !< X-Y cells needed (nonzero), [NX,NY]
    integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
    character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
    integer(IntKi), optional, intent(  out)  :: NumBoxesRead    !< Number of AMReX boxes read
@@ -203,7 +203,7 @@ subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, subLo, subHi, ErrStat, ErrMsg, 
    if (present(NumBoxes))     NumBoxes     = 0
    call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
-   call amrex_read_data_partial(FileName, Vamb, subLo, subHi, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+   call amrex_read_data_masked(FileName, Vamb, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
 
 end subroutine
 

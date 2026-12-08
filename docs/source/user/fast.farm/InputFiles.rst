@@ -1206,17 +1206,19 @@ for **Mod_AmbWind** = 2 or 3.
 
 **Partial reading of the low-resolution domain.** With **Mod_AmbWind** =
 4, FAST.Farm reads only the part of each low-resolution plot file that the
-wakes need at that time step. Before each read, it finds the low-resolution
+wakes need at that time step. Before each read, it marks the low-resolution
 grid chunks that a wake plane reaches and the sampling region around each
-wake plane, and reads the AMReX boxes that intersect one bounding box around
-them. The bounding box always spans the full height of the domain. The full
-domain is read at initialization and whenever the wakes reach every chunk.
-High-resolution sub-volumes are always read in full. This reduces the time
-spent reading the low-resolution data when the precursor output is split into
-boxes in *X* and *Y* (as AMR-Wind sampling output usually is) and the wakes
-cover only part of the domain. The results are the same as reading the full
-domain. Cells outside the bounding box are not read and are set to NaN, so they
-appear as NaN in the low-resolution disturbed wind visualization output (see
+wake plane (in *X* and *Y*, plus one grid cell). It then reads only the AMReX
+boxes that overlap a marked area, over the full height of the domain; chunks
+without wakes, anywhere in the domain, are skipped. The full domain is read
+at initialization and whenever the wakes reach every chunk. High-resolution
+sub-volumes are always read in full. This reduces the time spent reading the
+low-resolution data when the precursor output is split into boxes in *X* and
+*Y* that are small compared with the chunks (as AMR-Wind sampling output
+usually is) and the wakes do not reach the whole domain, for example early in
+a simulation. The results are the same as reading the full domain. Cells in
+boxes that are not read are set to NaN, so they appear as NaN in the
+low-resolution disturbed wind visualization output (see
 :numref:`FF:Output:Vis`). Whether partial reading is on is reported in the
 summary file.
 

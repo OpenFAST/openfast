@@ -53,12 +53,12 @@ contains
                   new_unittest("AMReX_test_find_subvols_prefix_form", AMReX_test_find_subvols_prefix_form), &
                   new_unittest("AMReX_test_read_data_wrong_dims", AMReX_test_read_data_wrong_dims), &
                   new_unittest("AMReX_test_read_xytiled_full", AMReX_test_read_xytiled_full), &
-                  new_unittest("AMReX_test_read_partial_one_box", AMReX_test_read_partial_one_box), &
-                  new_unittest("AMReX_test_read_partial_spans_boxes", AMReX_test_read_partial_spans_boxes), &
-                  new_unittest("AMReX_test_read_partial_full_region", AMReX_test_read_partial_full_region), &
-                  new_unittest("AMReX_test_read_partial_single_cell", AMReX_test_read_partial_single_cell), &
-                  new_unittest("AMReX_test_read_partial_bad_region", AMReX_test_read_partial_bad_region), &
-                  new_unittest("AMReX_test_read_partial_wrong_dims", AMReX_test_read_partial_wrong_dims), &
+                  new_unittest("AMReX_test_read_masked_one_cell", AMReX_test_read_masked_one_cell), &
+                  new_unittest("AMReX_test_read_masked_L_shape", AMReX_test_read_masked_L_shape), &
+                  new_unittest("AMReX_test_read_masked_all", AMReX_test_read_masked_all), &
+                  new_unittest("AMReX_test_read_masked_none", AMReX_test_read_masked_none), &
+                  new_unittest("AMReX_test_read_masked_bad_mask", AMReX_test_read_masked_bad_mask), &
+                  new_unittest("AMReX_test_read_masked_wrong_dims", AMReX_test_read_masked_wrong_dims), &
                   new_unittest("AMReX_test_ReadWindAMReX_Partial_lookup", AMReX_test_ReadWindAMReX_Partial_lookup) &
                   ]
    end subroutine
@@ -716,9 +716,10 @@ contains
    end subroutine
 
    !-------------------------------------------------------------------------------------------------------------------------------
-   ! Partial reads. The fixture data/subvolxytiled_0_00000 (made by data/gen_subvolxytiled.py) is a 6x6x4 grid split into
-   ! 2x2x2 boxes: X cells 0-2 | 3-5, Y cells 0-3 | 4-5, Z cells 0-1 | 2-3, with box indices starting at (10,20,5).
+   ! Masked (partial) reads. The fixture data/subvolxytiled_0_00000 (made by data/gen_subvolxytiled.py) is a 6x6x4 grid split
+   ! into 2x2x2 boxes: X cells 0-2 | 3-5, Y cells 0-3 | 4-5, Z cells 0-1 | 2-3, with box indices starting at (10,20,5).
    ! Each value is 1000*c + 100*i + 10*j + k (c = component 0-2; i, j, k = 0-based grid-relative cell index).
+   ! The read mask is X-Y only, so each of the four X-Y box footprints is read over both Z boxes, or not at all.
    !-------------------------------------------------------------------------------------------------------------------------------
 
    ! Expected value of the xytiled fixture
@@ -727,29 +728,29 @@ contains
       xytiled_value = real(1000*c + 100*i + 10*j + k, SiKi)
    end function
 
-   ! Check that cells inside [lo, hi] (0-based) hold the fixture values and every other cell still holds Sentinel.
+   ! Check that every cell in a read footprint holds the fixture value and every other cell still holds Sentinel.
+   ! Footprint f = iX + 2*(iY-1) for X box iX (1: cells 0-2, 2: 3-5) and Y box iY (1: cells 0-3, 2: 4-5).
    ! dat is indexed (1:3, 1:6, 1:6, 1:4).
-   subroutine check_xytiled_region(error, dat, lo, hi, Sentinel, label)
+   subroutine check_xytiled_footprints(error, dat, FootprintRead, Sentinel, label)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi),                    intent(in)  :: dat(:,:,:,:)
-      integer(IntKi),                intent(in)  :: lo(3), hi(3)
+      logical,                       intent(in)  :: FootprintRead(4)
       real(SiKi),                    intent(in)  :: Sentinel
       character(*),                  intent(in)  :: label
-      integer(IntKi) :: c, i, j, k
-      logical        :: inside
+      integer(IntKi) :: c, i, j, k, f
       do k = 0, 3
          do j = 0, 5
             do i = 0, 5
-               inside = all([i, j, k] >= lo) .and. all([i, j, k] <= hi)
+               f = merge(1, 2, i <= 2) + 2*merge(0, 1, j <= 3)
                do c = 0, 2
-                  if (inside) then
+                  if (FootprintRead(f)) then
                      call check(error, dat(c+1,i+1,j+1,k+1), xytiled_value(c, i, j, k), &
-                                more=label//": wrong value inside the region at (c,i,j,k) = ("//trim(Num2LStr(c))//","// &
+                                more=label//": wrong value in a read box at (c,i,j,k) = ("//trim(Num2LStr(c))//","// &
                                 trim(Num2LStr(i))//","//trim(Num2LStr(j))//","//trim(Num2LStr(k))//")")
                   else
                      call check(error, dat(c+1,i+1,j+1,k+1), Sentinel, &
-                                more=label//": cell outside the region was modified at (c,i,j,k) = ("//trim(Num2LStr(c))//","// &
-                                trim(Num2LStr(i))//","//trim(Num2LStr(j))//","//trim(Num2LStr(k))//")")
+                                more=label//": cell of a box that should not be read was modified at (c,i,j,k) = ("// &
+                                trim(Num2LStr(c))//","//trim(Num2LStr(i))//","//trim(Num2LStr(j))//","//trim(Num2LStr(k))//")")
                   end if
                   if (allocated(error)) return
                end do
@@ -766,101 +767,99 @@ contains
       character(ErrMsgLen) :: ErrMsg
       call amrex_read_data("data/subvolxytiled_0_00000", dat, ErrStat, ErrMsg)
       call check(error, ErrStat, ErrID_None, more="amrex_read_data: "//trim(ErrMsg)); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [0,0,0], [5,5,3], -1.0_SiKi, "full read")
+      call check_xytiled_footprints(error, dat, [.true., .true., .true., .true.], -1.0_SiKi, "full read")
    end subroutine
 
-   ! A region inside one box: only that box is read, and cells outside the region are untouched
-   subroutine AMReX_test_read_partial_one_box(error)
+   ! One marked cell (X 4, Y 5) is in footprint 4 (X 3-5, Y 4-5): its two boxes are read whole, nothing else
+   subroutine AMReX_test_read_masked_one_cell(error)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi)           :: dat(3,6,6,4)
+      integer(IntKi)       :: mask(0:5,0:5)
       integer(IntKi)       :: ErrStat, nRead, nBoxes
       character(ErrMsgLen) :: ErrMsg
       dat = -1.0_SiKi
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, [3,4,2], [4,5,3], ErrStat, ErrMsg, nRead, nBoxes)
-      call check(error, ErrStat, ErrID_None, more="amrex_read_data_partial: "//trim(ErrMsg)); if (allocated(error)) return
+      mask = 0;  mask(4,5) = 1
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", dat, mask, ErrStat, ErrMsg, nRead, nBoxes)
+      call check(error, ErrStat, ErrID_None, more="amrex_read_data_masked: "//trim(ErrMsg)); if (allocated(error)) return
       call check(error, nBoxes, 8, more="total number of boxes"); if (allocated(error)) return
-      call check(error, nRead, 1, more="only one box intersects the region"); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [3,4,2], [4,5,3], -1.0_SiKi, "one box")
+      call check(error, nRead, 2, more="one footprint, two Z boxes"); if (allocated(error)) return
+      call check_xytiled_footprints(error, dat, [.false., .false., .false., .true.], -1.0_SiKi, "one cell")
    end subroutine
 
-   ! A region that crosses the box edges in X, Y and Z
-   subroutine AMReX_test_read_partial_spans_boxes(error)
+   ! An L-shaped mask (footprints 1, 2 and 3; not 4) that no single box can represent: 6 boxes
+   subroutine AMReX_test_read_masked_L_shape(error)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi)           :: dat(3,6,6,4)
+      integer(IntKi)       :: mask(0:5,0:5)
       integer(IntKi)       :: ErrStat, nRead, nBoxes
       character(ErrMsgLen) :: ErrMsg
       dat = -1.0_SiKi
-      ! X 1-3 crosses 2|3, Y 2-4 crosses 3|4, Z 0-1 stays in the lower Z boxes: 4 boxes
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, [1,2,0], [3,4,1], ErrStat, ErrMsg, nRead, nBoxes)
-      call check(error, ErrStat, ErrID_None, more="amrex_read_data_partial: "//trim(ErrMsg)); if (allocated(error)) return
-      call check(error, nRead, 4, more="boxes read for a region crossing the X and Y box edges"); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [1,2,0], [3,4,1], -1.0_SiKi, "spans X/Y boxes")
-      if (allocated(error)) return
-
-      ! Full Z column over the same X/Y range: 8 boxes
-      dat = -1.0_SiKi
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, [1,2,0], [3,4,3], ErrStat, ErrMsg, nRead, nBoxes)
-      call check(error, ErrStat, ErrID_None, more="amrex_read_data_partial: "//trim(ErrMsg)); if (allocated(error)) return
-      call check(error, nRead, 8, more="boxes read for a full Z column crossing the X and Y box edges"); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [1,2,0], [3,4,3], -1.0_SiKi, "spans X/Y/Z boxes")
+      mask = 0
+      mask(0:1, 0:5) = 1        ! X 0-1, all Y: footprints 1 and 3
+      mask(3:5, 2:3) = 1        ! X 3-5, Y 2-3: footprint 2
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", dat, mask, ErrStat, ErrMsg, nRead, nBoxes)
+      call check(error, ErrStat, ErrID_None, more="amrex_read_data_masked: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, nRead, 6, more="three footprints, two Z boxes each"); if (allocated(error)) return
+      call check_xytiled_footprints(error, dat, [.true., .true., .true., .false.], -1.0_SiKi, "L shape")
    end subroutine
 
-   ! The whole grid as the region gives exactly the full read
-   subroutine AMReX_test_read_partial_full_region(error)
+   ! A mask marking every cell gives exactly the full read
+   subroutine AMReX_test_read_masked_all(error)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi)           :: part(3,6,6,4), full(3,6,6,4)
+      integer(IntKi)       :: mask(6,6)
       integer(IntKi)       :: ErrStat, nRead, nBoxes
       character(ErrMsgLen) :: ErrMsg
       part = -1.0_SiKi
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", part, [0,0,0], [5,5,3], ErrStat, ErrMsg, nRead, nBoxes)
-      call check(error, ErrStat, ErrID_None, more="amrex_read_data_partial: "//trim(ErrMsg)); if (allocated(error)) return
-      call check(error, nRead, nBoxes, more="all boxes are read for the whole grid"); if (allocated(error)) return
+      mask = 1
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", part, mask, ErrStat, ErrMsg, nRead, nBoxes)
+      call check(error, ErrStat, ErrID_None, more="amrex_read_data_masked: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, nRead, nBoxes, more="all boxes are read"); if (allocated(error)) return
       call amrex_read_data("data/subvolxytiled_0_00000", full, ErrStat, ErrMsg)
       call check(error, ErrStat, ErrID_None, more="amrex_read_data: "//trim(ErrMsg)); if (allocated(error)) return
-      call check(error, all(part == full), .true., more="partial read of the whole grid differs from the full read")
+      call check(error, all(part == full), .true., more="masked read of every cell differs from the full read")
    end subroutine
 
-   ! The smallest region, at the grid's upper corner (the last cell of the last box)
-   subroutine AMReX_test_read_partial_single_cell(error)
+   ! An empty mask reads nothing and is not an error
+   subroutine AMReX_test_read_masked_none(error)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi)           :: dat(3,6,6,4)
+      integer(IntKi)       :: mask(6,6)
       integer(IntKi)       :: ErrStat, nRead, nBoxes
       character(ErrMsgLen) :: ErrMsg
       dat = -1.0_SiKi
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, [5,5,3], [5,5,3], ErrStat, ErrMsg, nRead, nBoxes)
-      call check(error, ErrStat, ErrID_None, more="amrex_read_data_partial: "//trim(ErrMsg)); if (allocated(error)) return
-      call check(error, nRead, 1, more="one box for a single cell"); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [5,5,3], [5,5,3], -1.0_SiKi, "single cell")
+      mask = 0
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", dat, mask, ErrStat, ErrMsg, nRead, nBoxes)
+      call check(error, ErrStat, ErrID_None, more="amrex_read_data_masked: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, nRead, 0, more="no boxes are read"); if (allocated(error)) return
+      call check(error, all(dat == -1.0_SiKi), .true., more="data was modified")
    end subroutine
 
-   ! Regions outside the grid or with lo > hi are fatal errors, and nothing is written
-   subroutine AMReX_test_read_partial_bad_region(error)
+   ! A mask that does not match the X-Y extent of the grid is a fatal error, and nothing is written
+   subroutine AMReX_test_read_masked_bad_mask(error)
       type(error_type), allocatable, intent(out) :: error
       real(SiKi)           :: dat(3,6,6,4)
-      integer(IntKi)       :: ErrStat, iCase
-      character(ErrMsgLen) :: ErrMsg
-      integer(IntKi), parameter :: lo(3,4) = reshape([-1,0,0,  0,0,0,  3,0,0,  0,0,0], [3,4])
-      integer(IntKi), parameter :: hi(3,4) = reshape([ 2,2,2,  6,5,3,  2,5,3,  5,5,4], [3,4])
-      do iCase = 1, 4
-         dat = -1.0_SiKi
-         call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, lo(:,iCase), hi(:,iCase), ErrStat, ErrMsg)
-         call check(error, ErrStat, ErrID_Fatal, more="case "//trim(Num2LStr(iCase))//": expected a fatal error")
-         if (allocated(error)) return
-         call check(error, index(ErrMsg, "invalid read region") > 0, .true., &
-                    more="case "//trim(Num2LStr(iCase))//": "//trim(ErrMsg)); if (allocated(error)) return
-         call check(error, all(dat == -1.0_SiKi), .true., more="case "//trim(Num2LStr(iCase))//": data was modified")
-         if (allocated(error)) return
-      end do
-   end subroutine
-
-   ! The plotfile is validated like the full reader: a destination of the wrong size is a fatal error
-   subroutine AMReX_test_read_partial_wrong_dims(error)
-      type(error_type), allocatable, intent(out) :: error
-      real(SiKi)           :: dat(3,6,6,5)
+      integer(IntKi)       :: mask(6,5)
       integer(IntKi)       :: ErrStat
       character(ErrMsgLen) :: ErrMsg
       dat = -1.0_SiKi
-      call amrex_read_data_partial("data/subvolxytiled_0_00000", dat, [0,0,0], [1,1,1], ErrStat, ErrMsg)
+      mask = 1
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", dat, mask, ErrStat, ErrMsg)
+      call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error"); if (allocated(error)) return
+      call check(error, index(ErrMsg, "read mask") > 0, .true., more=trim(ErrMsg)); if (allocated(error)) return
+      call check(error, all(dat == -1.0_SiKi), .true., more="data was modified")
+   end subroutine
+
+   ! The plotfile is validated like the full reader: a destination of the wrong size is a fatal error
+   subroutine AMReX_test_read_masked_wrong_dims(error)
+      type(error_type), allocatable, intent(out) :: error
+      real(SiKi)           :: dat(3,6,6,5)
+      integer(IntKi)       :: mask(6,6)
+      integer(IntKi)       :: ErrStat
+      character(ErrMsgLen) :: ErrMsg
+      dat = -1.0_SiKi
+      mask = 1
+      call amrex_read_data_masked("data/subvolxytiled_0_00000", dat, mask, ErrStat, ErrMsg)
       call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error"); if (allocated(error)) return
       call check(error, index(ErrMsg, "do not match") > 0, .true., &
                  more="message should report the dimension mismatch: "//trim(ErrMsg)); if (allocated(error)) return
@@ -872,6 +871,7 @@ contains
       type(error_type), allocatable, intent(out) :: error
       type(AWAE_ParameterType) :: p
       real(SiKi)               :: dat(3,6,6,4)
+      integer(IntKi)           :: mask(0:5,0:5)
       integer(IntKi)           :: ErrStat, nRead, nBoxes
       character(ErrMsgLen)     :: ErrMsg
       p%WindFilePath = "data/subvolxytiled"
@@ -879,14 +879,15 @@ contains
       allocate(p%DirIndexLow(0:0))
       p%DirIndexLow = [0]
       dat = -1.0_SiKi
-      call ReadWindAMReX_Partial(0, 0, p, dat, [0,0,0], [2,3,3], ErrStat, ErrMsg, nRead, nBoxes)
+      mask = 0;  mask(0:2, 0:3) = 1   ! footprint 1
+      call ReadWindAMReX_Partial(0, 0, p, dat, mask, ErrStat, ErrMsg, nRead, nBoxes)
       call check(error, ErrStat, ErrID_None, more="ReadWindAMReX_Partial: "//trim(ErrMsg)); if (allocated(error)) return
       call check(error, nRead, 2, more="boxes read"); if (allocated(error)) return
-      call check_xytiled_region(error, dat, [0,0,0], [2,3,3], -1.0_SiKi, "via table")
+      call check_xytiled_footprints(error, dat, [.true., .false., .false., .false.], -1.0_SiKi, "via table")
       if (allocated(error)) return
 
       ! Out-of-range step: same error as ReadWindAMReX
-      call ReadWindAMReX_Partial(0, 1, p, dat, [0,0,0], [2,3,3], ErrStat, ErrMsg)
+      call ReadWindAMReX_Partial(0, 1, p, dat, mask, ErrStat, ErrMsg)
       call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error for a step outside the table")
    end subroutine
 

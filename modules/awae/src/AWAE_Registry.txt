@@ -150,8 +150,7 @@ typedef   ^ MiscVarType    InflowWind_OutputType   y_IfW_High {:} - -  "InflowWi
 #wake added turbulence
 typedef   ^ MiscVarType    ReKi     V_amb_low_disk       {:}{:} - -  "Rotor averaged ambiend wind speed for each wind turbine (3 x nWT)" m/s
 typedef   ^ MiscVarType    Logical  PlaneExitWarned      {:} - -  "Flag per turbine: the first wake-plane domain-exit warning has been issued" -
-typedef   ^ MiscVarType    IntKi    ActiveLo            {3} - -  "Lower 0-based cell indices of the low-res region read from AMReX this step (partial reads)" -
-typedef   ^ MiscVarType    IntKi    ActiveHi            {3} - -  "Upper 0-based cell indices of the low-res region read from AMReX this step (partial reads)" -
+typedef   ^ MiscVarType    IntKi    ReadMask         {:}{:} - -  "Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1)" -
 typedef   ^ MiscVarType    Logical  ReadFullDomain       - - -  "Read the entire low-res domain from AMReX this step" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesRead         - 0 -  "Number of low-res AMReX boxes read by partial reads so far" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesTotal        - 0 -  "Number of low-res AMReX boxes in the plotfiles read by partial reads so far" -
@@ -222,7 +221,7 @@ typedef   ^ ParameterType  character(12)    DirStartIndex    -  - -    "Starting
 typedef   ^ ParameterType  IntKi            DirIndexLen      -  - -    "Number of characters in directory index"
 typedef   ^ ParameterType  IntKi            DirIndexLow     {:} - -    "AMReX directory index for each low-resolution time step; 0-based, indexed by the time step number n" -
 typedef   ^ ParameterType  IntKi            DirIndexHigh    {:} - -    "AMReX directory index for each high-resolution time step; 0-based, shared by all high-resolution sub-volumes" -
-typedef   ^ ParameterType  Logical          PartialLowRead   - .false. -   "Read only the wake-affected region of the low-resolution AMReX wind (Mod_AmbWind=4); cells not read are NaN" -
+typedef   ^ ParameterType  Logical          PartialLowRead   - .false. -   "Read only the AMReX boxes of the low-resolution wind that the wakes need (Mod_AmbWind=4); cells not read are NaN" -
 typedef   ^ ParameterType  InflowWind_ParameterType IfW     {:} - -   "InflowWind module parameters" -
 # parameters for output  
 #typedef   ^ ParameterType  IntKi            NumOuts           -  - -   "Number of parameters in the output list (number of outputs requested)"      -

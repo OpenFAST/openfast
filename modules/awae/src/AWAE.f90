@@ -50,7 +50,7 @@ module AWAE
 
    public :: AWAE_Init                           ! Initialization routine
    public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
-   public :: ComputeActiveRegionBounds           ! Low-res region to read for partial AMReX reads (public for unit testing)
+   public :: ComputeReadMask                     ! Low-res cells to read for partial AMReX reads (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
@@ -1002,46 +1002,51 @@ subroutine WakePlaneOutOfDomain(p_plane, PlaneHalfWidth, oXYZ, Size, dt_low, Ufa
 end subroutine WakePlaneOutOfDomain
 
 !----------------------------------------------------------------------------------------------------------------------------------
-!> Find the region of the low-resolution domain to read from AMReX this step (partial reads, Mod_AmbWind = 4).
+!> Mark the X-Y cells of the low-resolution domain that must be read from AMReX this step (partial reads, Mod_AmbWind = 4).
+!! The reader then reads every AMReX box whose X-Y footprint touches a marked cell, over the full height of the domain.
 !!
-!! The region is one box, always the full height of the domain in Z, covering in X and Y:
-!!   (a) every low-res chunk that a wake plane reaches (m%LowResChunkHasWake, from CalcWakePointTurbineGridInteractions);
-!!   (b) the polar sampling disk of every wake plane in LowResGridCalcOutput, bounded by a sphere of radius
+!! A cell is marked if it lies in, or within one cell (the INTERP3D stencil) of:
+!!   (a) a low-res chunk that a wake plane reaches (m%LowResChunkHasWake, from CalcWakePointTurbineGridInteractions);
+!!   (b) the polar sampling disk of a wake plane in LowResGridCalcOutput, bounded by a square of half-width
 !!       max(C_Meander/2, C_ScaleDiam)*D_wake. With the windowed-jinc meander model, C_ScaleDiam*D_wake can exceed the
 !!       chunk search radius (MaxWakeRadius), so (a) alone does not cover the sampling disks.
-!! plus one cell for the INTERP3D stencil, clamped to the domain. Planes outside the domain are not sampled
-!! (see WakePlaneOutOfDomain), and the clamping keeps their contribution inside the domain.
+!! Each active chunk is marked separately, so chunks without wakes between or around the wakes are not read.
+!! Planes entirely outside the domain mark nothing (they are not sampled; see WakePlaneOutOfDomain).
 !!
 !! The full domain is read (m%ReadFullDomain = .true.) at initialization (n = 0), when no chunk is active, and when every
 !! chunk is active (nothing to save).
 !!
-!! Index conventions: WakeChunks(c)%iSubGridX/Y are 1-based and inclusive; m%ActiveLo/Hi are 0-based cell indices,
-!! matching m%Vamb_low(:, 0:nX-1, 0:nY-1, 0:nZ-1).
-subroutine ComputeActiveRegionBounds(n, p, u, m)
+!! Index conventions: WakeChunks(c)%iSubGridX/Y are 1-based and inclusive; m%ReadMask is (0:nX-1, 0:nY-1), matching
+!! m%Vamb_low(:, 0:nX-1, 0:nY-1, :).
+subroutine ComputeReadMask(n, p, u, m)
    integer(IntKi),           intent(in   ) :: n     !< Current low-resolution time step
    type(AWAE_ParameterType), intent(in   ) :: p     !< Parameters
    type(AWAE_InputType),     intent(in   ) :: u     !< Inputs (wake plane positions and diameters)
-   type(AWAE_MiscVarType),   intent(inout) :: m     !< Misc variables (LowResChunkHasWake in; ActiveLo/Hi, ReadFullDomain out)
+   type(AWAE_MiscVarType),   intent(inout) :: m     !< Misc variables (LowResChunkHasWake in; ReadMask, ReadFullDomain out)
 
    integer(IntKi) :: c, nt, np, iDim
-   real(ReKi)     :: R                               ! radius bounding the sampling disk of a wake plane
+   integer(IntKi) :: lo(2), hi(2)                    ! 0-based cell index range to mark
+   real(ReKi)     :: R                               ! half-width bounding the sampling disk of a wake plane
 
-   m%ActiveLo = 0
-   m%ActiveHi = p%LowRes%nXYZ - 1
+   ! (Re)allocate the mask to the X-Y extent of the grid, 0-based
+   if (allocated(m%ReadMask)) then
+      if (any(lbound(m%ReadMask) /= 0) .or. any(ubound(m%ReadMask) /= p%LowRes%nXYZ(1:2) - 1)) deallocate(m%ReadMask)
+   end if
+   if (.not. allocated(m%ReadMask)) allocate(m%ReadMask(0:p%LowRes%nXYZ(1)-1, 0:p%LowRes%nXYZ(2)-1))
 
    m%ReadFullDomain = (n == 0) .or. (.not. any(m%LowResChunkHasWake)) .or. all(m%LowResChunkHasWake)
-   if (m%ReadFullDomain) return
+   if (m%ReadFullDomain) then
+      m%ReadMask = 1
+      return
+   end if
+   m%ReadMask = 0
 
-   m%ActiveLo(1:2) = p%LowRes%nXYZ(1:2) - 1
-   m%ActiveHi(1:2) = 0
-
-   ! (a) active chunks
+   ! (a) active chunks, each with a one-cell margin
    do c = 1, size(p%LowRes%WakeChunks)
       if (.not. m%LowResChunkHasWake(c)) cycle
-      m%ActiveLo(1) = min(m%ActiveLo(1), p%LowRes%WakeChunks(c)%iSubGridX(1) - 1)
-      m%ActiveLo(2) = min(m%ActiveLo(2), p%LowRes%WakeChunks(c)%iSubGridY(1) - 1)
-      m%ActiveHi(1) = max(m%ActiveHi(1), p%LowRes%WakeChunks(c)%iSubGridX(2) - 1)
-      m%ActiveHi(2) = max(m%ActiveHi(2), p%LowRes%WakeChunks(c)%iSubGridY(2) - 1)
+      lo = [p%LowRes%WakeChunks(c)%iSubGridX(1), p%LowRes%WakeChunks(c)%iSubGridY(1)] - 2
+      hi = [p%LowRes%WakeChunks(c)%iSubGridX(2), p%LowRes%WakeChunks(c)%iSubGridY(2)]
+      call MarkCells(lo, hi)
    end do
 
    ! (b) sampling disks of the wake planes (same plane range as the sampling loop in LowResGridCalcOutput)
@@ -1049,19 +1054,26 @@ subroutine ComputeActiveRegionBounds(n, p, u, m)
       do np = 0, nint(u%NumPlanes(nt)) - 1
          R = max(0.5_ReKi*p%C_Meander, p%C_ScaleDiam) * u%D_wake(np,nt)
          do iDim = 1, 2
-            m%ActiveLo(iDim) = min(m%ActiveLo(iDim), &
-                                   floor((u%p_plane(iDim,np,nt) - R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)))
-            m%ActiveHi(iDim) = max(m%ActiveHi(iDim), &
-                                   ceiling((u%p_plane(iDim,np,nt) + R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)))
+            lo(iDim) = floor  ((u%p_plane(iDim,np,nt) - R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)) - 1
+            hi(iDim) = ceiling((u%p_plane(iDim,np,nt) + R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)) + 1
          end do
+         call MarkCells(lo, hi)
       end do
    end do
 
-   ! One cell for the INTERP3D stencil, clamped to the domain
-   m%ActiveLo(1:2) = max(0,                      m%ActiveLo(1:2) - 1)
-   m%ActiveHi(1:2) = min(p%LowRes%nXYZ(1:2) - 1, m%ActiveHi(1:2) + 1)
+contains
 
-end subroutine ComputeActiveRegionBounds
+   !> Mark cells lo..hi (0-based), clipped to the domain; nothing if the range lies outside it
+   subroutine MarkCells(lo, hi)
+      integer(IntKi), intent(in) :: lo(2), hi(2)
+      integer(IntKi)             :: l(2), h(2)
+      l = max(lo, 0)
+      h = min(hi, p%LowRes%nXYZ(1:2) - 1)
+      if (any(l > h)) return
+      m%ReadMask(l(1):h(1), l(2):h(2)) = 1
+   end subroutine
+
+end subroutine ComputeReadMask
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Loop over each point of the high resolution ambient wind to compute:
@@ -1297,7 +1309,7 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    !----------------------------------------------------------------------------
 
    p%Mod_AmbWind      = InitInp%InputFileData%Mod_AmbWind
-   p%PartialLowRead   = (p%Mod_AmbWind == 4)   ! read only the wake-affected low-res region; no input-file switch yet
+   p%PartialLowRead   = (p%Mod_AmbWind == 4)   ! read only the wake-affected parts of the low-res domain; no input-file switch yet
    p%dt_high          = InitInp%InputFileData%dt_high
    p%dt_low           = InitInp%InputFileData%dt_low
    p%NumRadii         = InitInp%InputFileData%NumRadii
@@ -1941,7 +1953,7 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    ! AMReX-based inflow
    case (4)
 
-      ! Partial reads: find the region of the low-res domain the wakes need this step. The wake-grid
+      ! Partial reads: find the cells of the low-res domain the wakes need this step. The wake-grid
       ! interactions are computed here from the current wake planes (Transfer_WD_to_AWAE has already
       ! run), and again in AWAE_CalcOutput with the same inputs. At n = 0 (AWAE_Init) there are no
       ! wake planes yet, so the full domain is read.
@@ -1951,7 +1963,7 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
          tmParA = AWAE_WallTime()
 #endif
          call CalcWakePointTurbineGridInteractions(p, m, u)
-         call ComputeActiveRegionBounds(n, p, u, m)
+         call ComputeReadMask(n, p, u, m)
 #ifdef FF_TIMING_PRINTS
          call AWAE_AddStageTiming('ActiveRegion', tmSerA, tmParA)
 #endif
@@ -1967,7 +1979,7 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
          ! Cells outside the region are NaN, so any use of them fails visibly instead of using stale
          ! wind; they appear as NaN in the disturbed-wind VTK output.
          m%Vamb_low = ieee_value(0.0_SiKi, ieee_quiet_nan)
-         call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ActiveLo, m%ActiveHi, errStat2, errMsg2, nBoxesRead, nBoxes)
+         call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ReadMask, errStat2, errMsg2, nBoxesRead, nBoxes)
          if (Failed()) return
          m%NumPartialReads = m%NumPartialReads + 1
          m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)

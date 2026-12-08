@@ -511,19 +511,20 @@ extern "C"
         }
     }
 
-    // Read only the cells in [sub_lo, sub_hi] (0-based, inclusive, relative to the grid's lower
-    // corner) of a single-level plotfile into the caller's [3, NX, NY, NZ] array `data`. Only the
-    // boxes that intersect the region are read from disk, each with one read of all three
-    // components; cells of `data` outside the region are not modified. On return, `n_boxes_read`
-    // and `n_boxes` hold the number of boxes read and the total number of boxes (for timing reports).
+    // Read the boxes of a single-level plotfile whose X-Y footprint touches a cell marked in
+    // `read_mask` into the caller's [3, NX, NY, NZ] array `data`. `read_mask` is an [NX, NY] array
+    // (column-major, X fastest; nonzero = needed), indexed relative to the grid's lower corner; Z is
+    // not masked. Each box that is read is read once with all three components and copied whole, so
+    // cells next to the marked ones may also receive data. Boxes that touch no marked cell are not
+    // read, and their cells of `data` are not modified. On return, `n_boxes_read` and `n_boxes` hold
+    // the number of boxes read and the total number of boxes (for timing reports).
     //
-    // The plotfile is validated exactly as in amrex_read_data_c (check_plotfile_grid). The caller
-    // (amrex_read_data_partial) has already checked that the region lies inside the grid.
-    void amrex_read_data_partial_c(char const *dir, float *data, int const dims_expected[3],
-                                   int const sub_lo[3], int const sub_hi[3], int &n_boxes_read, int &n_boxes,
-                                   int &err_stat, char *err_msg, int &err_msg_len)
+    // The plotfile is validated exactly as in amrex_read_data_c (check_plotfile_grid).
+    void amrex_read_data_masked_c(char const *dir, float *data, int const dims_expected[3],
+                                  int const *read_mask, int &n_boxes_read, int &n_boxes,
+                                  int &err_stat, char *err_msg, int &err_msg_len)
     {
-        const std::string routine{"amrex_read_data_partial_c"};
+        const std::string routine{"amrex_read_data_masked_c"};
         n_boxes_read = 0;
         n_boxes = 0;
 
@@ -564,17 +565,26 @@ extern "C"
         const BoxArray &ba = vismf.boxArray();
         n_boxes = static_cast<int>(ba.size());
 
-        // Requested region in AMReX index space
-        const Box region(IntVect(AMREX_D_DECL(sub_lo[0] + gridLo[0], sub_lo[1] + gridLo[1], sub_lo[2] + gridLo[2])),
-                         IntVect(AMREX_D_DECL(sub_hi[0] + gridLo[0], sub_hi[1] + gridLo[1], sub_hi[2] + gridLo[2])));
-
         for (int idx = 0; idx < static_cast<int>(ba.size()); ++idx)
         {
-            // Boxes that do not intersect the region are never read
-            const Box isect = ba[idx] & region;
-            if (!isect.ok())
+            const Box &bx = ba[idx];
+
+            // Does the box's X-Y footprint touch a marked cell?
+            bool needed = false;
+            for (int j = bx.smallEnd(1) - gridLo[1]; j <= bx.bigEnd(1) - gridLo[1] && !needed; ++j)
             {
-                continue;
+                for (int i = bx.smallEnd(0) - gridLo[0]; i <= bx.bigEnd(0) - gridLo[0]; ++i)
+                {
+                    if (read_mask[i + dims[0] * j] != 0)
+                    {
+                        needed = true;
+                        break;
+                    }
+                }
+            }
+            if (!needed)
+            {
+                continue;    // never read from disk
             }
 
             // One read of all components of this box (see the note in amrex_read_data_c on why
@@ -583,8 +593,8 @@ extern "C"
             ++n_boxes_read;
             const auto arr = fab->const_array();
 
-            const auto lo = amrex::lbound(isect);
-            const auto hi = amrex::ubound(isect);
+            const auto lo = amrex::lbound(bx);
+            const auto hi = amrex::ubound(bx);
             for (int k = lo.z; k <= hi.z; ++k)
             {
                 const auto gk = k - gridLo[2];
