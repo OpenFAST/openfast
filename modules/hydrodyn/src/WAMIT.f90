@@ -1389,6 +1389,13 @@ end if
                
                         ! Now apply the phase shift in the frequency space
 
+                        allocate( tmpComplexArr(0:p%WaveField%NStepWave2), STAT=ErrStat2 )
+                        IF ( ErrStat2 /= 0 )  THEN
+                           CALL SetErrStat( ErrID_Fatal, 'Error allocating memory for the tmpComplexArr array.', ErrStat, ErrMsg, RoutineName)
+                           CALL Cleanup()
+                           RETURN
+                        END IF
+
                         do I = 0,p%WaveField%NStepWave2  ! Loop through the positive frequency components (including zero) of the discrete Fourier transform
 
                            ! Compute the phase shift of this component, Fxy = exp(-j * k(w) * ( X*cos(Beta(w)) + Y*sin(Beta(w)) ):
