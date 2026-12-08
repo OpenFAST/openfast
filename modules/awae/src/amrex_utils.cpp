@@ -28,6 +28,7 @@
 #include <sstream>
 
 #include <AMReX_PlotFileUtil.H>
+#include <AMReX_VisMF.H>
 
 const auto ErrID_None = 0;
 const auto ErrID_Info = 1;
@@ -84,6 +85,77 @@ void get_grid_bounds(const PlotFileData &pf, int level,
             gridHi[j] = std::max(gridHi[j], b.bigEnd(j));
         }
     }
+}
+
+// Check that a plotfile can be read into the caller's [3, NX, NY, NZ] array: a single level,
+// exactly three components, grid dimensions equal to `dims_expected`, and a box array that tiles
+// the grid. On success, returns true with the grid dimensions and lower corner index. Shared by
+// the full and the partial reader.
+bool check_plotfile_grid(PlotFileData &pf, char const *dir, int const dims_expected[3],
+                         const std::string &routine, std::array<int, 3> &dims, std::array<int, 3> &gridLo,
+                         int &err_stat, char *err_msg, int err_msg_len)
+{
+    // Read finest level, return error if not 0
+    const int fine_level = pf.finestLevel();
+    if (fine_level != 0)
+    {
+        set_err(ErrID_Fatal, std::string{dir} + ": finest level must be 0, got " + std::to_string(fine_level),
+                routine, err_stat, err_msg, err_msg_len);
+        return false;
+    }
+
+    // Exactly three components are read positionally below; fewer would index past the FAB
+    const int ncomp = pf.nComp();
+    if (ncomp != 3)
+    {
+        set_err(ErrID_Fatal, std::string{dir} + ": data dimensionality must be 3, got " + std::to_string(ncomp),
+                routine, err_stat, err_msg, err_msg_len);
+        return false;
+    }
+
+    // Get overall grid bounds
+    std::array<int, 3> gridHi{0};
+    get_grid_bounds(pf, fine_level, gridLo, gridHi);
+    for (auto i = 0; i < 3; ++i)
+    {
+        dims[i] = gridHi[i] - gridLo[i] + 1;
+    }
+
+    // The grid must be exactly the one the caller allocated for. amrex_find_subvols_c checks
+    // this at initialization for every directory it matches, but it may have used the Header
+    // text fast path, which reads the domain box rather than the box array; re-check here
+    // against the destination array so a plotfile that disagrees can never be written out of
+    // bounds or leave the destination partly unwritten.
+    if ((dims[0] != dims_expected[0]) || (dims[1] != dims_expected[1]) || (dims[2] != dims_expected[2]))
+    {
+        const auto dims_str = "(" + std::to_string(dims[0]) + ", " + std::to_string(dims[1]) + ", " + std::to_string(dims[2]) + ")";
+        const auto want_str = "(" + std::to_string(dims_expected[0]) + ", " + std::to_string(dims_expected[1]) + ", " + std::to_string(dims_expected[2]) + ")";
+        set_err(ErrID_Fatal, std::string{dir} + ": grid dimensions " + dims_str + " do not match the " + want_str +
+                                 " grid established during initialization",
+                routine, err_stat, err_msg, err_msg_len);
+        return false;
+    }
+
+    // The boxes of a plotfile box array are disjoint, so they tile the grid exactly when their
+    // volumes sum to its volume. Anything less leaves cells of `data` unwritten.
+    {
+        const auto ba = pf.boxArray(fine_level);
+        long long covered = 0;
+        for (auto i = 0; i < ba.size(); ++i)
+        {
+            covered += static_cast<long long>(ba[i].numPts());
+        }
+        const auto total = static_cast<long long>(dims[0]) * dims[1] * dims[2];
+        if (covered != total)
+        {
+            set_err(ErrID_Fatal, std::string{dir} + ": box array covers " + std::to_string(covered) + " of " +
+                                     std::to_string(total) + " grid cells; the plotfile does not tile its grid",
+                    routine, err_stat, err_msg, err_msg_len);
+            return false;
+        }
+    }
+
+    return true;
 }
 
 // Define the variable names
@@ -384,65 +456,13 @@ extern "C"
             return;
         }
 
-        // Read finest level, return error if not 0
-        int fine_level = pf->finestLevel();
-        if (fine_level != 0)
+        // Check that the plotfile describes exactly the caller's grid
+        std::array<int, 3> dims{0}, gridLo{0};
+        if (!check_plotfile_grid(*pf, dir, dims_expected, routine, dims, gridLo, err_stat, err_msg, err_msg_len))
         {
-            set_err(ErrID_Fatal, std::string{dir} + ": finest level must be 0, got " + std::to_string(fine_level),
-                    routine, err_stat, err_msg, err_msg_len);
             return;
         }
-
-        // Exactly three components are read positionally below; fewer would index past the FAB
-        const int ncomp = pf->nComp();
-        if (ncomp != 3)
-        {
-            set_err(ErrID_Fatal, std::string{dir} + ": data dimensionality must be 3, got " + std::to_string(ncomp),
-                    routine, err_stat, err_msg, err_msg_len);
-            return;
-        }
-
-        // Get overall grid bounds
-        std::array<int, 3> dims{0}, gridLo{0}, gridHi{0};
-        get_grid_bounds(*pf, fine_level, gridLo, gridHi);
-        for (auto i = 0; i < 3; ++i)
-        {
-            dims[i] = gridHi[i] - gridLo[i] + 1;
-        }
-
-        // The grid must be exactly the one the caller allocated for. amrex_find_subvols_c checks
-        // this at initialization for every directory it matches, but it may have used the Header
-        // text fast path, which reads the domain box rather than the box array; re-check here
-        // against the destination array so a plotfile that disagrees can never be written out of
-        // bounds or leave the destination partly unwritten.
-        if ((dims[0] != dims_expected[0]) || (dims[1] != dims_expected[1]) || (dims[2] != dims_expected[2]))
-        {
-            const auto dims_str = "(" + std::to_string(dims[0]) + ", " + std::to_string(dims[1]) + ", " + std::to_string(dims[2]) + ")";
-            const auto want_str = "(" + std::to_string(dims_expected[0]) + ", " + std::to_string(dims_expected[1]) + ", " + std::to_string(dims_expected[2]) + ")";
-            set_err(ErrID_Fatal, std::string{dir} + ": grid dimensions " + dims_str + " do not match the " + want_str +
-                                     " grid established during initialization",
-                    routine, err_stat, err_msg, err_msg_len);
-            return;
-        }
-
-        // The boxes of a plotfile box array are disjoint, so they tile the grid exactly when their
-        // volumes sum to its volume. Anything less leaves cells of `data` unwritten.
-        {
-            const auto ba = pf->boxArray(fine_level);
-            long long covered = 0;
-            for (auto i = 0; i < ba.size(); ++i)
-            {
-                covered += static_cast<long long>(ba[i].numPts());
-            }
-            const auto total = static_cast<long long>(dims[0]) * dims[1] * dims[2];
-            if (covered != total)
-            {
-                set_err(ErrID_Fatal, std::string{dir} + ": box array covers " + std::to_string(covered) + " of " +
-                                         std::to_string(total) + " grid cells; the plotfile does not tile its grid",
-                        routine, err_stat, err_msg, err_msg_len);
-                return;
-            }
-        }
+        const int fine_level = 0;
 
         // Read every component in one pass. The per-variable overload re-reads the level once per
         // variable, and the cost of a read is dominated by the number of boxes rather than by the
@@ -484,6 +504,100 @@ extern "C"
                             const auto di = get_grid_data_index(ivar, gi, gj, gk, 3, dims[0], dims[1]);
                             const auto v = fab(i, j, k, ivar);
                             data[di] = static_cast<float>(v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Read only the cells in [sub_lo, sub_hi] (0-based, inclusive, relative to the grid's lower
+    // corner) of a single-level plotfile into the caller's [3, NX, NY, NZ] array `data`. Only the
+    // boxes that intersect the region are read from disk, each with one read of all three
+    // components; cells of `data` outside the region are not modified. On return, `n_boxes_read`
+    // and `n_boxes` hold the number of boxes read and the total number of boxes (for timing reports).
+    //
+    // The plotfile is validated exactly as in amrex_read_data_c (check_plotfile_grid). The caller
+    // (amrex_read_data_partial) has already checked that the region lies inside the grid.
+    void amrex_read_data_partial_c(char const *dir, float *data, int const dims_expected[3],
+                                   int const sub_lo[3], int const sub_hi[3], int &n_boxes_read, int &n_boxes,
+                                   int &err_stat, char *err_msg, int &err_msg_len)
+    {
+        const std::string routine{"amrex_read_data_partial_c"};
+        n_boxes_read = 0;
+        n_boxes = 0;
+
+        // Initialize error status and message to no error
+        set_err(ErrID_None, "", routine, err_stat, err_msg, err_msg_len);
+
+        // Open the plotfile: reads the Header and the box layout (Cell_H), not the data
+        std::optional<PlotFileData> pf;
+        try
+        {
+            pf = std::optional<PlotFileData>(dir);
+        }
+        catch (...)
+        {
+            set_err(ErrID_Fatal, "error opening '" + std::string{dir} + "'",
+                    routine, err_stat, err_msg, err_msg_len);
+            return;
+        }
+
+        // Check that the plotfile describes exactly the caller's grid
+        std::array<int, 3> dims{0}, gridLo{0};
+        if (!check_plotfile_grid(*pf, dir, dims_expected, routine, dims, gridLo, err_stat, err_msg, err_msg_len))
+        {
+            return;
+        }
+
+        // Level-0 data of an AMReX plotfile is always written as "<plotfile>/Level_0/Cell"
+        // (Cell_H plus Cell_D_* files). PlotFileData reads this name from the Header but does not
+        // expose it. Check that the header file exists so a missing file is reported here instead
+        // of aborting inside VisMF.
+        const std::string mf_name = std::string{dir} + "/Level_0/Cell";
+        if (!std::filesystem::exists(mf_name + "_H"))
+        {
+            set_err(ErrID_Fatal, "'" + mf_name + "_H' not found", routine, err_stat, err_msg, err_msg_len);
+            return;
+        }
+        VisMF vismf(mf_name);
+        const BoxArray &ba = vismf.boxArray();
+        n_boxes = static_cast<int>(ba.size());
+
+        // Requested region in AMReX index space
+        const Box region(IntVect(AMREX_D_DECL(sub_lo[0] + gridLo[0], sub_lo[1] + gridLo[1], sub_lo[2] + gridLo[2])),
+                         IntVect(AMREX_D_DECL(sub_hi[0] + gridLo[0], sub_hi[1] + gridLo[1], sub_hi[2] + gridLo[2])));
+
+        for (int idx = 0; idx < static_cast<int>(ba.size()); ++idx)
+        {
+            // Boxes that do not intersect the region are never read
+            const Box isect = ba[idx] & region;
+            if (!isect.ok())
+            {
+                continue;
+            }
+
+            // One read of all components of this box (see the note in amrex_read_data_c on why
+            // per-component reads are avoided)
+            std::unique_ptr<FArrayBox> fab(vismf.readFAB(idx, mf_name));
+            ++n_boxes_read;
+            const auto arr = fab->const_array();
+
+            const auto lo = amrex::lbound(isect);
+            const auto hi = amrex::ubound(isect);
+            for (int k = lo.z; k <= hi.z; ++k)
+            {
+                const auto gk = k - gridLo[2];
+                for (int j = lo.y; j <= hi.y; ++j)
+                {
+                    const auto gj = j - gridLo[1];
+                    for (int i = lo.x; i <= hi.x; ++i)
+                    {
+                        const auto gi = i - gridLo[0];
+                        const auto di = get_grid_data_index(0, gi, gj, gk, 3, dims[0], dims[1]);
+                        for (int ivar = 0; ivar < 3; ++ivar)
+                        {
+                            data[di + ivar] = static_cast<float>(arr(i, j, k, ivar));
                         }
                     }
                 }

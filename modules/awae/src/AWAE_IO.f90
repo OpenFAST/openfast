@@ -36,7 +36,7 @@ MODULE AWAE_IO
    character(*),   parameter  :: AWAE_Nickname = 'AWAE'
     
    public :: AWAE_IO_InitGridInfo
-   public :: ReadLowResWindVTK, ReadWindAMReX
+   public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial
 
    interface
       subroutine ReadVTK_inflow_info(FileName, Desc, dims, origin, gridSpacing, vecLabel, values, read_values, err_stat, err_msg) BIND(C,name='ReadVTK_inflow_info')     
@@ -161,7 +161,7 @@ end subroutine ReadHighResWindVTK
 
 
 !----------------------------------------------------------------------------------------------------------------------------------   
-!> This subroutine read the AMReX at a given time step `n`
+!> This subroutine reads the AMReX sub-volume `sv` at a given time step `n`
 subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
    use amrex_utils
 
@@ -171,14 +171,59 @@ subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
    real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Array which will contain the grid of ambient wind velocities
    integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
    character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
-  
-   character(*), parameter :: RoutineName = 'ReadWindAMReX'
-   character(len=2048) :: FileName       ! Name of output file
+
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
+
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   call amrex_read_data(FileName, Vamb, ErrStat, ErrMsg)
+
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> This subroutine reads only the cells in [subLo, subHi] (0-based, inclusive) of the AMReX sub-volume `sv` at time step `n`.
+!! Only the AMReX boxes that intersect the region are read from disk; cells of Vamb outside the region are not modified.
+subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, subLo, subHi, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+   use amrex_utils
+
+   integer(IntKi),           intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),           intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType), intent(in   )  :: p               !< Parameters
+   real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Full grid of ambient wind velocities; only the region is written
+   integer(IntKi),           intent(in   )  :: subLo(3)        !< Lower cell indices of the region (0-based, inclusive)
+   integer(IntKi),           intent(in   )  :: subHi(3)        !< Upper cell indices of the region (0-based, inclusive)
+   integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+   integer(IntKi), optional, intent(  out)  :: NumBoxesRead    !< Number of AMReX boxes read
+   integer(IntKi), optional, intent(  out)  :: NumBoxes        !< Total number of AMReX boxes in the plotfile
+
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
+
+   if (present(NumBoxesRead)) NumBoxesRead = 0
+   if (present(NumBoxes))     NumBoxes     = 0
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   call amrex_read_data_partial(FileName, Vamb, subLo, subHi, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> Build the AMReX plotfile directory name for sub-volume `sv` at time step `n`
+subroutine AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   integer(IntKi),           intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),           intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType), intent(in   )  :: p               !< Parameters
+   character(*),             intent(  out)  :: FileName        !< Name of the AMReX plotfile directory
+   integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+
+   character(*), parameter :: RoutineName = 'ReadWindAMReX'   ! kept so error messages are unchanged
    character(len=16)   :: DirIndex       ! Directory index suffix
    character(len=16)   :: NumStr         ! Directory index without padding
    integer(IntKi)      :: DirIndexNum    ! Directory index for this time step
    integer(IntKi)      :: nLo, nHi       ! Bounds of the index table
 
+   FileName = ""
    ErrStat = ErrID_None
    ErrMsg  = ""
 
@@ -225,9 +270,8 @@ subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
    DirIndex = repeat('0', max(0, p%DirIndexLen - len_trim(NumStr)))//trim(NumStr)
 
    FileName = trim(p%WindFilePath)//"_"//trim(num2lstr(sv))//"_"//trim(DirIndex)
-   call amrex_read_data(FileName, Vamb, ErrStat, ErrMsg)
 
-end subroutine
+end subroutine AMReXDirName
 
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> Flat array of Cartesian point coordinates
