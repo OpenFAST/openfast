@@ -28,10 +28,17 @@ Summary File
 If **SumPrint** = TRUE in the FAST.Farm primary input file, FAST.Farm
 will generate a summary file with the naming convention of
 <*RootName.sum*>. This file summarizes key information about the wind
-farm model, including the wind turbine locations and OpenFAST primary
-input files; wake dynamics finite-difference grid and parameters; time
-steps of the various model components; and the name units and order of
-the outputs that have been selected.
+farm model, including the ambient wind model; the low-resolution domain
+and the high-resolution domain of each turbine (origin, number of grid
+points, spacing, and size); the low-resolution grid chunks and
+high-resolution search volumes used to find which grid points each wake
+affects; the wind turbine locations and OpenFAST primary input files;
+wake dynamics finite-difference grid and parameters; time steps of the
+various model components; and the name units and order of the outputs
+that have been selected. For AMReX precursor data (**Mod_AmbWind** = 4),
+it also lists the start directory index, the number of low- and
+high-resolution time steps with their first and last directory indices,
+and whether partial reading of the low-resolution domain is on.
 
 .. _FF:Output:Vis:
 
@@ -76,6 +83,11 @@ files is set by input parameter **WrDisDT** in the FAST.Farm primary
 input file. Note that the full high-resolution disturbed wind data
 output files are not output at a frame rate of :math:`1/`\ **DT_High**,
 but are only output every **WrDisDT** seconds.
+
+With AMReX precursor data (**Mod_AmbWind** = 4), FAST.Farm reads only the
+part of the low-resolution domain that the wakes need (see
+:numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values outside that
+region are written as NaN. Some ParaView readers may not handle NaN values.
 
 Each visualization output file follows the same VTK format used for the
 ambient wind data files for the high-fidelity precursor simulations. See

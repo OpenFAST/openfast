@@ -1204,6 +1204,22 @@ standard four columns (**WT_X**, **WT_Y**, **WT_Z**, **WT_FASTInFile**),
 without the six additional high-resolution grid columns that are needed
 for **Mod_AmbWind** = 2 or 3.
 
+**Partial reading of the low-resolution domain.** With **Mod_AmbWind** =
+4, FAST.Farm reads only the part of each low-resolution plot file that the
+wakes need at that time step. Before each read, it finds the low-resolution
+grid chunks that a wake plane reaches and the sampling region around each
+wake plane, and reads the AMReX boxes that intersect one bounding box around
+them. The bounding box always spans the full height of the domain. The full
+domain is read at initialization and whenever the wakes reach every chunk.
+High-resolution sub-volumes are always read in full. This reduces the time
+spent reading the low-resolution data when the precursor output is split into
+boxes in *X* and *Y* (as AMR-Wind sampling output usually is) and the wakes
+cover only part of the domain. The results are the same as reading the full
+domain. Cells outside the bounding box are not read and are set to NaN, so they
+appear as NaN in the low-resolution disturbed wind visualization output (see
+:numref:`FF:Output:Vis`). Whether partial reading is on is reported in the
+summary file.
+
 .. note::
 
    AMReX support is only available when compiling with CMake and must be enabled at
