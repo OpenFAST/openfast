@@ -430,13 +430,13 @@ CONTAINS
          Ny = p%WaveField%SrfGridParams%n(3)
          dx = p%WaveField%SrfGridParams%delta(2)
          dy = p%WaveField%SrfGridParams%delta(3)
-         call SetErrStat(ErrID_Info,"Setting wavefield visualization grid to "//trim(Num2LStr(Nx))//" x "//trim(Num2LStr(Ny))//"points",ErrStat3,ErrMsg3,RoutineName)
-      elseif ((InitInp%SurfaceVisNx < 3) .or. (InitInp%SurfaceVisNx < 3)) then   ! Set to 3 for minimum
+         call SetErrStat(ErrID_Info,"Setting wavefield visualization grid to "//trim(Num2LStr(Nx))//" x "//trim(Num2LStr(Ny))//" points",ErrStat3,ErrMsg3,RtnName)
+      elseif ((InitInp%SurfaceVisNx < 3) .or. (InitInp%SurfaceVisNy < 3)) then   ! Set to 3 for minimum
          Nx = 3
          Ny = 3
          dx = HWidX
          dy = HWidY
-         call SetErrStat(ErrID_Warn,"Setting wavefield visualization grid to 3 points in each direction",ErrStat3,ErrMsg3,RoutineName)
+         call SetErrStat(ErrID_Warn,"Setting wavefield visualization grid to 3 points in each direction",ErrStat3,ErrMsg3,RtnName)
       else                                         ! Specified number of points
          Nx = InitInp%SurfaceVisNx
          Ny = InitInp%SurfaceVisNy
@@ -451,7 +451,7 @@ CONTAINS
       call SetErrStat(ErrStat4,ErrMsg4,ErrStat3,ErrMsg3,RtnName)
       allocate(InitOut%WaveElevVisGrid( 0:size(p%WaveField%WaveTime),Nx,Ny ),STAT=ErrStat4)
       if (ErrStat4 /= 0) then
-         CALL SetErrStat(ErrID_Fatal,"Error allocating InitOut%WaveElevVisGrid.",ErrStat3,ErrMsg3,RoutineName)
+         CALL SetErrStat(ErrID_Fatal,"Error allocating InitOut%WaveElevVisGrid.",ErrStat3,ErrMsg3,RtnName)
          return
       end if
 
@@ -470,9 +470,9 @@ CONTAINS
          do i1 = 1, nx
             loc(1) = InitOut%WaveElevVisX(i1)
             do i2 = 1, ny
-               loc(2) = InitOut%WaveElevVisX(i2)
+               loc(2) = InitOut%WaveElevVisY(i2)
                InitOut%WaveElevVisGrid(it,i1,i2) = WaveField_GetNodeTotalWaveElev(p%WaveField, m%WaveField_m, real(p%WaveField%WaveTime(it),DbKi), real(loc,ReKi), ErrStat4, ErrMsg4 )
-               call SetErrStat( ErrStat4, ErrMsg4, ErrStat3, ErrMsg3, RoutineName )
+               call SetErrStat( ErrStat4, ErrMsg4, ErrStat3, ErrMsg3, RtnName )
             enddo
          end do
       end do
