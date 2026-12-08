@@ -217,8 +217,8 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       F%JntSpr(:,i) = [real(id,R8Ki), rv(1:3)]
    end do
 
-   !------ JOINT DRIVES (Theory 5.2c): Value is a constant speed or a quoted file name of a time-speed table. Speeds are
-   !       converted at parameter setup, where the joint type is known.
+   !------ JOINT DRIVES (Theory 5.2c): drives prescribe speed only. Mode CONSTANT takes a speed value, Mode TABLE a quoted
+   !       file name of a time-speed table. Speeds are converted at parameter setup, where the joint type is known.
    call SkipLines(1)
    call ParseVar(FileInfo, CurLine, 'NJntDrv', F%NJntDrv, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
    if (CountError('NJntDrv', F%NJntDrv)) return
@@ -231,21 +231,35 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
          if (RowError('JOINT DRIVES', 3)) return
          Dr%JointID = id
          call Conv2UC(str)
-         if (trim(str) /= 'SPEED') then
-            call SetErrStat(ErrID_Fatal, 'Joint drive row '//trim(Num2LStr(i))//': unknown Mode "'//trim(str)// &
-                            '". The valid mode is SPEED.', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
-         Dr%Mode = RD_Drv_Speed
          read(Dr%Source, *, iostat=ios) rv(1)
-         if (ios == 0) then
+         select case (trim(str))
+         case ('CONSTANT')
+            if (ios /= 0) then
+               call SetErrStat(ErrID_Fatal, 'Joint drive row '//trim(Num2LStr(i))//': Mode CONSTANT needs a speed value '// &
+                               '(deg/s or m/s), not "'//trim(Dr%Source)//'". Use Mode TABLE for a time-speed table file.', &
+                               ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            Dr%Mode = RD_Drv_Constant
             Dr%NTab = 1
             allocate(Dr%TabT(1), Dr%TabV(1))
             Dr%TabT = 0.0_R8Ki
             Dr%TabV = rv(1)
-         else
+         case ('TABLE')
+            if (ios == 0) then
+               call SetErrStat(ErrID_Fatal, 'Joint drive row '//trim(Num2LStr(i))//': Mode TABLE needs a quoted file name '// &
+                               'of a time-speed table, not a number. Use Mode CONSTANT for a constant speed.', &
+                               ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            Dr%Mode = RD_Drv_Table
             call ReadSpeedFile(Dr, PriPath, ErrStat2, ErrMsg2); if (Failed()) return
-         end if
+         case default
+            call SetErrStat(ErrID_Fatal, 'Joint drive row '//trim(Num2LStr(i))//': unknown Mode "'//trim(str)// &
+                            '". Drives prescribe the joint speed; the valid modes are CONSTANT and TABLE.', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end select
       end associate
    end do
 
@@ -953,7 +967,11 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
          end if
          if (J%iDrv > 0) then
             associate (Dr => p%Drive(J%iDrv))
-               write(Un, '(A,A,A,I6)') '   Drive: SPEED from ', trim(Dr%Source), ';  row', Dr%iRow
+               if (Dr%Mode == RD_Drv_Table) then
+                  write(Un, '(A,A,A,I6)') '   Drive: TABLE speed from ', trim(Dr%Source), ';  row', Dr%iRow
+               else
+                  write(Un, '(A,A,A,I6)') '   Drive: CONSTANT speed ', trim(Dr%Source), ';  row', Dr%iRow
+               end if
                if (.not. isActive(Dr%iRow)) write(Un, '(A,I6,A)') '   row ', Dr%iRow, ' (drive) is redundant (inactive)'
                if (J%JType == RD_Jnt_Prismatic) then
                   write(Un, '(A,I6,A,2ES15.6)') '   Drive table points:', Dr%NTab, ';  X0 (m), speed at t = 0 (m/s):    ', &

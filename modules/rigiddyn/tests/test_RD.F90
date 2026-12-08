@@ -73,7 +73,8 @@ subroutine test_RD_suite(testsuite)
       new_unittest("projection", test_projection), &
       new_unittest("input_jacobian_vs_fd", test_input_jacobian), &
       new_unittest("spinning_orientation_kinematics", test_spin_kinematics), &
-      new_unittest("output_channel_prefix", test_channel_prefix) &
+      new_unittest("output_channel_prefix", test_channel_prefix), &
+      new_unittest("drive_mode_keywords", test_drive_modes) &
       ]
 end subroutine
 
@@ -364,11 +365,11 @@ subroutine test_drives_vs_fd(error)
    call WriteTable('rd_utest_speed.dat', [character(LL) :: '0.0  0.0', '0.2  50.0', '0.5  -20.0', '1.0  10.0'])
    call CheckPrimitivesFD(error, [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', &
                                   '2 PRISMATIC 0 1 -0.5 0.4 0.2 0.5 -0.2 1 0 0 0'], &
-                          Drv=[character(LL) :: '1 SPEED "rd_utest_speed.dat"', '2 SPEED 0.7'], t0=0.37_DbKi)
+                          Drv=[character(LL) :: '1 TABLE "rd_utest_speed.dat"', '2 CONSTANT 0.7'], t0=0.37_DbKi)
    if (allocated(error)) return
    call CheckPrimitivesFD(error, [character(LL) :: '1 REVOLUTE 2 0 2 1 0 0.1 0.7 -0.4 0 0 0', &
                                   '2 PRISMATIC 1 0 0.3 -1 0.6 0.2 0.3 1 0 0 0'], &
-                          Drv=[character(LL) :: '1 SPEED -45', '2 SPEED "rd_utest_speed.dat"'], t0=0.37_DbKi)
+                          Drv=[character(LL) :: '1 CONSTANT -45', '2 TABLE "rd_utest_speed.dat"'], t0=0.37_DbKi)
 end subroutine
 
 !> Driven pendulum (revolute to ground, constant speed) and driven slider (prismatic to ground, speed ramp): the joint starts
@@ -394,12 +395,12 @@ subroutine test_drive_load(error)
          call BuildFile([character(LL) :: '1 "A" 0 0 0 10 1 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
             [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'], &
             NoRows, 0, [character(LL) :: '1 False False False'], NoRows, NoRows, &
-            [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1AngVel, RDJ1Ang"'], L, Drv=[character(LL) :: '1 SPEED 30'])
+            [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1AngVel, RDJ1Ang"'], L, Drv=[character(LL) :: '1 CONSTANT 30'])
       else
          call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
             [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 PRISMATIC 0 1 0 0 0 0 0 1 0 0 0'], &
             NoRows, 0, [character(LL) :: '1 False False False'], NoRows, NoRows, &
-            [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1Vel, RDJ1Disp"'], L, Drv=[character(LL) :: '1 SPEED "rd_utest_ramp.dat"'])
+            [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1Vel, RDJ1Disp"'], L, Drv=[character(LL) :: '1 TABLE "rd_utest_ramp.dat"'])
       end if
       call InitModel(L, g, Md, ErrStat, ErrMsg)
       call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -886,6 +887,38 @@ subroutine test_channel_prefix(error)
    call InitModel(L, 0.0_R8Ki, Md2, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'unprefixed name B1RVxi was accepted'); if (allocated(error)) return
    call check(error, index(ErrMsg, 'RDB1RVxi') > 0, 'hint missing from: '//trim(ErrMsg))
+end subroutine
+
+!> Drive Mode keywords: CONSTANT takes a value and TABLE a file; a mismatched value, the old SPEED keyword and an unknown
+!! keyword are rejected with a message that names the valid modes
+subroutine test_drive_modes(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   integer                      :: k
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   character(LL), parameter     :: Rows(5) = [character(LL) :: '1 CONSTANT 30', '1 CONSTANT "rd_utest_ramp.dat"', &
+                                              '1 TABLE 30', '1 SPEED 30', '1 control 30']
+   character(LL), parameter     :: Hint(5) = [character(LL) :: '', 'Mode TABLE', 'Mode CONSTANT', 'CONSTANT and TABLE', &
+                                              'CONSTANT and TABLE']
+
+   call SetConstants()
+   call WriteTable('rd_utest_ramp.dat', [character(LL) :: '0.0  0.0', '1.0  2.0'])
+   do k = 1, size(Rows)
+      call BuildFile([character(LL) :: '1 "A" 0 0 0 10 1 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
+         [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'], &
+         NoRows, 0, [character(LL) :: '1 False False False'], NoRows, NoRows, [character(LL) :: '"RDJ1AngVel"'], L, &
+         Drv=[character(LL) :: Rows(k)])
+      call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
+      if (k == 1) then
+         call check(error, ErrStat < AbortErrLev, trim(Rows(k))//': '//trim(ErrMsg)); if (allocated(error)) return
+      else
+         call check(error, ErrStat >= AbortErrLev, trim(Rows(k))//' was accepted'); if (allocated(error)) return
+         call check(error, index(ErrMsg, trim(Hint(k))) > 0, trim(Rows(k))//': hint missing from: '//trim(ErrMsg))
+         if (allocated(error)) return
+      end if
+   end do
 end subroutine
 
 end module test_RD

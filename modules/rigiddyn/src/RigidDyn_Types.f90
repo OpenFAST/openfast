@@ -48,7 +48,8 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_P3                       = 3      ! Constraint primitive: dot-2, body-i direction perpendicular to the separation of two points (1 row) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_RevDrv                   = 4      ! Constraint primitive: revolute drive, hinge angle equals the prescribed angle (1 row) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Prim_PrsDrv                   = 5      ! Constraint primitive: prismatic drive, slide equals the prescribed displacement (1 row) [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Drv_Speed                     = 1      ! Joint drive mode: prescribed speed [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Drv_Constant                  = 1      ! Joint drive mode: constant speed [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Drv_Table                     = 2      ! Joint drive mode: time-speed table [-]
 ! =========  RD_JointType  =======
   TYPE, PUBLIC :: RD_JointType
     INTEGER(IntKi)  :: ID = 0_IntKi      !< Joint ID from the input file [-]
