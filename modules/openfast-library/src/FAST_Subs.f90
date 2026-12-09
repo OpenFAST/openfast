@@ -4018,25 +4018,27 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    p_FAST%VTK_Surface%NumSectors = 25
 
    ! Get radius for ground (blade length + hub radius):
-   if ( p_FAST%CompElast == Module_BD ) then
+   ! Defaults: no hub, 10 m ground radius (no rotor, or unknown CompElast)
+   HubRad = 0.0_SiKi
+   BladeLength = 10.0_SiKi
+   select case (p_FAST%CompElast)
+   case (Module_BD)
       BladeLength = TwoNorm(BD%y(1)%BldMotion%Position(:,1) - BD%y(1)%BldMotion%Position(:,BD%y(1)%BldMotion%Nnodes))
       HubRad = InitOutData_ED%HubRad
-   else if ( p_FAST%CompElast == Module_SED ) then
+   case (Module_SED)
       BladeLength = InitOutData_SED%BladeLength
       HubRad = InitOutData_SED%HubRad
-   else if ( p_FAST%CompElast == Module_RD ) then
-      ! No rotor: size the ground/water surface from the initial body positions (at least 10 m)
-      HubRad = 0.0_SiKi
-      BladeLength = 10.0_SiKi
+   case (Module_RD)
+      ! No rotor: widen the ground disc to cover the initial body positions
       if (RD%y%BodyMotion%Committed) then
          do k = 1, RD%y%BodyMotion%NNodes
             BladeLength = max(BladeLength, real(TwoNorm(RD%y%BodyMotion%Position(1:2,k) + RD%y%BodyMotion%TranslationDisp(1:2,k) - p_FAST%TurbinePos(1:2)), SiKi))
          end do
       end if
-   else
+   case (Module_ED)
       BladeLength = InitOutData_ED%BladeLength
       HubRad = InitOutData_ED%HubRad
-   end if
+   end select
    p_FAST%VTK_Surface%HubRad    = HubRad
    p_FAST%VTK_Surface%GroundRad = BladeLength + HubRad
 
