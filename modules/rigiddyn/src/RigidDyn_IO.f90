@@ -447,6 +447,13 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       if (any(F%Damp(:,i) < 0.0_R8Ki)) call Fatal('Body '//trim(Num2LStr(i))//': body damping must not be negative.')
    end do
 
+   ! Element IDs: output channels and other tables refer to them, so they must be unique; 0 is reserved (as for ground)
+   call CheckIDs('Bushing',         nint(F%Bushing(1,:)))
+   call CheckIDs('Axial spring',    nint(F%Axial(1,:)))
+   call CheckIDs('Joint',           F%JointID)
+   call CheckIDs('Coupling marker', nint(F%Marker(1,:)))
+   call CheckIDs('Sensor',          nint(F%Sensor(1,:)))
+
    do i = 1, F%NBushing
       ib1 = nint(F%Bushing(2,i)); ib2 = nint(F%Bushing(6,i))
       call CheckPair('Bushing', nint(F%Bushing(1,i)), ib1, ib2)
@@ -464,9 +471,6 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
    do i = 1, F%NJoint
       ib1 = nint(F%Joint(1,i)); ib2 = nint(F%Joint(2,i))
       call CheckPair('Joint', F%JointID(i), ib1, ib2)
-      do j = 1, i - 1
-         if (F%JointID(j) == F%JointID(i)) call Fatal('Joint ID '//trim(Num2LStr(F%JointID(i)))//' is used more than once.')
-      end do
       a1 = F%Joint(6:8,i); a2 = F%Joint(9:11,i)
       select case (F%JointType(i))
       case (RD_Jnt_Revolute, RD_Jnt_Cylindrical, RD_Jnt_Prismatic)
@@ -522,11 +526,6 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       ib1 = nint(F%Sensor(2,i))
       if (ib1 < 1 .or. ib1 > F%NBody) call Fatal('Sensor '//trim(Num2LStr(nint(F%Sensor(1,i))))// &
                                                   ': BodyID must be between 1 and NBody.')
-      ! Sensor channels (RDS<ID>...) refer to the sensor ID, so IDs must be unique
-      do j = 1, i - 1
-         if (nint(F%Sensor(1,j)) == nint(F%Sensor(1,i))) &
-            call Fatal('Sensor ID '//trim(Num2LStr(nint(F%Sensor(1,i))))//' is used more than once.')
-      end do
    end do
 
    ! Coupling: ADsk is not supported yet
@@ -546,6 +545,18 @@ contains
    subroutine Fatal(Msg)
       character(*), intent(in) :: Msg
       call SetErrStat(ErrID_Fatal, Msg, ErrStat, ErrMsg, RoutineName)
+   end subroutine
+
+   subroutine CheckIDs(What, IDs)
+      character(*),   intent(in) :: What
+      integer(IntKi), intent(in) :: IDs(:)
+      integer(IntKi)             :: k, kk
+      do k = 1, size(IDs)
+         if (IDs(k) < 1) call Fatal(What//' ID '//trim(Num2LStr(IDs(k)))//' must be positive (0 is reserved).')
+         do kk = 1, k - 1
+            if (IDs(kk) == IDs(k)) call Fatal(What//' ID '//trim(Num2LStr(IDs(k)))//' is used more than once.')
+         end do
+      end do
    end subroutine
 
    subroutine CheckPair(What, id, b1, b2)

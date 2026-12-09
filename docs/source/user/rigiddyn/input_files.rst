@@ -20,7 +20,12 @@ The file is read line by line. Do not add or remove lines, except table rows,
 whose number is set by the count above each table. Every table has two header
 lines (column names and units) before its rows. Tables with one row per body
 (BODIES, INERTIA, INITIAL CONDITIONS, BODY DOFS, BODY DAMPING, and MODULE
-COUPLING) must list the bodies in order, 1 to **NBody**.
+COUPLING) must list the bodies in order, 1 to **NBody**. Body 0 is the ground.
+
+Bushings, axial springs, joints, coupling markers, and sensors each have an
+**ID** of their own, which can be any positive integer but must be unique among
+elements of the same kind. Output channels and other tables refer to these
+elements by their ID. An ID of 0 is reserved, like body 0 for the ground.
 
 The first line of the file is a header and the second a free-text
 description. Both are ignored.
@@ -120,7 +125,7 @@ and a point on Body2. **NBushing** is the number of bushings. Each row has:
 ==============  ==========  =============================================================
 Column          Units       Description
 ==============  ==========  =============================================================
-ID              (-)         Bushing number, a label used in the summary file
+ID              (-)         Bushing ID (positive, unique)
 Body1           (-)         First body (0 = ground)
 X1, Y1, Z1      (m)         Attachment point on Body1
 Body2           (-)         Second body (0 = ground), different from Body1
@@ -171,8 +176,8 @@ Joints
 ==============  =====  ==================================================================
 Column          Units  Description
 ==============  =====  ==================================================================
-ID              (-)    Joint ID, unique. Output channels and the spring-damper and drive
-                       tables refer to joints by this ID
+ID              (-)    Joint ID (positive, unique). Output channels and the
+                       spring-damper and drive tables refer to joints by this ID
 Type            (-)    Joint type (table below)
 Body1           (-)    First (leading) body (0 = ground)
 Body2           (-)    Second body (0 = ground), different from Body1
@@ -319,7 +324,7 @@ Coupling markers
 ~~~~~~~~~~~~~~~~
 
 Coupling markers are extra coupling points rigidly attached to a body.
-**NMarker** is the number of markers. Each row has a **MarkerID** (a label),
+**NMarker** is the number of markers. Each row has a **MarkerID** (positive, unique),
 the **BodyID** (1 to **NBody**), the marker location **X**, **Y**, **Z** (m),
 and the flags **HD**, **MD**, and **ADsk** as in the module coupling table. A
 body may couple to a module through markers only, with its reference point
@@ -332,7 +337,7 @@ Sensors are body-fixed points at which motions are output. **NSensor** is the
 number of sensors. Each row has an **ID**, the **BodyID** (1 to **NBody**), and
 the sensor location **X**, **Y**, **Z** (m). Sensor output channels refer to the
 sensor by its ID: ``RDS7TVzi`` is a channel of the sensor with ID 7. IDs must be
-unique.
+positive and unique.
 
 Output
 ~~~~~~

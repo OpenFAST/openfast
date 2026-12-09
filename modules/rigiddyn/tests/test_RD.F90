@@ -75,6 +75,7 @@ subroutine test_RD_suite(testsuite)
       new_unittest("spinning_orientation_kinematics", test_spin_kinematics), &
       new_unittest("output_channel_prefix", test_channel_prefix), &
       new_unittest("sensor_channel_ids", test_sensor_ids), &
+      new_unittest("unique_element_ids", test_element_ids), &
       new_unittest("drive_mode_keywords", test_drive_modes) &
       ]
 end subroutine
@@ -925,6 +926,51 @@ subroutine test_sensor_ids(error)
    call InitModel(L, 0.0_R8Ki, Md3, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'duplicate sensor IDs accepted'); if (allocated(error)) return
    call check(error, index(ErrMsg, 'used more than once') > 0, 'duplicate-ID message: '//trim(ErrMsg))
+end subroutine
+
+!> Bushing, axial spring, coupling marker and sensor IDs must be positive and unique; distinct positive IDs are accepted
+subroutine test_element_ids(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md
+   character(LL), allocatable   :: L(:)
+   integer                      :: k
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
+                                   Inert(1) = [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
+                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], &
+                                   Cpl(1) = [character(LL) :: '1 False False False']
+   character(LL)                :: Bsh(2), Axl(2), Mrk(2), Sns(1)
+   character(LL), parameter     :: What(6) = [character(LL) :: 'Bushing ID 4', 'Axial spring ID 4', &
+                                              'Coupling marker ID 4', 'Bushing ID 0', 'Coupling marker ID -2', 'Sensor ID 0']
+   character(LL), parameter     :: Why(6)  = [character(LL) :: 'is used more than once', 'is used more than once', &
+                                              'is used more than once', 'must be positive', 'must be positive', &
+                                              'must be positive']
+
+   ! 0: all IDs distinct and positive; 1-3: a duplicate ID in the bushings, axial springs or markers;
+   ! 4-6: a bushing ID of 0, a marker ID of -2, a sensor ID of 0
+   do k = 0, 6
+      Bsh = [character(LL) :: '4 0 0 0 0 1 0 0 0 1000 1000 1000 10 10 10', '5 0 1 0 0 1 1 0 0 1000 1000 1000 10 10 10']
+      Axl = [character(LL) :: '4 0 0 0 1 1 0 0 0 1000 10 -1 False', '5 0 1 0 1 1 1 0 0 1000 10 -1 False']
+      Mrk = [character(LL) :: '4 1 0 0 -1 False False False', '5 1 0 0 1 False False False']
+      if (k == 1) Bsh(2)(1:1) = '4'
+      if (k == 2) Axl(2)(1:1) = '4'
+      Sns = [character(LL) :: '1 1 0 0 1']
+      if (k == 3) Mrk(2)(1:1) = '4'
+      if (k == 4) Bsh(1)(1:1) = '0'
+      if (k == 5) Mrk(1) = '-2 1 0 0 -1 False False False'
+      if (k == 6) Sns(1)(1:1) = '0'
+      call BuildFile(Body, Inert, IC, Bsh, Axl, NoRows, NoRows, 0, Cpl, Mrk, Sns, NoRows, L)
+      call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+      if (k == 0) then
+         call check(error, ErrStat < AbortErrLev, 'distinct IDs: '//trim(ErrMsg)); if (allocated(error)) return
+      else
+         call check(error, ErrStat >= AbortErrLev, 'duplicate '//trim(What(k))//' accepted'); if (allocated(error)) return
+         call check(error, index(ErrMsg, trim(What(k))//' '//trim(Why(k))) > 0, &
+                    'duplicate-ID message: '//trim(ErrMsg)); if (allocated(error)) return
+      end if
+      call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   end do
 end subroutine
 
 !> Drive Mode keywords: CONSTANT takes a value and TABLE a file; a mismatched value, the old SPEED keyword and an unknown
