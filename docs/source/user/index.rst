@@ -25,6 +25,7 @@ This section contains documentation for the OpenFAST module-coupling environment
    ElastoDyn <elastodyn/index.rst>
    HydroDyn <hydrodyn/index.rst>
    SeaState <seastate/index.rst>
+   RigidDyn <rigiddyn/index.rst>
    InflowWind <inflowwind/index.rst>
    MoorDyn <moordyn/index.rst>
    ServoDyn <servodyn/index.rst>

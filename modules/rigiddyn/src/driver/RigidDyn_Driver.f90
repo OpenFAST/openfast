@@ -29,7 +29,7 @@
 !!   9.80665    Gravity      - Gravitational acceleration (m/s^2)
 !!   ------- SIMULATION -------
 !!   10.0       TMax         - Simulation length (s)
-!!   0.01       DT           - Time step (s); "default" uses the RigidDyn input file DT
+!!   0.01       DT           - Time step (s); the RigidDyn input file DT must be "default" or equal to it
 !!   1          OutDec       - Write every OutDec-th step (-)
 !!   ------- LOADS (constant, at body RefPos, global axes) -------
 !!   0          NLoads
@@ -91,7 +91,8 @@ program RigidDyn_Driver
    call ParseVar(FileInfo, CurLine, 'Gravity', Gravity, ErrStat, ErrMsg); call Check()
    CurLine = CurLine + 1
    call ParseVar(FileInfo, CurLine, 'TMax', TMax, ErrStat, ErrMsg); call Check()
-   call ParseVarWDefault(FileInfo, CurLine, 'DT', DT, -1.0_DbKi, ErrStat, ErrMsg); call Check()
+   call ParseVar(FileInfo, CurLine, 'DT', DT, ErrStat, ErrMsg); call Check()
+   if (DT <= 0.0_DbKi) call ProgAbort('DT must be positive.')
    call ParseVar(FileInfo, CurLine, 'OutDec', OutDec, ErrStat, ErrMsg); call Check()
    CurLine = CurLine + 1
    call ParseVar(FileInfo, CurLine, 'NLoads', NLoads, ErrStat, ErrMsg); call Check()
@@ -115,14 +116,12 @@ program RigidDyn_Driver
    InitInp%Gravity      = Gravity
    InitInp%Linearize    = .false.
    InitInp%TightCoupled = .false.
+   ! The driver DT governs: a "default" RigidDyn DT takes it, and a numeric one must equal it
    DTmod = DT
-   if (DT <= 0.0_DbKi) DTmod = 0.01_DbKi   ! placeholder; replaced by the RigidDyn DT when its input is not "default"
    call RD_Init(InitInp, u(1), p, x, xd, z, OtherState, y, m, DTmod, InitOut, ErrStat, ErrMsg); call Check()
-   if (DT <= 0.0_DbKi) then
-      DT = DTmod
-   else if (abs(DTmod - DT) > 1.0e-10_DbKi*DT) then
-      call ProgAbort('The driver DT ('//trim(Num2LStr(DT))//' s) differs from the RigidDyn DT ('//trim(Num2LStr(DTmod))// &
-                     ' s). Set one of them to "default".')
+   if (abs(DTmod - DT) > 1.0e-10_DbKi*DT) then
+      call ProgAbort('The RigidDyn input file DT ('//trim(Num2LStr(DTmod))//' s) differs from the driver DT ('// &
+                     trim(Num2LStr(DT))//' s). Set the RigidDyn DT to "default" to use the driver DT.')
    end if
 
    do i = 1, NLoads

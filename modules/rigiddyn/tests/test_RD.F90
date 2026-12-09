@@ -74,6 +74,7 @@ subroutine test_RD_suite(testsuite)
       new_unittest("input_jacobian_vs_fd", test_input_jacobian), &
       new_unittest("spinning_orientation_kinematics", test_spin_kinematics), &
       new_unittest("output_channel_prefix", test_channel_prefix), &
+      new_unittest("sensor_channel_ids", test_sensor_ids), &
       new_unittest("drive_mode_keywords", test_drive_modes) &
       ]
 end subroutine
@@ -887,6 +888,43 @@ subroutine test_channel_prefix(error)
    call InitModel(L, 0.0_R8Ki, Md2, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'unprefixed name B1RVxi was accepted'); if (allocated(error)) return
    call check(error, index(ErrMsg, 'RDB1RVxi') > 0, 'hint missing from: '//trim(ErrMsg))
+end subroutine
+
+!> Sensor channels refer to the sensor ID, not the row: two sensors with IDs 7 and 3 (in that row order) on a body
+!! spinning about x give the velocities w x r of their own points; RDS1 (a row number, not an ID) and duplicate IDs are
+!! rejected
+subroutine test_sensor_ids(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model)               :: Md, Md2, Md3
+   character(LL), allocatable   :: L(:)
+   real(R8Ki)                   :: w
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
+                                   Inert(1) = [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
+                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 40 0 0'], &
+                                   Cpl(1) = [character(LL) :: '1 False False False'], &
+                                   Sns(2) = [character(LL) :: '7 1 0 1 0', '3 1 0 0 1']
+
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, Sns, &
+                  [character(LL) :: '"RDS7TVzi, RDS3TVyi"'], L)
+   call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'sensor IDs 7 and 3: '//trim(ErrMsg)); if (allocated(error)) return
+   call RD_CalcOutput(0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
+   call check(error, ErrStat < AbortErrLev, 'CalcOutput: '//trim(ErrMsg)); if (allocated(error)) return
+   w = 40.0_R8Ki*D2R_D
+   call check(error, abs(Md%y%WriteOutput(1) - w) < 1.0e-4_R8Ki*w, 'RDS7TVzi (point 0,1,0)'); if (allocated(error)) return
+   call check(error, abs(Md%y%WriteOutput(2) + w) < 1.0e-4_R8Ki*w, 'RDS3TVyi (point 0,0,1)'); if (allocated(error)) return
+
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, Sns, [character(LL) :: '"RDS1TVzi"'], L)
+   call InitModel(L, 0.0_R8Ki, Md2, ErrStat, ErrMsg)
+   call check(error, ErrStat >= AbortErrLev, 'RDS1TVzi accepted although no sensor has ID 1'); if (allocated(error)) return
+
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, &
+                  [character(LL) :: '7 1 0 1 0', '7 1 0 0 1'], [character(LL) :: '"RDS7TVzi"'], L)
+   call InitModel(L, 0.0_R8Ki, Md3, ErrStat, ErrMsg)
+   call check(error, ErrStat >= AbortErrLev, 'duplicate sensor IDs accepted'); if (allocated(error)) return
+   call check(error, index(ErrMsg, 'used more than once') > 0, 'duplicate-ID message: '//trim(ErrMsg))
 end subroutine
 
 !> Drive Mode keywords: CONSTANT takes a value and TABLE a file; a mismatched value, the old SPEED keyword and an unknown

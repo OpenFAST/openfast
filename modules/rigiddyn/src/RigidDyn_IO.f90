@@ -522,6 +522,11 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       ib1 = nint(F%Sensor(2,i))
       if (ib1 < 1 .or. ib1 > F%NBody) call Fatal('Sensor '//trim(Num2LStr(nint(F%Sensor(1,i))))// &
                                                   ': BodyID must be between 1 and NBody.')
+      ! Sensor channels (RDS<ID>...) refer to the sensor ID, so IDs must be unique
+      do j = 1, i - 1
+         if (nint(F%Sensor(1,j)) == nint(F%Sensor(1,i))) &
+            call Fatal('Sensor ID '//trim(Num2LStr(nint(F%Sensor(1,i))))//' is used more than once.')
+      end do
    end do
 
    ! Coupling: ADsk is not supported yet
@@ -630,10 +635,15 @@ subroutine RD_SetOutParam(OutList, NumOuts, p, ErrStat, ErrMsg)
                   end do
                end if
             case ('S')
-               if (n >= 1 .and. n <= p%NSensor) then
+               ! Sensor channels refer to the sensor ID
+               k = 0
+               do iq = 1, p%NSensor
+                  if (p%Sensor(iq)%ID == n) k = iq
+               end do
+               if (k > 0) then
                   do iq = 1, size(SnsQty)
                      if (trim(rest) == trim(SnsQty(iq))) then
-                        p%OutKind(i) = OutK_Sensor; p%OutObj(i) = n; p%OutQty(i) = iq; p%OutParam(i)%Units = SnsUnt(iq)
+                        p%OutKind(i) = OutK_Sensor; p%OutObj(i) = k; p%OutQty(i) = iq; p%OutParam(i)%Units = SnsUnt(iq)
                         ok = .true.
                      end if
                   end do
