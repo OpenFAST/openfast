@@ -76,6 +76,7 @@ subroutine test_RD_suite(testsuite)
       new_unittest("output_channel_prefix", test_channel_prefix), &
       new_unittest("sensor_channel_ids", test_sensor_ids), &
       new_unittest("unique_element_ids", test_element_ids), &
+      new_unittest("flipped_joint_branch", test_joint_branch), &
       new_unittest("drive_mode_keywords", test_drive_modes) &
       ]
 end subroutine
@@ -442,8 +443,10 @@ subroutine test_locks_vs_fd(error)
    call CheckPrimitivesFD(error, NoRows, [character(LL) :: '1 False True False False True False', &
                                           '2 True False True True False True'], IC)
    if (allocated(error)) return
+   ! Prismatic: start near a consistent pose (a far-off start can be projected onto the 180-deg branch, now rejected)
    call CheckPrimitivesFD(error, [character(LL) :: '1 PRISMATIC 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0'], &
-                          [character(LL) :: '1 False False False True True True', '2 True True True True True False'], IC)
+                          [character(LL) :: '1 False False False True True True', '2 True True True True True False'], &
+                          [character(LL) :: IC(1), '2 0 0 0 13 -22 35 0 0 0 0 0 0'])
 end subroutine
 
 !> G*V and gamma of all constraint rows vs finite differences along a constant-velocity motion, two-body model.
@@ -926,6 +929,49 @@ subroutine test_sensor_ids(error)
    call InitModel(L, 0.0_R8Ki, Md3, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'duplicate sensor IDs accepted'); if (allocated(error)) return
    call check(error, index(ErrMsg, 'used more than once') > 0, 'duplicate-ID message: '//trim(ErrMsg))
+end subroutine
+
+!> Initial conditions that put Body2 on the 180-deg branch of the joint equations are rejected; a joint rotation that
+!! the joint allows (revolute turned 180 deg about its axis) and a flipped universal cross are accepted
+subroutine test_joint_branch(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(RD_Model), allocatable  :: Md(:)
+   character(LL), allocatable   :: L(:)
+   integer                      :: k
+   character(LL)                :: ICrow(1), JntRow(1)
+   integer(IntKi)               :: ErrStat
+   character(ErrMsgLen)         :: ErrMsg
+   character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
+                                   Inert(1) = [character(LL) :: '1 0.5 0.6 0.7 0 0 0'], &
+                                   Cpl(1) = [character(LL) :: '1 False False False']
+   ! Joint to ground at the body reference point, initial Euler angles (roll, pitch, yaw), expected message ('' = accepted)
+   character(LL), parameter     :: Jnt(6) = [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0', &
+                                             '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0', &
+                                             '1 FIXED 0 1 0 0 0 0 0 0 0 0 0', &
+                                             '1 PRISMATIC 0 1 0 0 0 0 0 1 0 0 0', &
+                                             '1 CYLINDRICAL 0 1 0 0 0 0 0 1 0 0 0', &
+                                             '1 UNIVERSAL 0 1 0 0 0 1 0 0 0 1 0']
+   character(LL), parameter     :: Ang(6) = [character(LL) :: '180 0 0', '0 0 180', '180 0 0', '0 0 180', '0 180 0', &
+                                             '180 0 0']
+   character(LL), parameter     :: Msg(6) = [character(LL) :: 'Ax1 of Body2 points opposite', '', &
+                                             'the y axis of Body2 points opposite', &
+                                             'a direction normal to Ax1 of Body2 points opposite', &
+                                             'Ax1 of Body2 points opposite', '']
+
+   allocate(Md(size(Jnt)))
+   do k = 1, size(Jnt)
+      ICrow(1)  = '1 0 0 0 '//trim(Ang(k))//' 0 0 0 0 0 0'
+      JntRow(1) = Jnt(k)
+      call BuildFile(Body, Inert, ICrow, NoRows, NoRows, JntRow, NoRows, 0, Cpl, NoRows, NoRows, NoRows, L)
+      call InitModel(L, 0.0_R8Ki, Md(k), ErrStat, ErrMsg)
+      if (len_trim(Msg(k)) == 0) then
+         call check(error, ErrStat < AbortErrLev, 'case '//trim(Num2LStr(k))//' rejected: '//trim(ErrMsg))
+      else
+         call check(error, ErrStat >= AbortErrLev .and. index(ErrMsg, trim(Msg(k))) > 0, &
+                    'case '//trim(Num2LStr(k))//' not rejected as expected: '//trim(ErrMsg))
+      end if
+      if (allocated(error)) return
+   end do
 end subroutine
 
 !> Bushing, axial spring, coupling marker and sensor IDs must be positive and unique; distinct positive IDs are accepted

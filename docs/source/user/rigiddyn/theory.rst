@@ -248,7 +248,7 @@ is sufficient on its own, and a Baumgarte term would only reduce accuracy.
 With the second-order integrator of tight coupling, a light Baumgarte term adds
 a margin of robustness.
 
-**Projection.** After each time step, RigidDyn moves the body positions and
+**Projection.** Between time steps, RigidDyn moves the body positions and
 orientations back onto the constraints, and then removes the velocity
 components that the joints do not allow. The position correction is iterative.
 Each iteration computes
@@ -290,9 +290,15 @@ velocity correction then acts like an instantaneous, perfectly inelastic
 rest. RigidDyn warns when the initial correction is noticeable (see
 :ref:`rd-initial-conditions`).
 
-The output channels ``RDCnstrPos`` and ``RDCnstrVel`` report the largest
-remaining constraint error in each step (see
-:ref:`rd-constraint-monitoring`).
+With loose coupling and in the standalone driver, the projection is applied at
+the end of each step, before the outputs are computed. With tight coupling, it
+is applied at the start of the next step, to the converged state of the
+previous one. The loads that HydroDyn, MoorDyn, and the other modules computed
+during a step then stay consistent with the body motion they were computed
+for, and no extra solve is needed. The written outputs therefore include the
+constraint error accumulated in one step, which is very small in a
+well-resolved simulation. The output channels ``RDCnstrPos`` and
+``RDCnstrVel`` report this error (see :ref:`rd-constraint-monitoring`).
 
 .. _rd-theory-joints:
 

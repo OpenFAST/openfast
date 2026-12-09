@@ -125,6 +125,7 @@ subroutine RD_Init(InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut,
       if (nRed > 0) call SetErrStat(ErrID_Info, trim(Num2LStr(nRed))//' redundant constraint row(s) detected; joint '// &
                          'reactions of the affected joints are statically indeterminate (see the summary file).', &
                          ErrStat, ErrMsg, RoutineName)
+      call CheckJointBranches(); if (ErrStat >= AbortErrLev) return
    end if
 
    ! Size of the initial-condition correction, per body (Theory 6.2, steps 2-3)
@@ -266,6 +267,45 @@ contains
                end if
             end if
             DrvX0(id) = Xj
+         end associate
+      end do
+   end subroutine
+
+   !> The dot-product joint equations are also satisfied with Body2 turned 180 deg (e.g. Ax1 reversed). Motion cannot
+   !! switch branches, but initial conditions can start on the wrong one: reject a body axis that points opposite to its
+   !! counterpart on the other body, since all of them coincide in the reference configuration.
+   subroutine CheckJointBranches()
+      integer(IntKi) :: i, k, nAx
+      real(R8Ki)     :: Ax(3,3), R1(3,3), R2(3,3), c
+      character(32)  :: AxName(3)
+      call RD_BodyKin(p, x, m)
+      do i = 1, p%NJoint
+         associate (J => p%Joint(i))
+            select case (J%JType)
+            case (RD_Jnt_Revolute, RD_Jnt_Cylindrical)
+               nAx = 1; Ax(:,1) = J%Ax1; AxName(1) = 'Ax1'
+            case (RD_Jnt_Prismatic)
+               nAx = 2; Ax(:,1) = J%Ax1; AxName(1) = 'Ax1'
+               Ax(:,2) = J%e1; AxName(2) = 'a direction normal to Ax1'
+            case (RD_Jnt_Fixed)
+               nAx = 3; Ax = RD_I33; AxName = [character(32) :: 'the x axis', 'the y axis', 'the z axis']
+            case default
+               cycle     ! SPHERICAL has no direction equations; a flipped UNIVERSAL cross is a valid joint
+            end select
+            R1 = RD_I33; R2 = RD_I33
+            if (J%B1 > 0) R1 = m%R(:,:,J%B1)
+            if (J%B2 > 0) R2 = m%R(:,:,J%B2)
+            do k = 1, nAx
+               c = dot_product(matmul(R1, Ax(:,k)), matmul(R2, Ax(:,k)))
+               if (c < 0.0_R8Ki) then
+                  call SetErrStat(ErrID_Fatal, 'Joint '//trim(Num2LStr(J%ID))//': in the initial conditions, '// &
+                                  trim(AxName(k))//' of Body2 points opposite to that of Body1 (Body2 is turned about '// &
+                                  '180 deg relative to the reference configuration). The joint equations allow this, but '// &
+                                  'the joint would not match its definition. Check the INITIAL CONDITIONS table.', &
+                                  ErrStat, ErrMsg, RoutineName)
+                  return
+               end if
+            end do
          end associate
       end do
    end subroutine

@@ -55,7 +55,10 @@ RigidDyn warns if step 3 moves a body by more than :math:`10^{-3} L_c` or
 rotates it by more than 0.1 degrees, and if step 4 changes the kinetic energy by
 more than 2%. The change for each body is listed in the summary file
 (:ref:`rd-summary-file`). It stops with an error if the joints cannot be
-satisfied.
+satisfied, or if the initial conditions turn Body2 of a joint by about 180
+degrees from its reference orientation relative to Body1 (for example, with
+**Ax1** reversed). The joint equations are also satisfied in such a flipped
+pose, but the joint would no longer match its definition.
 
 The easiest way to give a consistent start is to displace the whole system as
 one rigid body: give all bodies the same rotation and corresponding
