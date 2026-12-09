@@ -234,11 +234,22 @@ contains
          return
       end if
 
+      ! InitRegFile writes -1, which CloseRegFile replaces only if no error occurred while writing the file
+      if (RF%NumPointers < 0) then
+         call SetErrStat(ErrID_Fatal, "File is incomplete because an error occurred while it was being written", &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+
       ! If pointers are allocated, deallocate
       if (allocated(RF%Pointers)) deallocate (RF%Pointers)
 
       ! Allocate pointer index and initialize pointers to null
-      allocate (RF%Pointers(1:RF%NumPointers), stat=ErrStat)
+      allocate (RF%Pointers(1:RF%NumPointers), stat=iostat)
+      if (iostat /= 0) then
+         call SetErrStat(ErrID_Fatal, "Error allocating pointer index", ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       RF%Pointers = c_null_ptr
 
       ! initialize the number of data
@@ -565,6 +576,9 @@ contains
          return
       end if
 
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
+
       ! Read data
       call RegUnpack(RF, Data)
       if (RegCheckErr(RF, "UnpackPtr_C1")) return
@@ -728,7 +742,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -740,6 +754,9 @@ contains
          RF%ErrMsg = "UnpackPtr_C1_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -904,7 +921,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -916,6 +933,9 @@ contains
          RF%ErrMsg = "UnpackPtr_C1_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1080,7 +1100,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -1092,6 +1112,9 @@ contains
          RF%ErrMsg = "UnpackPtr_C1_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1256,7 +1279,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -1268,6 +1291,9 @@ contains
          RF%ErrMsg = "UnpackPtr_C1_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1432,7 +1458,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -1444,6 +1470,9 @@ contains
          RF%ErrMsg = "UnpackPtr_C1_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1605,6 +1634,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1769,7 +1801,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -1781,6 +1813,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -1945,7 +1980,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -1957,6 +1992,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2121,7 +2159,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -2133,6 +2171,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2297,7 +2338,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -2309,6 +2350,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2473,7 +2517,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -2485,6 +2529,9 @@ contains
          RF%ErrMsg = "UnpackPtr_L1_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2646,6 +2693,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2810,7 +2860,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -2822,6 +2872,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -2986,7 +3039,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -2998,6 +3051,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -3162,7 +3218,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -3174,6 +3230,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -3338,7 +3397,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -3350,6 +3409,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -3514,7 +3576,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -3526,6 +3588,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I4_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -3687,6 +3752,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -3851,7 +3919,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -3863,6 +3931,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4027,7 +4098,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -4039,6 +4110,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4203,7 +4277,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -4215,6 +4289,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4379,7 +4456,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -4391,6 +4468,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4555,7 +4635,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -4567,6 +4647,9 @@ contains
          RF%ErrMsg = "UnpackPtr_I8_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4728,6 +4811,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -4892,7 +4978,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -4904,6 +4990,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5068,7 +5157,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -5080,6 +5169,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5244,7 +5336,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -5256,6 +5348,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5420,7 +5515,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -5432,6 +5527,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5596,7 +5694,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -5608,6 +5706,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R4_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5769,6 +5870,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -5933,7 +6037,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):) => Data
          return
       end if
@@ -5945,6 +6049,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8_Rank1: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -6109,7 +6216,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):) => Data
          return
       end if
@@ -6121,6 +6228,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8_Rank2: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -6285,7 +6395,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):) => Data
          return
       end if
@@ -6297,6 +6407,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8_Rank3: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -6461,7 +6574,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):) => Data
          return
       end if
@@ -6473,6 +6586,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8_Rank4: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
@@ -6637,7 +6753,7 @@ contains
 
       ! If pointer was in index, associate data with pointer, return
       if (c_associated(Ptr)) then
-         call c_f_pointer(Ptr, Data, UB - LB)
+         call c_f_pointer(Ptr, Data, UB - LB + 1)
          Data(LB(1):,LB(2):,LB(3):,LB(4):,LB(5):) => Data
          return
       end if
@@ -6649,6 +6765,9 @@ contains
          RF%ErrMsg = "UnpackPtr_R8_Rank5: error allocating data"
          return
       end if
+
+      ! Add pointer to index so later pointers to the same data are associated with it
+      RF%Pointers(PtrIdx) = c_loc(Data)
 
       ! Read data
       call RegUnpack(RF, Data)
