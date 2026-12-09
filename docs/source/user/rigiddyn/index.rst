@@ -57,4 +57,5 @@ Current limitations
    input_files.rst
    output_files.rst
    modeling_considerations.rst
+   theory.rst
    appendix.rst

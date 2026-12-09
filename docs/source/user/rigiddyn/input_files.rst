@@ -157,14 +157,14 @@ K           (N/m)      Axial stiffness
 C           (N-s/m)    Axial damping, on the rate of change of length
 L0          (m)        Unstretched length. A negative value uses the distance between
                        the two points in the reference configuration
-TensOnly    (flag)     TRUE: the spring force is zero while the length is below **L0**
+TensOnly    (flag)     TRUE: the line carries tension only (no compression)
 ==========  =========  ============================================================
 
 The tension is :math:`K(L - L_0) + C\,\dot L`, where :math:`L` is the current
 distance between the points. The two points must not coincide in the
-reference configuration. With **TensOnly**, the force switches off when the
-spring goes slack. This kink can slow the convergence of the tight-coupling
-solver.
+reference configuration. With **TensOnly**, a negative tension is set to zero,
+so the force switches off when the line goes slack. This kink can slow the
+convergence of the tight-coupling solver.
 
 .. _rd-joints-input:
 
