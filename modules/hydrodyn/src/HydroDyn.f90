@@ -967,7 +967,8 @@ subroutine HydroDyn_InitVars(Vars, u, p, x, y, m, InitOut, InputFileData, Linear
    character(ErrMsgLen)          :: ErrMsg2
 
    integer(IntKi)                :: i, j, k
-   real(R8Ki)                    :: PerturbTrans, PerturbRot, Perturbs(6)
+   real(R8Ki)                    :: PerturbTrans, PerturbRot, Perturbs(6), PerturbsMor(6)
+   real(R8Ki)                    :: PerturbTransMor, PerturbFloor, PosScale
    character(10)                 :: BodyDesc
    character(10), parameter      :: dofLabels(6) = &
       ['PtfmSg', 'PtfmSw', 'PtfmHv', 'PtfmR ', 'PtfmP ', 'PtfmY ']
@@ -1030,8 +1031,29 @@ subroutine HydroDyn_InitVars(Vars, u, p, x, y, m, InitOut, InputFileData, Linear
                PerturbTrans, &  ! FieldTransAcc
                PerturbRot]      ! FieldAngularAcc
 
+   ! Morison translational displacement step. Each element's axis comes from the displaced positions of its two end nodes,
+   ! so a step that is not small compared with the element length gives a wrong Jacobian of the axis direction (and of
+   ! the hydrostatic end-cap loads that depend on it). Limit the step to a small fraction of the shortest element. Node
+   ! positions are stored as ReKi, so keep the step well above their round-off (this floor only matters in single
+   ! precision). The velocity and acceleration steps are unchanged: they set the linearized drag at zero relative velocity.
+   PerturbsMor = Perturbs
+   if (p%Morison%NMembers > 0 .and. p%Morison%NNodes > 0) then
+      PerturbTransMor = min(PerturbTrans, 0.02_R8Ki*real(minval(p%Morison%Members(:)%dl), R8Ki))
+      PosScale        = max(real(maxval(abs(u%Morison%Mesh%Position)), R8Ki), real(p%WaveField%EffWtrDpth, R8Ki), 1.0_R8Ki)
+      PerturbFloor    = 1000.0_R8Ki*real(epsilon(1.0_ReKi), R8Ki)*PosScale
+      if (PerturbTransMor < PerturbFloor) then
+         if (Linearize) call SetErrStat(ErrID_Warn, 'The Morison translational linearization step is limited to '// &
+                                        trim(Num2LStr(PerturbFloor))//' m by the precision of the node positions; it is '// &
+                                        'not small compared with the shortest Morison element ('// &
+                                        trim(Num2LStr(minval(p%Morison%Members(:)%dl)))//' m), so the Jacobian of the '// &
+                                        'member orientation may be inaccurate.', ErrStat, ErrMsg, RoutineName)
+         PerturbTransMor = PerturbFloor
+      end if
+      PerturbsMor(1) = PerturbTransMor   ! FieldTransDisp
+   end if
+
    call MV_AddMeshVar(Vars%u, "Morison", MotionFields, DatLoc(HydroDyn_u_Morison_Mesh), u%Morison%Mesh, &
-                      Perturbs=Perturbs)
+                      Perturbs=PerturbsMor)
 
    call MV_AddMeshVar(Vars%u, "WAMIT", MotionFields, DatLoc(HydroDyn_u_WAMITMesh), u%WAMITMesh, &
                       Perturbs=Perturbs)
