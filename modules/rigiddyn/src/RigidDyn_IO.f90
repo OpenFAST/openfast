@@ -60,7 +60,7 @@ module RigidDyn_IO
    character(10), parameter :: SysQty(4) = [character(10) :: 'KINENERGY', 'POTENERGY', 'CNSTRPOS', 'CNSTRVEL']
    character(10), parameter :: SysUnt(4) = [character(10) :: '(J)', '(J)', '(-)', '(1/s)']
 
-   character(4), parameter, public :: RD_CplName(RD_NCpl) = [character(4) :: 'HD', 'MD', 'ADsk']
+   character(4), parameter, public :: RD_CplName(RD_NCpl) = [character(4) :: 'HD', 'MD', 'ED']
 
    public :: RD_ParseInputFile, RD_ValidateInput, RD_SetOutParam, RD_CalcWriteOutput, RD_WriteSummary
    public :: RD_Energy, RD_DriveLoad
@@ -113,7 +113,7 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       call SetErrStat(ErrID_Fatal, 'NBody must be at least 1.', ErrStat, ErrMsg, RoutineName); return
    end if
    allocate(F%BodyName(F%NBody), F%RefPos(3,F%NBody), F%Mass(F%NBody), F%CoG(3,F%NBody), F%InertiaRef(F%NBody), &
-            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%BodyDOF(6,F%NBody), F%Damp(6,F%NBody), F%BodyCpl(RD_NCpl,F%NBody), &
+            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%BodyDOF(6,F%NBody), F%Damp(6,F%NBody), F%BodyCpl(RD_NCpl,F%NBody), F%BodyED(F%NBody), &
             stat=ios)
    if (ios /= 0) then
       call SetErrStat(ErrID_Fatal, 'Error allocating body arrays.', ErrStat, ErrMsg, RoutineName); return
@@ -268,19 +268,22 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
    call ParseVar(FileInfo, CurLine, 'HDPRPBody', F%HDPRPBody, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
    call SkipLines(2)
    do i = 1, F%NBody
-      read(FileInfo%Lines(CurLine), *, iostat=ios) id, F%BodyCpl(:,i)
+      ! HD and MD flags, then the ElastoDyn rotor number (0 = not coupled)
+      read(FileInfo%Lines(CurLine), *, iostat=ios) id, F%BodyCpl(RD_Cpl_HD:RD_Cpl_MD,i), F%BodyED(i)
       if (RowError('MODULE COUPLING', 1 + RD_NCpl)) return
+      F%BodyCpl(RD_Cpl_ED,i) = F%BodyED(i) /= 0
    end do
 
    !------ COUPLING MARKERS
    call SkipLines(1)
    call ParseVar(FileInfo, CurLine, 'NMarker', F%NMarker, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
    if (CountError('NMarker', F%NMarker)) return
-   allocate(F%Marker(5, F%NMarker), F%MarkerCpl(RD_NCpl, F%NMarker))
+   allocate(F%Marker(5, F%NMarker), F%MarkerCpl(RD_NCpl, F%NMarker), F%MarkerED(F%NMarker))
    call SkipLines(2)
    do i = 1, F%NMarker
-      read(FileInfo%Lines(CurLine), *, iostat=ios) id, ib1, rv(1:3), F%MarkerCpl(:,i)
+      read(FileInfo%Lines(CurLine), *, iostat=ios) id, ib1, rv(1:3), F%MarkerCpl(RD_Cpl_HD:RD_Cpl_MD,i), F%MarkerED(i)
       if (RowError('COUPLING MARKERS', 5 + RD_NCpl)) return
+      F%MarkerCpl(RD_Cpl_ED,i) = F%MarkerED(i) /= 0
       F%Marker(:,i) = [real(id,R8Ki), real(ib1,R8Ki), rv(1:3)]
    end do
 
@@ -528,11 +531,9 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
                                                   ': BodyID must be between 1 and NBody.')
    end do
 
-   ! Coupling: ADsk is not supported yet
-   do ic = RD_Cpl_ADsk, RD_NCpl
-      if (any(F%BodyCpl(ic,:)) .or. any(F%MarkerCpl(ic,:))) &
-         call Fatal('Coupling to '//trim(RD_CplName(ic))//' is not yet supported; set its flags to False.')
-   end do
+   ! Coupling: ElastoDyn is not supported yet
+   if (any(F%BodyED /= 0) .or. any(F%MarkerED /= 0)) &
+      call Fatal('Coupling to ElastoDyn is not yet supported; set ED to 0 in the module coupling and coupling markers tables.')
    anyHD = any(F%BodyCpl(RD_Cpl_HD,:)) .or. any(F%MarkerCpl(RD_Cpl_HD,:))
    if (anyHD) then
       if (F%HDPRPBody < 1 .or. F%HDPRPBody > F%NBody) &

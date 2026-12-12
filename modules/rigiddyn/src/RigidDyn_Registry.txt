@@ -18,7 +18,7 @@ include   Registry_NWTC_Library.txt
 param   RigidDyn/RD   -   IntKi   RD_NCpl        -   3   -   "Number of modules RigidDyn can couple to (size of coupling mesh arrays)"   -
 param   ^             -   IntKi   RD_Cpl_HD      -   1   -   "Coupling mesh index: HydroDyn"   -
 param   ^             -   IntKi   RD_Cpl_MD      -   2   -   "Coupling mesh index: MoorDyn"   -
-param   ^             -   IntKi   RD_Cpl_ADsk    -   3   -   "Coupling mesh index: AeroDisk"   -
+param   ^             -   IntKi   RD_Cpl_ED      -   3   -   "Coupling mesh index: ElastoDyn (reserved, not yet supported)"   -
 param   ^             -   IntKi   RD_Jnt_Spherical -  1   -   "Joint type: spherical"   -
 param   ^             -   IntKi   RD_Jnt_Revolute  -  2   -   "Joint type: revolute"   -
 param   ^             -   IntKi   RD_Jnt_Universal -  3   -   "Joint type: universal"   -
@@ -102,7 +102,7 @@ typedef  RigidDyn/RD  RD_PointType   IntKi     ID           -     -  -  "Point I
 typedef  ^            ^              IntKi     iBody        -     -  -  "Owning body"   -
 typedef  ^            ^              R8Ki      PosRef       {3}   -  -  "Global position in the reference configuration"   m
 typedef  ^            ^              R8Ki      sBar         {3}   -  -  "Offset from the CoG of the owning body (body axes)"   m
-typedef  ^            ^              LOGICAL   CplFlag      {RD_NCpl} .false. - "Couples to module {HD, MD, ADsk}"   -
+typedef  ^            ^              LOGICAL   CplFlag      {RD_NCpl} .false. - "Couples to module {HD, MD, ED}"   -
 
 # Coupling mesh bookkeeping
 typedef  RigidDyn/RD  RD_CplType     IntKi     nNode        -     0  -  "Number of nodes in this module's coupling mesh"   -
@@ -135,9 +135,11 @@ typedef  ^            ^              IntKi     NJntDrv      -     -  -  "Number 
 typedef  ^            ^              RD_DriveType JntDrv    {:}   -  -  "Joint drives (speeds in input units: deg/s or m/s)"   -
 typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP"   -
 typedef  ^            ^              LOGICAL   BodyCpl      {:}{:} -  -  "Body RefPos coupling flags (RD_NCpl,NBody)"   -
+typedef  ^            ^              IntKi     BodyED       {:}   -  -  "Body RefPos ElastoDyn rotor number, 0 = not coupled (NBody)"   -
 typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of extra coupling markers"   -
 typedef  ^            ^              R8Ki      Marker       {:}{:} -  -  "Marker table: MarkerID BodyID X Y Z (5,NMarker)"   -
 typedef  ^            ^              LOGICAL   MarkerCpl    {:}{:} -  -  "Marker coupling flags (RD_NCpl,NMarker)"   -
+typedef  ^            ^              IntKi     MarkerED     {:}   -  -  "Marker ElastoDyn rotor number, 0 = not coupled (NMarker)"   -
 typedef  ^            ^              IntKi     NSensor      -     -  -  "Number of sensors"   -
 typedef  ^            ^              R8Ki      Sensor       {:}{:} -  -  "Sensor table: ID BodyID X Y Z (5,NSensor)"   -
 typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a summary file"   -
@@ -157,7 +159,7 @@ typedef  ^            InitOutputType CHARACTER(ChanLen) WriteOutputHdr {:} - - "
 typedef  ^            ^              CHARACTER(ChanLen) WriteOutputUnt {:} - - "Units of the output-to-file channels"   -
 typedef  ^            ^              ProgDesc        Ver          -    -  -  "This module's name, version, and date"   -
 typedef  ^            ^              ModVarsType     Vars         -    -  -  "Module variables"   -
-typedef  ^            ^              LOGICAL         CplActive    {RD_NCpl} .false. - "Modules with at least one coupled marker {HD, MD, ADsk}"   -
+typedef  ^            ^              LOGICAL         CplActive    {RD_NCpl} .false. - "Modules with at least one coupled marker {HD, MD, ED}"   -
 typedef  ^            ^              R8Ki            BodyRefPos   {:}{:} - -  "Body reference points (3,NBody)"   m
 typedef  ^            ^              R8Ki            BodyInitPose {:}{:} - -  "Initial pose of each body RefPos after projection: displacement and ZYX Euler angles (6,NBody)"   "m, rad"
 typedef  ^            ^              IntKi           HDPRPBody    -    -  -  "Body driving the HydroDyn PRP (0 if none)"   -
@@ -223,11 +225,11 @@ typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a
 
 # ..... Inputs ....................................................................................................................
 typedef  RigidDyn/RD  InputType      MeshType  BodyLoads    -     -  -  "Loads at each body RefPos (driver)"   -
-typedef  ^            ^              MeshType  CplLoads     {RD_NCpl} - - "Loads from coupled modules {HD, MD, ADsk}"   -
+typedef  ^            ^              MeshType  CplLoads     {RD_NCpl} - - "Loads from coupled modules {HD, MD, ED}"   -
 
 # ..... Outputs ...................................................................................................................
 typedef  RigidDyn/RD  OutputType     MeshType  BodyMotion   -     -  -  "Motion of each body RefPos"   -
-typedef  ^            ^              MeshType  CplMotion    {RD_NCpl} - - "Motion of the coupling markers for {HD, MD, ADsk}"   -
+typedef  ^            ^              MeshType  CplMotion    {RD_NCpl} - - "Motion of the coupling markers for {HD, MD, ED}"   -
 typedef  ^            ^              MeshType  HDPRPMotion  -     -  -  "Motion of the HydroDyn PRP body RefPos"   -
 typedef  ^            ^              ReKi      WriteOutput  {:}   -  -  "Data to be written to an output file"   "see WriteOutputUnt"
 

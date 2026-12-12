@@ -36,7 +36,7 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_NCpl                          = 3      ! Number of modules RigidDyn can couple to (size of coupling mesh arrays) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_HD                        = 1      ! Coupling mesh index: HydroDyn [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_MD                        = 2      ! Coupling mesh index: MoorDyn [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_ADsk                      = 3      ! Coupling mesh index: AeroDisk [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_ED                        = 3      ! Coupling mesh index: ElastoDyn (reserved, not yet supported) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Spherical                 = 1      ! Joint type: spherical [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Revolute                  = 2      ! Joint type: revolute [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Universal                 = 3      ! Joint type: universal [-]
@@ -129,7 +129,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: iBody = 0_IntKi      !< Owning body [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: PosRef = 0.0_R8Ki      !< Global position in the reference configuration [m]
     REAL(R8Ki) , DIMENSION(1:3)  :: sBar = 0.0_R8Ki      !< Offset from the CoG of the owning body (body axes) [m]
-    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplFlag = .false.      !< Couples to module {HD, MD, ADsk} [-]
+    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplFlag = .false.      !< Couples to module {HD, MD, ED} [-]
   END TYPE RD_PointType
 ! =======================
 ! =========  RD_CplType  =======
@@ -166,9 +166,11 @@ IMPLICIT NONE
     TYPE(RD_DriveType) , DIMENSION(:), ALLOCATABLE  :: JntDrv      !< Joint drives (speeds in input units: deg/s or m/s) [-]
     INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP [-]
     LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: BodyCpl      !< Body RefPos coupling flags (RD_NCpl,NBody) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BodyED      !< Body RefPos ElastoDyn rotor number, 0 = not coupled (NBody) [-]
     INTEGER(IntKi)  :: NMarker = 0_IntKi      !< Number of extra coupling markers [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Marker      !< Marker table: MarkerID BodyID X Y Z (5,NMarker) [-]
     LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: MarkerCpl      !< Marker coupling flags (RD_NCpl,NMarker) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: MarkerED      !< Marker ElastoDyn rotor number, 0 = not coupled (NMarker) [-]
     INTEGER(IntKi)  :: NSensor = 0_IntKi      !< Number of sensors [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Sensor      !< Sensor table: ID BodyID X Y Z (5,NSensor) [-]
     LOGICAL  :: SumPrint = .false.      !< Write a summary file [-]
@@ -193,7 +195,7 @@ IMPLICIT NONE
     CHARACTER(ChanLen) , DIMENSION(:), ALLOCATABLE  :: WriteOutputUnt      !< Units of the output-to-file channels [-]
     TYPE(ProgDesc)  :: Ver      !< This module's name, version, and date [-]
     TYPE(ModVarsType)  :: Vars      !< Module variables [-]
-    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplActive = .false.      !< Modules with at least one coupled marker {HD, MD, ADsk} [-]
+    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplActive = .false.      !< Modules with at least one coupled marker {HD, MD, ED} [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: BodyRefPos      !< Body reference points (3,NBody) [m]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: BodyInitPose      !< Initial pose of each body RefPos after projection: displacement and ZYX Euler angles (6,NBody) [m, rad]
     INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP (0 if none) [-]
@@ -275,13 +277,13 @@ IMPLICIT NONE
 ! =========  RD_InputType  =======
   TYPE, PUBLIC :: RD_InputType
     TYPE(MeshType)  :: BodyLoads      !< Loads at each body RefPos (driver) [-]
-    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplLoads      !< Loads from coupled modules {HD, MD, ADsk} [-]
+    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplLoads      !< Loads from coupled modules {HD, MD, ED} [-]
   END TYPE RD_InputType
 ! =======================
 ! =========  RD_OutputType  =======
   TYPE, PUBLIC :: RD_OutputType
     TYPE(MeshType)  :: BodyMotion      !< Motion of each body RefPos [-]
-    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplMotion      !< Motion of the coupling markers for {HD, MD, ADsk} [-]
+    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplMotion      !< Motion of the coupling markers for {HD, MD, ED} [-]
     TYPE(MeshType)  :: HDPRPMotion      !< Motion of the HydroDyn PRP body RefPos [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: WriteOutput      !< Data to be written to an output file [see WriteOutputUnt]
   END TYPE RD_OutputType
@@ -1055,6 +1057,18 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
       end if
       DstInputFileData%BodyCpl = SrcInputFileData%BodyCpl
    end if
+   if (allocated(SrcInputFileData%BodyED)) then
+      LB(1:1) = lbound(SrcInputFileData%BodyED)
+      UB(1:1) = ubound(SrcInputFileData%BodyED)
+      if (.not. allocated(DstInputFileData%BodyED)) then
+         allocate(DstInputFileData%BodyED(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%BodyED.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInputFileData%BodyED = SrcInputFileData%BodyED
+   end if
    DstInputFileData%NMarker = SrcInputFileData%NMarker
    if (allocated(SrcInputFileData%Marker)) then
       LB(1:2) = lbound(SrcInputFileData%Marker)
@@ -1079,6 +1093,18 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
          end if
       end if
       DstInputFileData%MarkerCpl = SrcInputFileData%MarkerCpl
+   end if
+   if (allocated(SrcInputFileData%MarkerED)) then
+      LB(1:1) = lbound(SrcInputFileData%MarkerED)
+      UB(1:1) = ubound(SrcInputFileData%MarkerED)
+      if (.not. allocated(DstInputFileData%MarkerED)) then
+         allocate(DstInputFileData%MarkerED(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%MarkerED.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInputFileData%MarkerED = SrcInputFileData%MarkerED
    end if
    DstInputFileData%NSensor = SrcInputFileData%NSensor
    if (allocated(SrcInputFileData%Sensor)) then
@@ -1177,11 +1203,17 @@ subroutine RD_DestroyInputFile(InputFileData, ErrStat, ErrMsg)
    if (allocated(InputFileData%BodyCpl)) then
       deallocate(InputFileData%BodyCpl)
    end if
+   if (allocated(InputFileData%BodyED)) then
+      deallocate(InputFileData%BodyED)
+   end if
    if (allocated(InputFileData%Marker)) then
       deallocate(InputFileData%Marker)
    end if
    if (allocated(InputFileData%MarkerCpl)) then
       deallocate(InputFileData%MarkerCpl)
+   end if
+   if (allocated(InputFileData%MarkerED)) then
+      deallocate(InputFileData%MarkerED)
    end if
    if (allocated(InputFileData%Sensor)) then
       deallocate(InputFileData%Sensor)
@@ -1232,9 +1264,11 @@ subroutine RD_PackInputFile(RF, Indata)
    end if
    call RegPack(RF, InData%HDPRPBody)
    call RegPackAlloc(RF, InData%BodyCpl)
+   call RegPackAlloc(RF, InData%BodyED)
    call RegPack(RF, InData%NMarker)
    call RegPackAlloc(RF, InData%Marker)
    call RegPackAlloc(RF, InData%MarkerCpl)
+   call RegPackAlloc(RF, InData%MarkerED)
    call RegPack(RF, InData%NSensor)
    call RegPackAlloc(RF, InData%Sensor)
    call RegPack(RF, InData%SumPrint)
@@ -1290,9 +1324,11 @@ subroutine RD_UnPackInputFile(RF, OutData)
    end if
    call RegUnpack(RF, OutData%HDPRPBody); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BodyCpl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BodyED); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NMarker); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Marker); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%MarkerCpl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%MarkerED); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NSensor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Sensor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SumPrint); if (RegCheckErr(RF, RoutineName)) return
