@@ -54,10 +54,11 @@ configuration:
 
 - every joint angle and joint slide is zero;
 - every bushing has zero deflection;
-- an axial spring has the length between its two end points.
+- an axial spring's length is the distance between its two end points.
 
-A preload therefore comes only from a nonzero unstretched value: **X0** of a
-joint spring-damper, or **L0** of an axial spring.
+A preload therefore comes only from the unstretched value: a nonzero **X0** of
+a joint spring-damper, or an unstretched length **L0** of an axial spring that
+differs from the distance between its end points.
 
 Initial conditions
 ------------------
@@ -65,9 +66,10 @@ Initial conditions
 The initial position of each body is given relative to its reference
 configuration. **dX**, **dY**, **dZ** are the displacement of the body
 reference point, in global axes. **Roll**, **Pitch**, **Yaw** are the body's
-rotation, applied about the body reference point. **VX**, **VY**, **VZ** are
-the velocity of the reference point and **WX**, **WY**, **WZ** the angular
-velocity of the body, both in global axes.
+rotation, applied about the body reference point, following the Euler-angle
+convention (:ref:`rd-euler-angles`). **VX**, **VY**, **VZ** are the velocity
+of the reference point and **WX**, **WY**, **WZ** the angular velocity of the
+body, both in global axes.
 
 If the initial conditions do not satisfy the joints, RigidDyn moves the bodies
 to the nearest configuration that does (:ref:`rd-initial-conditions`). Only the

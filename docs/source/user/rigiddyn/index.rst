@@ -39,12 +39,14 @@ Features
 Current limitations
 -------------------
 
-- RigidDyn does not yet couple to a rotor aerodynamics module, so it cannot be
-  used to model a turbine or propeller rotor. Coupling to AeroDyn is planned
-  first. At present, RigidDyn cannot be used with AeroDyn, AeroDisk, ExtLoads,
-  ServoDyn, SubDyn, ExtPtfm, the ice modules, MAP++, FEAMooring, OrcaFlex,
-  ExtInflow, the MHK options, FAST.Farm, CalcSteady, or the legacy VTK output
-  format. OpenFAST stops with an error if any of these is selected.
+- RigidDyn does not yet couple to a rotor model, so it cannot be used to model
+  a turbine or propeller rotor. Coupling to ElastoDyn is planned next: an
+  ElastoDyn turbine mounted on a RigidDyn body would bring its existing rotor,
+  drivetrain, aerodynamics (AeroDyn), and control (ServoDyn) coupling. At
+  present, RigidDyn cannot be used with AeroDyn, AeroDisk, ExtLoads, ServoDyn,
+  SubDyn, ExtPtfm, the ice modules, MAP++, FEAMooring, OrcaFlex, ExtInflow, the
+  MHK options, FAST.Farm, or CalcSteady. OpenFAST stops with an error if any of
+  these is selected.
 - Drives prescribe the joint speed only. Control of a drive from a controller
   is not yet available.
 - There is no friction, contact, end stop, or body flexibility.

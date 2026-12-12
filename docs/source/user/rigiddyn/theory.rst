@@ -46,6 +46,7 @@ Symbol                                Meaning
 :math:`\bar{\mathbf J}_i`             Inertia tensor about the center of gravity (CoG), body axes
 :math:`\mathbf r_i`                   Position of the CoG
 :math:`\mathbf R_i`                   Rotation matrix from body to global axes
+:math:`\boldsymbol\epsilon_i`         Unit quaternion of :math:`\mathbf R_i`, :math:`(\epsilon_{0,i},\ \boldsymbol\epsilon_{v,i})`, scalar part first
 :math:`\mathbf v_i`                   Velocity of the CoG
 :math:`\boldsymbol\omega_i`           Angular velocity
 :math:`\mathbf f_i,\ \mathbf n_i`     Applied force and moment about the CoG
@@ -122,7 +123,11 @@ All joints, DOF locks, and drives together give :math:`m` constraint equations
 .. math::
    :label: rd-constraints
 
-   \boldsymbol\Phi(\mathbf x, t) = \mathbf 0 .
+   \boldsymbol\Phi(\mathbf r, \boldsymbol\epsilon, t) = \mathbf 0 ,
+
+where :math:`\mathbf r` and :math:`\boldsymbol\epsilon` collect the CoG positions
+:math:`\mathbf r_i` and orientation quaternions
+:math:`\boldsymbol\epsilon_i = (\epsilon_{0,i}, \boldsymbol\epsilon_{v,i})` of all bodies.
 
 Each joint type is a fixed combination of a few basic equations. For example,
 three equations for "two points coincide" and one equation for "two directions
@@ -136,11 +141,73 @@ Differentiating :eq:`rd-constraints` in time gives the velocity form
 
    \dot{\boldsymbol\Phi} = \mathbf G\,\mathbf V - \boldsymbol\nu = \mathbf 0 .
 
-Each row of the constraint Jacobian :math:`\mathbf G` (:math:`m\times6N`) is one
-combination of body velocities that the joints do not allow. For a point
+Applying the chain rule to :eq:`rd-constraints`, with the quaternion rate
+:math:`\dot{\boldsymbol\epsilon}_i = \tfrac12\,\mathbf E(\boldsymbol\epsilon_i)\,\boldsymbol\omega_i`,
+:math:`\mathbf E = \begin{bmatrix} -\boldsymbol\epsilon_v^T \\ \epsilon_0\mathbf I - \tilde{\boldsymbol\epsilon}_v \end{bmatrix}`
+(:math:`\boldsymbol\omega_i` in global axes), gives the block of the constraint
+Jacobian :math:`\mathbf G` (:math:`m\times6N`) for body :math:`i` and the term
+:math:`\boldsymbol\nu`:
+
+.. math::
+   :label: rd-constraint-jacobian
+
+   \mathbf G_i = \left[\,\frac{\partial\boldsymbol\Phi}{\partial\mathbf r_i},\;
+   \tfrac12\,\frac{\partial\boldsymbol\Phi}{\partial\boldsymbol\epsilon_i}\,
+   \mathbf E(\boldsymbol\epsilon_i)\right], \qquad
+   \boldsymbol\nu = -\frac{\partial\boldsymbol\Phi}{\partial t} .
+
+So :math:`\mathbf G` is the gradient of :math:`\boldsymbol\Phi` in the
+translational columns. In the rotational columns, the factor
+:math:`\tfrac12\mathbf E` turns the four quaternion columns into three columns
+that multiply the angular velocity. Equivalently, the rotational columns are
+the derivatives at :math:`\boldsymbol\psi_i = \mathbf 0` with respect to a small
+additional rotation :math:`\boldsymbol\psi_i` (global axes) of body :math:`i`
+from its current orientation,
+:math:`\mathbf R_i(\boldsymbol\psi_i) = \exp(\tilde{\boldsymbol\psi}_i)\,\mathbf R_i`.
+To first order, this changes a vector fixed in body :math:`i`,
+:math:`\mathbf a = \mathbf R_i\bar{\mathbf a}`, by
+:math:`\delta\mathbf a = \boldsymbol\psi_i\times\mathbf a` (the
+usual small-rotation formula). Since every
+constraint equation is written in terms of such vectors (see
+:ref:`rd-theory-joints`), RigidDyn obtains these columns directly from this
+rule and never differentiates with respect to the quaternion. For example,
+:math:`\Phi = \mathbf u\cdot\mathbf w`, with :math:`\mathbf u` fixed in body
+:math:`i` and :math:`\mathbf w` in body :math:`j`, gives
+:math:`\delta\Phi = \boldsymbol\psi_i\cdot(\mathbf u\times\mathbf w) - \boldsymbol\psi_j\cdot(\mathbf u\times\mathbf w)`,
+so its rotational columns corresponding to bodies :math:`i` and :math:`j` are
+:math:`\pm(\mathbf u\times\mathbf w)^T`, respectively.
+
+Each row of :math:`\mathbf G` is one
+combination of body velocities that the joints do not allow; for a point
 coincidence, for example, it is the relative velocity of the two points. The
-term :math:`\boldsymbol\nu` is zero for ordinary joints. It is nonzero only for
-drives, whose prescribed joint speed makes the constraint depend on time.
+term :math:`\boldsymbol\nu` is zero for ordinary joints. It is nonzero only
+for drives, whose prescribed joint speed makes the constraint depend on time.
+
+Differentiating once more gives the acceleration form
+
+.. math::
+   :label: rd-constraint-acceleration
+
+   \ddot{\boldsymbol\Phi} = \mathbf G\,\dot{\mathbf V} + \dot{\mathbf G}\,\mathbf V - \dot{\boldsymbol\nu} = \mathbf 0
+   \quad\Longrightarrow\quad
+   \mathbf G\,\dot{\mathbf V} = \boldsymbol\gamma, \qquad
+   \boldsymbol\gamma = -\dot{\mathbf G}\,\mathbf V + \dot{\boldsymbol\nu},
+
+where :math:`\dot{\mathbf G}` and :math:`\dot{\boldsymbol\nu}` are total time
+derivatives along the motion, for example
+:math:`\dot{\mathbf G} = \sum_i \big(\tfrac{\partial\mathbf G}{\partial\mathbf r_i}\mathbf v_i
++ \tfrac{\partial\mathbf G}{\partial\boldsymbol\epsilon_i}\dot{\boldsymbol\epsilon_i}\big)
++ \tfrac{\partial\mathbf G}{\partial t}`. Since :math:`\mathbf G` and
+:math:`\boldsymbol\nu` are themselves partial derivatives of
+:math:`\boldsymbol\Phi` (:eq:`rd-constraint-jacobian`), :math:`\boldsymbol\gamma`
+contains second partial derivatives of :math:`\boldsymbol\Phi`. It holds the
+terms that do not depend on the accelerations: terms quadratic in the body
+velocities, such as the centripetal acceleration of a joint point on a rotating
+body, and, for drives, the terms from the prescribed joint speed and
+acceleration. RigidDyn evaluates :math:`\boldsymbol\gamma` analytically for each
+basic constraint equation. In the equations of motion below,
+:math:`\boldsymbol\gamma` is replaced by :math:`\hat{\boldsymbol\gamma}`, which
+adds two stabilization terms (see :ref:`rd-theory-stabilization`).
 
 The reaction loads that the constraints apply to the bodies are
 :math:`-\mathbf G^T\boldsymbol\lambda`, where :math:`\boldsymbol\lambda` holds
@@ -162,10 +229,9 @@ Its two rows read as follows.
   the Newton–Euler equations :eq:`rd-unconstrained`, with the joint reaction
   loads added to the applied loads.
 * **Second row**, :math:`\mathbf G\dot{\mathbf V} = \hat{\boldsymbol\gamma}`:
-  the constraints differentiated twice in time. The accelerations must be such
-  that the joints stay assembled. The right-hand side contains the
-  velocity-dependent terms of that derivative, such as the centripetal
-  acceleration of a joint point on a rotating body, and two stabilization terms
+  the acceleration form :eq:`rd-constraint-acceleration` of the constraints.
+  The accelerations must be such that the joints stay assembled. The
+  right-hand side is :math:`\boldsymbol\gamma` plus two stabilization terms
   described in :ref:`rd-theory-stabilization`.
 
 The unknowns are the body accelerations :math:`\dot{\mathbf V}` and the
@@ -211,7 +277,9 @@ RigidDyn is an ordinary set of first-order equations
 :math:`\dot{\mathbf x} = \mathbf f(\mathbf x, \mathbf u)` with :math:`12N`
 states, like any other structural module. No extra unknowns are passed to the
 OpenFAST solver, and tight coupling, loose coupling, and linearization all work
-in the usual way.
+in the usual way. The one addition is the once-per-step projection described
+in :ref:`rd-theory-stabilization`, which, with tight coupling, the solver
+calls at the start of each time step, before the state prediction.
 
 If some joints are redundant (see :ref:`rd-redundant`), :math:`\mathbf S` is
 singular. The accelerations are still unique, but the multipliers are not. At
@@ -236,7 +304,7 @@ are always on and need no input.
 
    \hat{\boldsymbol\gamma} = \boldsymbol\gamma - 2\alpha\,\dot{\boldsymbol\Phi} - \beta^2\boldsymbol\Phi,
 
-where :math:`\boldsymbol\gamma` contains the velocity-dependent terms. The two
+where :math:`\boldsymbol\gamma` is defined in :eq:`rd-constraint-acceleration`. The two
 extra terms make each constraint error behave like a critically damped
 oscillator, :math:`\ddot\Phi + 2\alpha\dot\Phi + \beta^2\Phi = 0`, which
 returns to zero instead of growing. The gains are tied to the time step,
@@ -274,11 +342,45 @@ already below the tolerance. The velocities are then corrected once:
 
    \mathbf V \leftarrow \mathbf V - \mathbf M^{-1}\mathbf G^T\mathbf S^{-1}\left(\mathbf G\mathbf V - \boldsymbol\nu\right).
 
-Both corrections use the same matrices as :eq:`rd-schur`. Each is the smallest
-correction that satisfies the constraints (to first order), measured in a
-mass-weighted sense, so light bodies move more than heavy ones. The corrections
-are of the size of the error made in one step, so they are tiny in a
-well-resolved simulation.
+Both corrections come from the same small optimization problem. For the
+positions, a correction :math:`\Delta\mathbf q` changes the constraints by
+:math:`\mathbf G\,\Delta\mathbf q` to first order (the definition of
+:math:`\mathbf G` in :eq:`rd-constraint-jacobian`), so it removes the error if
+:math:`\boldsymbol\Phi + \mathbf G\,\Delta\mathbf q = \mathbf 0`. There are
+fewer independent constraint equations than body coordinates, so many corrections satisfy
+this. RigidDyn picks the one with the smallest mass-weighted size:
+
+.. math::
+   :label: rd-projection-problem
+
+   \min_{\Delta\mathbf q}\ \tfrac12\,\Delta\mathbf q^T\mathbf M\,\Delta\mathbf q
+   \quad\text{subject to}\quad
+   \boldsymbol\Phi + \mathbf G\,\Delta\mathbf q = \mathbf 0 .
+
+Its solution, found with Lagrange multipliers, is
+:math:`\Delta\mathbf q = -\mathbf M^{-1}\mathbf G^T\mathbf S^{-1}\boldsymbol\Phi`
+(:eq:`rd-projection-position`), with
+:math:`\mathbf S = \mathbf G\mathbf M^{-1}\mathbf G^T` as in :eq:`rd-schur`.
+Because :math:`\boldsymbol\Phi` is nonlinear in the positions and orientations,
+one correction removes the error only to first
+order. RigidDyn therefore repeats it, re-evaluating :math:`\boldsymbol\Phi` and
+:math:`\mathbf G` at the corrected pose each time (a Gauss–Newton iteration).
+
+For the velocities, the same problem with
+:math:`\min\tfrac12\,\Delta\mathbf V^T\mathbf M\,\Delta\mathbf V` subject to
+:math:`\mathbf G(\mathbf V + \Delta\mathbf V) - \boldsymbol\nu = \mathbf 0` gives
+:eq:`rd-projection-velocity` in the same way. The velocity constraint
+:eq:`rd-constraint-velocity` is linear in :math:`\mathbf V`, so one correction is
+exact and no iteration is needed. The velocity correction has a physical
+meaning: it is the velocity change caused by a set of joint impulses, and
+:math:`\tfrac12\,\Delta\mathbf V^T\mathbf M\,\Delta\mathbf V` is the kinetic
+energy of the correction, which is as small as possible.
+
+Both corrections use the same matrices as :eq:`rd-schur`, including the same
+independent subset of the constraint equations when some joints are
+redundant. The mass weighting makes light bodies move more than heavy ones.
+The corrections are of the size of the error made in one step, so they are
+tiny in a well-resolved simulation.
 
 The same projection makes the initial conditions consistent. The initial
 positions, orientations, and velocities in the input file need not satisfy the
@@ -291,11 +393,18 @@ rest. RigidDyn warns when the initial correction is noticeable (see
 :ref:`rd-initial-conditions`).
 
 With loose coupling and in the standalone driver, the projection is applied at
-the end of each step, before the outputs are computed. With tight coupling, it
-is applied at the start of the next step, to the converged state of the
-previous one. The loads that HydroDyn, MoorDyn, and the other modules computed
-during a step then stay consistent with the body motion they were computed
-for, and no extra solve is needed. The written outputs therefore include the
+the end of each step, before the outputs are computed, as part of RigidDyn's
+state update. With tight coupling, the OpenFAST solver integrates the states
+and never calls that update, so the projection is triggered through a
+dedicated call from the solver, in the same way as ElastoDyn's rotor-azimuth
+wrapping and BeamDyn's reference-frame update. It is applied at the start of
+the next step, to the converged state of the previous one, before the state
+prediction. It is not applied between the correction iterations, and the
+state derivatives RigidDyn returns to the solver never include it; within a
+step, the Baumgarte terms keep the constraint error small. Because the
+projection happens only between steps, the loads that HydroDyn, MoorDyn, and
+the other modules computed during a step stay consistent with the body motion
+they were computed for, and no extra solve is needed. The written outputs therefore include the
 constraint error accumulated in one step, which is very small in a
 well-resolved simulation. The output channels ``RDCnstrPos`` and
 ``RDCnstrVel`` report this error (see :ref:`rd-constraint-monitoring`).

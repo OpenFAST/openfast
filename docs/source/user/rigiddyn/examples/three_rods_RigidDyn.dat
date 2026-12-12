@@ -58,23 +58,23 @@ JointID  Mode     Value
 (-)      (-)      (deg/s | m/s | "speed file")
 ------- MODULE COUPLING (body RefPos points) ---------------------------------
 2              HDPRPBody   - Body whose RefPos drives the HydroDyn PRP (-)
-BodyID  HD     MD     ADsk
-(-)     (flag) (flag) (flag)
-1       True   False  False
-2       True   False  False
-3       True   False  False
+BodyID  HD     MD     ED
+(-)     (flag) (flag) (-)
+1       True   False  0
+2       True   False  0
+3       True   False  0
 ------- COUPLING MARKERS -------------------
 8              NMarker
-MarkerID BodyID  X          Y  Z  HD     MD     ADsk
-(-)      (-)     (m)        (m) (m) (flag) (flag) (flag)
-1        1       -13.75     0  0  True   False  False
-2        1       -4.633333333 0  0  True   False  False
-3        2       -4.533333333 0  0  True   False  False
-4        2       4.533333333 0  0  True   False  False
-5        3       4.633333333 0  0  True   False  False
-6        3       13.75      0  0  True   False  False
-7        1       -13.75     0  0  False  True   False
-8        3       13.75      0  0  False  True   False
+MarkerID BodyID  X          Y  Z  HD     MD     ED
+(-)      (-)     (m)        (m) (m) (flag) (flag) (-)
+1        1       -13.75     0  0  True   False  0
+2        1       -4.633333333 0  0  True   False  0
+3        2       -4.533333333 0  0  True   False  0
+4        2       4.533333333 0  0  True   False  0
+5        3       4.633333333 0  0  True   False  0
+6        3       13.75      0  0  True   False  0
+7        1       -13.75     0  0  False  True   0
+8        3       13.75      0  0  False  True   0
 ------- SENSORS ---------------------------------------------------------------
 0              NSensor
 ID  BodyID  X     Y     Z

@@ -195,7 +195,7 @@ reference point, and ``<RootName>.RD_Cpl1`` (HydroDyn) and
 ``<RootName>.RD_Cpl2`` (MoorDyn), with one node per coupling point. Each node
 carries the orientation of its body, and the loads applied at it. RigidDyn has
 no surface geometry; the HydroDyn and MoorDyn visualization shows the shape of
-the structure. The legacy VTK format (**VTK_type** = 4) is not supported.
+the structure.
 
 Linearization
 -------------

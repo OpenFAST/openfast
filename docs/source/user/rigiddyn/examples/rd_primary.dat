@@ -67,16 +67,16 @@ JointID  Mode     Value
  2       TABLE    "cart_speed.dat"
 ------- MODULE COUPLING (body RefPos points) ---------------------------------
 0              HDPRPBody   - Body whose RefPos drives the HydroDyn platform reference point (PRP) (-)
-BodyID  HD     MD     ADsk
-(-)     (flag) (flag) (flag)
- 1      False  False  False
- 2      False  False  False
- 3      False  False  False
- 4      False  False  False
+BodyID  HD     MD     ED
+(-)     (flag) (flag) (-)
+ 1      False  False  0
+ 2      False  False  0
+ 3      False  False  0
+ 4      False  False  0
 ------- COUPLING MARKERS (extra body-fixed coupling points) -------------------
 0              NMarker     - Number of extra coupling markers (-)
-MarkerID BodyID  X       Y      Z      HD     MD     ADsk
-(-)      (-)     (m)     (m)    (m)    (flag) (flag) (flag)
+MarkerID BodyID  X       Y      Z      HD     MD     ED
+(-)      (-)     (m)     (m)    (m)    (flag) (flag) (-)
 ------- SENSORS ---------------------------------------------------------------
 0              NSensor
 ID  BodyID  X     Y     Z

@@ -37,10 +37,13 @@ Simulation control
 This helps to locate an input error: the error is usually on the line after
 the last line in the echo file.
 
-**DT** (s) is the time step for loose coupling and the standalone driver. With
-tight coupling it is not used for time integration (:ref:`rd-usage-openfast`).
-"default" uses the OpenFAST global time step, or the time step in the driver
-input file for the standalone driver.
+**DT** (s) is RigidDyn's own integration time step with loose coupling
+(:ref:`rd-usage-openfast`). "default" uses the OpenFAST global time step. A
+numeric value must divide the global time step into an integer number of
+substeps. With tight coupling, OpenFAST integrates the RigidDyn states at the
+global time step, and **DT** is not used. In the standalone driver, the time
+step is set in the driver input file (:ref:`rd-usage-driver`); **DT** must
+then be "default" or equal to the driver time step.
 
 There are no solver or stabilization settings. The constraint stabilization is
 internal and needs no tuning.
@@ -150,15 +153,16 @@ Body2, like a tether or a link. **NAxial** is the number of axial springs. The
 columns **ID**, **Body1**, **X1** to **Z1**, **Body2**, and **X2** to **Z2** are
 as for bushings, followed by:
 
-==========  =========  ============================================================
+==========  =========  ===============================================================
 Column      Units      Description
-==========  =========  ============================================================
+==========  =========  ===============================================================
 K           (N/m)      Axial stiffness
 C           (N-s/m)    Axial damping, on the rate of change of length
 L0          (m)        Unstretched length. A negative value uses the distance between
-                       the two points in the reference configuration
+                       the two points in the reference configuration. Zero is a
+                       valid unstretched length for an idealized zero-length spring
 TensOnly    (flag)     TRUE: the line carries tension only (no compression)
-==========  =========  ============================================================
+==========  =========  ===============================================================
 
 The tension is :math:`K(L - L_0) + C\,\dot L`, where :math:`L` is the current
 distance between the points. The two points must not coincide in the
@@ -313,12 +317,11 @@ and loads with the bodies. See :ref:`rd-coupling` for how to choose them.
 reference point (PRP). It is required, between 1 and **NBody**, when any body
 or marker is coupled to HydroDyn. Otherwise it may be 0.
 
-The table that follows has one row per body, with the flags **HD**, **MD**, and
-**ADsk**. A TRUE flag makes the body's reference point a coupling point for
-HydroDyn (**HD**) or MoorDyn (**MD**). The **ADsk** column is a placeholder
-for a rotor aerodynamics coupling, which is not yet supported. It must be FALSE.
-Coupling to AeroDyn is planned first. The columns of this table and of the
-coupling markers table will change when rotor coupling is added.
+The table that follows has one row per body, with the flags **HD** and **MD**
+and the integer **ED**. A TRUE flag makes the body's reference point a coupling
+point for HydroDyn (**HD**) or MoorDyn (**MD**). **ED** is reserved for
+coupling to ElastoDyn, which is planned next: 0 means not coupled, and *k*
+will couple the point to ElastoDyn rotor *k*. It must be 0 for now.
 
 Coupling markers
 ~~~~~~~~~~~~~~~~
@@ -326,9 +329,9 @@ Coupling markers
 Coupling markers are extra coupling points rigidly attached to a body.
 **NMarker** is the number of markers. Each row has a **MarkerID** (positive, unique),
 the **BodyID** (1 to **NBody**), the marker location **X**, **Y**, **Z** (m),
-and the flags **HD**, **MD**, and **ADsk** as in the module coupling table. A
-body may couple to a module through markers only, with its reference point
-flag set to FALSE.
+and **HD**, **MD**, and **ED** as in the module coupling table. A body may
+couple to a module through markers only, with its reference point flag set to
+FALSE.
 
 Sensors
 ~~~~~~~

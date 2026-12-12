@@ -18,8 +18,8 @@ aligned. The joint loads are the forces needed to satisfy these equations.
 The equations are solved for the accelerations at every time step, so small
 errors in the joint positions and velocities ("drift") can build up over
 time. RigidDyn removes this drift at every time step by moving the bodies back
-onto the joints (a projection), and adds a light internal stabilization within
-the step. This needs no user settings. The remaining error is reported by the
+onto the joints (a projection). With tight coupling, it also adds a light
+internal stabilization within the step. This needs no user settings. The remaining error is reported by the
 ``RDCnstrPos`` and ``RDCnstrVel`` outputs (:ref:`rd-constraint-monitoring`).
 
 Bodies must have mass
