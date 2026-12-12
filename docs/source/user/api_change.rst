@@ -65,11 +65,21 @@ model is present (``PotMod=0``). The previous ``WaveDisp=0`` behavior is recover
 ``ExctnDisp=0``. With ``WaveDisp=1``, the exact instantaneous displaced position and orientation are used, including
 the vertical displacement, which was previously ignored unless ``WaveStMod>0``.
 
+A new experimental rigid multibody module, RigidDyn, has been added; see :ref:`RigidDyn`.
+It is selected with ``CompElast=4`` in the main OpenFAST input file, and the RigidDyn
+input file is given in ``EDFile``. RigidDyn is designed for systems that do not need the
+elastic horizontal-axis turbine model of ElastoDyn, such as floating bodies and
+articulated mechanisms coupled to HydroDyn and MoorDyn. It has no rotor, so it requires
+``NRotors=0``, which is allowed only with RigidDyn.
+
 ============================================= ======== ==================== ==========================================================================================================================================================================================================================================================================================================
 Modified in OpenFAST `5.1.0`                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 Module                                        Line     Flag Name            Example Value
 ============================================= ======== ==================== ==========================================================================================================================================================================================================================================================================================================
+OpenFAST                                      19       NRotors              1     NRotors        - Number of rotors in turbine (-) [0 only with CompElast=4]
+OpenFAST                                      20       CompElast            1     CompElast      - Compute structural dynamics (switch) {1=ElastoDyn; 2=ElastoDyn + BeamDyn for blades; 3=Simplified ElastoDyn; 4=RigidDyn}
+OpenFAST                                      43       EDFile               "ElastoDyn.dat"   EDFile - Name of file containing ElastoDyn, Simplified-ElastoDyn, or RigidDyn input parameters (quoted string)
 HydroDyn                                      7        ExctnDisp            0     ExctnDisp      - Method of computing Wave Excitation {0: use undisplaced position, 1: use displaced position, 2: use low-pass filtered displaced position} [used by potential flow when PotMod=1, ExctnMod>0, and SeaState's WaveMod>0; also used by strip theory when WaveDisp=0] (switch)
 HydroDyn                                      8        ExctnCutOff          0.01  ExctnCutOff    - Cutoff (corner) frequency of the low-pass time-filtered displaced position (Hz) [>0.0; only used when ExctnDisp=2]
 HydroDyn                                      \*       WaveDisp             0   WaveDisp       - Method of displacing strip-theory members and joints {0: use potential-flow consistent displacement, 1: use exact instantaneous displacement} (switch)

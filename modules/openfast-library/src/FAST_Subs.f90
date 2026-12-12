@@ -40,6 +40,7 @@ MODULE FAST_Subs
    use InflowWind, only: InflowWind_Init
    use MAP, only: MAP_Init, MAP_Restart
    use SED, only: SED_Init
+   use RigidDyn, only: RD_Init
    use MoorDyn, only: MD_Init
    use FEAMooring, only: FEAM_Init
    use OrcaFlexInterface, only: Orca_Init
@@ -76,7 +77,7 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
    Turbine%TurbID = TurbID
 
    CALL FAST_InitializeAll( t_initial, Turbine%m_Glue, Turbine%p_FAST, Turbine%y_FAST, Turbine%m_FAST, &
-               Turbine%ED, Turbine%SED, Turbine%BD, Turbine%SrvD, Turbine%AD, Turbine%ADsk, Turbine%ExtLd, Turbine%IfW, Turbine%ExtInfw, &
+               Turbine%ED, Turbine%SED, Turbine%RD, Turbine%BD, Turbine%SrvD, Turbine%AD, Turbine%ADsk, Turbine%ExtLd, Turbine%IfW, Turbine%ExtInfw, &
                Turbine%SeaSt, Turbine%HD, Turbine%SD, Turbine%ExtPtfm, Turbine%MAP, Turbine%FEAM, Turbine%MD, Turbine%Orca, &
                Turbine%IceF, Turbine%IceD, Turbine%SlD, CompAeroMaps, ErrStat, ErrMsg, InFile, ExternInitData )
    if(ErrStat >= AbortErrLev) return
@@ -105,7 +106,7 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
 END SUBROUTINE FAST_InitializeAll_T
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Routine to call Init routine for each module. This routine sets all of the init input data for each module.
-SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SED, BD, SrvD, AD, ADsk, ExtLd, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, &
+SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SED, RD, BD, SrvD, AD, ADsk, ExtLd, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, &
                                MAPp, FEAM, MD, Orca, IceF, IceD, SlD, CompAeroMaps, ErrStat, ErrMsg, InFile, ExternInitData )
 
    use ElastoDyn_Parameters, only: Method_RK4
@@ -118,6 +119,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    TYPE(ElastoDyn_Data),     INTENT(INOUT) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(INOUT) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(INOUT) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(INOUT) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(INOUT) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(INOUT) :: AD                  !< AeroDyn data
@@ -327,8 +329,55 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
         
       ! Save number of blades
       p_FAST%RotNumBld(1) = Init%OutData_SED%NumBl
-      
-   case default ! ElastoDyn
+
+   case (Module_RD) ! RigidDyn
+
+      allocate(RD%Input       (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("RD%Input")) return
+      allocate(RD%InputTimes  (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%InputTimes")) return
+      allocate(RD%x           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%x")) return
+      allocate(RD%xd          (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%xd")) return
+      allocate(RD%z           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%z")) return
+      allocate(RD%OtherSt     (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%OtherSt")) return
+
+      Init%InData_RD%InputFile    = p_FAST%EDFile(1)
+      Init%InData_RD%RootName     = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_RD))
+      Init%InData_RD%UseInputFile = .true.
+      Init%InData_RD%Gravity      = p_FAST%Gravity
+      Init%InData_RD%Linearize    = p_FAST%Linearize
+      Init%InData_RD%TightCoupled = p_FAST%ModCoupling /= LooseCoupling
+
+      ! Call module initialization routine
+      dt_module = p_FAST%DT
+      CALL RD_Init( Init%InData_RD, RD%Input(1), RD%p, RD%x(STATE_CURR), RD%xd(STATE_CURR), RD%z(STATE_CURR), RD%OtherSt(STATE_CURR), &
+                    RD%y, RD%m, dt_module, Init%OutData_RD, ErrStat2, ErrMsg2 )
+      if (Failed()) return
+
+      ! Bodies coupled to a disabled module would get no loads from it; an enabled module with no coupled body
+      ! exchanges no loads with RigidDyn
+      if (RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro /= Module_HD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to HydroDyn, but CompHydro = 0.', ErrStat, ErrMsg, RoutineName)
+      if (RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring /= Module_MD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to MoorDyn, but CompMooring /= 3.', ErrStat, ErrMsg, RoutineName)
+      if (ErrStat >= AbortErrLev) return
+      ! (written to screen: warnings returned from FAST_InitializeAll are overwritten by FAST_InitMappings)
+      if (.not. RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro == Module_HD) &
+         call WrScr(' Warning: HydroDyn is enabled, but no RigidDyn body or marker couples to it.')
+      if (.not. RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring == Module_MD) &
+         call WrScr(' Warning: MoorDyn is enabled, but no RigidDyn body or marker couples to it.')
+
+      ! Add module to array of modules, return if errors occurred
+      CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
+                        Init%OutData_RD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
+      if (Failed()) return
+
+      ! Initial pose of the body driving the HydroDyn PRP (surge, sway, heave, and ZYX Euler angles), for HD and MD initialization
+      if (Init%OutData_RD%HDPRPBody > 0) then
+         p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
+      else
+         p_FAST%PlatformPosInit = 0.0_DbKi
+      end if
+
+   case (Module_ED, Module_BD) ! ElastoDyn
       
       ! Allocate module data arrays
       allocate(ED%Input       (InputAryLB:InputAryUB, p_FAST%NRotors), stat=ErrStat2); if (FailedAlloc("ED%Input")) return
@@ -521,6 +570,10 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
             Init%InData_IfW%RadAvg = Init%InData_IfW%RadAvg + TwoNorm(BD%y(k)%BldMotion%Position(:,1) - BD%y(k)%BldMotion%Position(:,BD%y(k)%BldMotion%Nnodes))
          end do
          Init%InData_IfW%RadAvg = Init%InData_IfW%RadAvg / p_FAST%NumBD
+      case (Module_RD)
+         ! No rotor: no hub for the lidar
+         Init%InData_IfW%LidarEnabled = .false.
+         Init%InData_IfW%HubPosition = 0.0_ReKi
       end select
 
       ! MHK: shift hub position from MSL frame to seabed frame for InflowWind
@@ -1071,7 +1124,8 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
             Init%InData_HD%PlatformPos = 0.0
          endif
       else
-         Init%InData_HD%PlatformPos = Init%OutData_ED(1)%PlatformPos
+         ! No substructure: single rotor, platform position from ED or RD
+         Init%InData_HD%PlatformPos = p_FAST%PlatformPosInit
       end if
 
       ! If VTK output requested, set VisMeshes to true
@@ -1186,6 +1240,15 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
       ! Assign the seastate pointer here
       Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
+
+      ! RigidDyn: the coupled objects may sit on different bodies, so pass the MD coupling mesh at its initial pose
+      ! instead of relying on the single platform pose in PtfmInit
+      if (allocated(RD%Input)) then
+         if (RD%y%CplMotion(RD_Cpl_MD)%Committed) then
+            call MeshCopy(RD%y%CplMotion(RD_Cpl_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+            if (Failed()) return
+         end if
+      end if
 
       ! Call module initialization routine
       dt_module = p_FAST%DT
@@ -1530,11 +1593,11 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    if ( p_FAST%WrVTK > VTK_None ) then
       ! TODO: support multiple ElastoDyns
       if (allocated(Init%OutData_ED)) then
-         call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD, ED, SED, BD, AD, HD, ErrStat2, ErrMsg2)
+         call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD, ED, SED, RD, BD, AD, HD, ErrStat2, ErrMsg2)
       else
          call SetVTKParameters(p_FAST, InitOutData_SED=Init%OutData_SED, InitOutData_AD=Init%OutData_AD, &
                                InitOutData_SeaSt=Init%OutData_SeaSt, InitOutData_HD=Init%OutData_HD, &
-                               ED=ED, SED=SED, BD=BD, AD=AD, HD=HD, ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+                               ED=ED, SED=SED, RD=RD, BD=BD, AD=AD, HD=HD, ErrStat=ErrStat2, ErrMsg=ErrMsg2)
       end if
          call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
    end if
@@ -1842,6 +1905,7 @@ SUBROUTINE FAST_Init( p, m_FAST, y_FAST, t_initial, InputFile, ErrStat, ErrMsg, 
    y_FAST%Module_Ver( Module_ExtInfw)%Name = 'ExternalInflow integration'
    y_FAST%Module_Ver( Module_ED     )%Name = 'ElastoDyn'
    y_FAST%Module_Ver( Module_SED    )%Name = 'Simplified-ElastoDyn'
+   y_FAST%Module_Ver( Module_RD     )%Name = 'RigidDyn'
    y_FAST%Module_Ver( Module_BD     )%Name = 'BeamDyn'
    y_FAST%Module_Ver( Module_AD     )%Name = 'AeroDyn'
    y_FAST%Module_Ver( Module_ADsk   )%Name = 'AeroDisk'
@@ -1864,6 +1928,7 @@ SUBROUTINE FAST_Init( p, m_FAST, y_FAST, t_initial, InputFile, ErrStat, ErrMsg, 
    y_FAST%Module_Abrev( Module_ExtInfw) = 'ExtInfw'
    y_FAST%Module_Abrev( Module_ED     ) = 'ED'
    y_FAST%Module_Abrev( Module_SED    ) = 'SED'
+   y_FAST%Module_Abrev( Module_RD     ) = 'RD'
    y_FAST%Module_Abrev( Module_BD     ) = 'BD'
    y_FAST%Module_Abrev( Module_AD     ) = 'AD'
    y_FAST%Module_Abrev( Module_ADsk   ) = 'ADsk'
@@ -2032,7 +2097,7 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    IF ( p%n_ChkptTime < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'ChkptTime must be greater than 0 seconds.', ErrStat, ErrMsg, RoutineName )
    IF ( p%KMax        < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'KMax must be greater than 0.', ErrStat, ErrMsg, RoutineName )
 
-   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn) or 2 (BeamDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), 3 (Simplified-ElastoDyn), or 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompAero    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompAero must be 0 (None), 1 (AeroDisk), 2 (AeroDyn), or 3 (ExtLoads).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompServo   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompServo must be 0 (None) or 1 (ServoDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompSeaSt   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSeaSt must be 0 (None) or 1 (SeaState).', ErrStat, ErrMsg, RoutineName )
@@ -2071,6 +2136,36 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
       if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
    endif
 
+   ! A turbine without a rotor is only possible with RigidDyn
+   if (p%NRotors == 0 .and. p%CompElast /= Module_RD) call SetErrStat( ErrID_Fatal, 'NRotors == 0 requires CompElast == 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
+
+   ! RigidDyn replaces the turbine structure with rigid bodies: no rotor, tower, or substructure
+   if (p%CompElast == Module_RD) then
+      ! AeroDyn/AeroDisk/ExtLoads attach to the ED rotor, nacelle and tower meshes; RD has none (the RD AeroDisk coupling mesh exists but is not mapped yet)
+      if (p%CompAero /= Module_None)      call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an aerodynamics module.  Set CompAero == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! ServoDyn controls and StCs act on ED rotor, nacelle, tower and platform quantities
+      if (p%CompServo /= Module_None)     call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ServoDyn.  Set CompServo == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! SubDyn/ExtPtfm connect to the ED platform reference point; RD bodies already model the platform
+      if (p%CompSub /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with SubDyn or ExtPtfm.  Set CompSub == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! IceFloe/IceDyn require SubDyn, which is rejected above
+      if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! MAP++, FEAMooring and OrcaFlex take one platform pose (ED PlatformPtMesh); only MoorDyn maps to RD's coupling points
+      if (p%CompMooring /= Module_None .and. p%CompMooring /= Module_MD) &
+                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) can only be used with MoorDyn.  Set CompMooring == 0 or 3, or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! ExtInfw exchanges velocities at the ED/AD rotor and tower points with an external CFD code
+      if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! RD has no rotor, so no rotor-indexed module instances (ED, BD, AD, SrvD) should be set up
+      if (p%NRotors /= 0)                 call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) has no rotor.  Set NRotors == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! MHK options (rotor buoyancy, cavitation check, submerged rotor inflow) assume an ED/AD rotor
+      if (p%MHK /= MHK_None)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an MHK turbine.  Set MHK == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! FAST.Farm needs the hub position and rotor-disk quantities from ED/AD
+      if (p%FarmIntegration)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName )
+      ! CalcSteady trims rotor speed and blade pitch using ED rotor states
+      if (p%CalcSteady)                   call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with CalcSteady.  Set CalcSteady == False or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! The old VTK writer reads the ED input meshes directly
+      if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
+                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with the old VTK format.  Set VTK_type /= 4 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   endif
    IF (p%CompMooring == Module_Orca .and. p%CompSub /= Module_None) CALL SetErrStat( ErrID_Fatal, 'SubDyn and ExtPtfm cannot be used if OrcaFlex is used. Set CompSub = 0 or CompMooring < 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
 
 
@@ -2265,7 +2360,10 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    IF ( p_FAST%CompElast == Module_SED )  THEN
       y_FAST%Module_Ver( Module_SED ) = Init%OutData_SED%Ver
       y_FAST%FileDescLines(2) = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_SED )  ))
-   ELSE
+   ELSE IF ( p_FAST%CompElast == Module_RD )  THEN
+      y_FAST%Module_Ver( Module_RD ) = Init%OutData_RD%Ver
+      y_FAST%FileDescLines(2) = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_RD )  ))
+   ELSE IF ( allocated(Init%OutData_ED) )  THEN
       y_FAST%Module_Ver( Module_ED ) = Init%OutData_ED(1)%Ver
       y_FAST%FileDescLines(2) = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_ED )  ))
    END IF
@@ -2368,6 +2466,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       end do
    end if
    if (allocated(Init%OutData_SED%WriteOutputHdr))       y_FAST%numOuts(Module_SED)       = size(Init%OutData_SED%WriteOutputHdr)
+   if (allocated(Init%OutData_RD%WriteOutputHdr))        y_FAST%numOuts(Module_RD)        = size(Init%OutData_RD%WriteOutputHdr)
    if (allocated(Init%OutData_IfW%WriteOutputHdr))       y_FAST%numOuts(Module_IfW)       = size(Init%OutData_IfW%WriteOutputHdr)
    if (allocated(Init%OutData_ExtInfw%WriteOutputHdr))   y_FAST%numOuts(Module_ExtInfw)   = size(Init%OutData_ExtInfw%WriteOutputHdr)
    if (allocated(Init%OutData_ADsk%WriteOutputHdr))      y_FAST%numOuts(Module_ADsk)      = size(Init%OutData_ADsk%WriteOutputHdr)
@@ -2477,6 +2576,13 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    do i = 1, y_FAST%numOuts(Module_SED) 
       y_FAST%ChannelNames(indxNext) = Init%OutData_SED%WriteOutputHdr(i)
       y_FAST%ChannelUnits(indxNext) = Init%OutData_SED%WriteOutputUnt(i)
+      indxNext = indxNext + 1
+   end do
+
+   ! RigidDyn
+   do i = 1, y_FAST%numOuts(Module_RD)
+      y_FAST%ChannelNames(indxNext) = Init%OutData_RD%WriteOutputHdr(i)
+      y_FAST%ChannelUnits(indxNext) = Init%OutData_RD%WriteOutputUnt(i)
       indxNext = indxNext + 1
    end do
 
@@ -2932,14 +3038,14 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    CALL ReadVar( UnIn, InputFile, p%NRotors, "NRotors", "Number of rotors on turbine (-)", ErrStat2, ErrMsg2, UnEc)
    if (Failed()) return
 
-      ! Return error if NRotors < 1
-   if (p%NRotors < 1) then
-      call SetErrStat(ErrID_Fatal, "NRotors must be >= 1", ErrStat, ErrMsg, RoutineName)
+      ! Return error if NRotors < 0 (NRotors = 0 is only valid with RigidDyn; checked in ValidateInputData)
+   if (p%NRotors < 0) then
+      call SetErrStat(ErrID_Fatal, "NRotors must be >= 0", ErrStat, ErrMsg, RoutineName)
       return
    end if
 
       ! CompElast - Compute structural dynamics (switch) {1=ElastoDyn; 2=ElastoDyn + BeamDyn for blades}:
-   CALL ReadVar( UnIn, InputFile, p%CompElast, "CompElast", "Compute structural dynamics (switch) {1=ElastoDyn; 2=ElastoDyn + BeamDyn for blades; 3=Simplified-ElastoDyn}", ErrStat2, ErrMsg2, UnEc)
+   CALL ReadVar( UnIn, InputFile, p%CompElast, "CompElast", "Compute structural dynamics (switch) {1=ElastoDyn; 2=ElastoDyn + BeamDyn for blades; 3=Simplified-ElastoDyn; 4=RigidDyn}", ErrStat2, ErrMsg2, UnEc)
    if (Failed()) return
 
       ! immediately convert to values used inside the code:
@@ -2950,6 +3056,8 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
       p%CompElast = Module_BD
    case (3)
       p%CompElast = Module_SED
+   case (4)
+      p%CompElast = Module_RD
    case default
       p%CompElast = Module_Unknown
    end select
@@ -3151,10 +3259,11 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
 
    !---------------------- INPUT FILES ---------------------------------------------
 
-      ! Allocate file path arrays that depend on number of rotors
-   call AllocAry(p%EDFile, p%NRotors, "p%EDFile", ErrStat2, ErrMsg2); if (Failed()) return
-   call AllocAry(p%BDBldFile, MaxBladesBD, p%NRotors, "p%BDBldFile", ErrStat2, ErrMsg2); if (Failed()) return
-   call AllocAry(p%ServoFile, p%NRotors, "p%ServoFile", ErrStat2, ErrMsg2); if (Failed()) return
+      ! Allocate file path arrays that depend on number of rotors (at least one: the first set is always read,
+      ! and with NRotors = 0 EDFile(1) holds the RigidDyn input file)
+   call AllocAry(p%EDFile, max(1, p%NRotors), "p%EDFile", ErrStat2, ErrMsg2); if (Failed()) return
+   call AllocAry(p%BDBldFile, MaxBladesBD, max(1, p%NRotors), "p%BDBldFile", ErrStat2, ErrMsg2); if (Failed()) return
+   call AllocAry(p%ServoFile, max(1, p%NRotors), "p%ServoFile", ErrStat2, ErrMsg2); if (Failed()) return
 
       ! Read section header
    CALL ReadCom( UnIn, InputFile, 'Section Header: Input Files', ErrStat2, ErrMsg2, UnEc )
@@ -3840,7 +3949,7 @@ CONTAINS
 END SUBROUTINE FAST_ReadSteadyStateFile
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine sets up the information needed for plotting VTK surfaces.
-SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData_AD, InitOutData_SeaSt, InitOutData_HD, ED, SED, BD, AD, HD, ErrStat, ErrMsg)
+SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData_AD, InitOutData_SeaSt, InitOutData_HD, ED, SED, RD, BD, AD, HD, ErrStat, ErrMsg)
 
    TYPE(FAST_ParameterType),     INTENT(INOUT) :: p_FAST           !< The parameters of the glue code
    TYPE(ED_InitOutputType), OPTIONAL, INTENT(IN) :: InitOutData_ED  !< The initialization output from structural dynamics module
@@ -3850,6 +3959,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    TYPE(HydroDyn_InitOutputType),INTENT(INOUT) :: InitOutData_HD   !< The initialization output from HydroDyn
    TYPE(ElastoDyn_Data), TARGET, INTENT(IN   ) :: ED               !< ElastoDyn data
    TYPE(SED_Data),        TARGET, INTENT(IN   ) :: SED              !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),   TARGET, INTENT(IN   ) :: RD              !< RigidDyn data
    TYPE(BeamDyn_Data),           INTENT(IN   ) :: BD               !< BeamDyn data
    TYPE(AeroDyn_Data),           INTENT(IN   ) :: AD               !< AeroDyn data
    TYPE(HydroDyn_Data),          INTENT(IN   ) :: HD               !< HydroDyn data
@@ -3898,6 +4008,8 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    ! determine number of blades
    if (p_FAST%CompElast == Module_SED) then
       NumBl = InitOutData_SED%NumBl
+   else if (p_FAST%CompElast == Module_RD) then
+      NumBl = 0
    else
       NumBl = InitOutData_ED%NumBl
    endif
@@ -3906,16 +4018,27 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    p_FAST%VTK_Surface%NumSectors = 25
 
    ! Get radius for ground (blade length + hub radius):
-   if ( p_FAST%CompElast == Module_BD ) then
+   ! Defaults: no hub, 10 m ground radius (no rotor, or unknown CompElast)
+   HubRad = 0.0_SiKi
+   BladeLength = 10.0_SiKi
+   select case (p_FAST%CompElast)
+   case (Module_BD)
       BladeLength = TwoNorm(BD%y(1)%BldMotion%Position(:,1) - BD%y(1)%BldMotion%Position(:,BD%y(1)%BldMotion%Nnodes))
       HubRad = InitOutData_ED%HubRad
-   else if ( p_FAST%CompElast == Module_SED ) then
+   case (Module_SED)
       BladeLength = InitOutData_SED%BladeLength
       HubRad = InitOutData_SED%HubRad
-   else
+   case (Module_RD)
+      ! No rotor: widen the ground disc to cover the initial body positions
+      if (RD%y%BodyMotion%Committed) then
+         do k = 1, RD%y%BodyMotion%NNodes
+            BladeLength = max(BladeLength, real(TwoNorm(RD%y%BodyMotion%Position(1:2,k) + RD%y%BodyMotion%TranslationDisp(1:2,k) - p_FAST%TurbinePos(1:2)), SiKi))
+         end do
+      end if
+   case (Module_ED)
       BladeLength = InitOutData_ED%BladeLength
       HubRad = InitOutData_ED%HubRad
-   end if
+   end select
    p_FAST%VTK_Surface%HubRad    = HubRad
    p_FAST%VTK_Surface%GroundRad = BladeLength + HubRad
 
@@ -3940,6 +4063,9 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    !........................................................................................................
    ! We don't use the rest of this routine for stick-figure output
    if (p_FAST%VTK_Type /= VTK_Surf) return
+
+   ! Turbine surfaces (nacelle, tower, blades); RigidDyn has none
+   if (p_FAST%CompElast /= Module_RD) then
    !........................................................................................................
 
       ! we're going to create a box using these dimensions
@@ -4080,6 +4206,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
       END DO
    END IF
 
+   end if ! CompElast /= Module_RD
 
    !.......................
    ! wave elevation
@@ -4896,7 +5023,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
 
    ! Write module output to file
    CALL WriteOutputToFile(n_t_global_next, t_initial, Turbine%p_FAST, &
-                          Turbine%y_FAST, Turbine%ED, Turbine%SED, Turbine%BD, &
+                          Turbine%y_FAST, Turbine%ED, Turbine%SED, Turbine%RD, Turbine%BD, &
                           Turbine%AD, Turbine%ADsk, Turbine%IfW, Turbine%ExtInfw, &
                           Turbine%SeaSt, Turbine%HD, Turbine%SD, &
                           Turbine%ExtPtfm, Turbine%SrvD, Turbine%MAP, &
@@ -4908,7 +5035,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
       ! turn off VTK output when
    if (Turbine%p_FAST%WrVTK == VTK_InitOnly) then
       call WriteVTK(t_initial, Turbine%p_FAST, Turbine%y_FAST,  &
-                    Turbine%ED, Turbine%SED, Turbine%BD, Turbine%AD, &
+                    Turbine%ED, Turbine%SED, Turbine%RD, Turbine%BD, Turbine%AD, &
                     Turbine%IfW, Turbine%ExtInfw, Turbine%SeaSt, Turbine%HD, &
                     Turbine%SD, Turbine%ExtPtfm, Turbine%SrvD, Turbine%MAP, &
                     Turbine%FEAM, Turbine%MD, Turbine%Orca, Turbine%IceF, Turbine%IceD, Turbine%SlD)
@@ -5034,6 +5161,8 @@ SUBROUTINE FAST_Reset_SubStep_T(t_initial, n_t_global, n_timesteps, Turbine, Err
             Turbine%BD%InputTimes(:, ModData%Ins) = InputTimes
          case (Module_ED)
             Turbine%ED%InputTimes(:, ModData%Ins) = InputTimes
+         case (Module_RD)
+            Turbine%RD%InputTimes = InputTimes
          case (Module_ExtPtfm)
             Turbine%ExtPtfm%InputTimes = InputTimes
          case (Module_FEAM)
@@ -5200,7 +5329,7 @@ SUBROUTINE FAST_Solution_T(t_initial, n_t_global, Turbine, ErrStat, ErrMsg )
    ! Write output data to file
    !----------------------------------------------------------------------------
 
-   call WriteOutputToFile(n_t_global_next, t_global_next, Turbine%p_FAST, Turbine%y_FAST, Turbine%ED, Turbine%SED, Turbine%BD, &
+   call WriteOutputToFile(n_t_global_next, t_global_next, Turbine%p_FAST, Turbine%y_FAST, Turbine%ED, Turbine%SED, Turbine%RD, Turbine%BD, &
                           Turbine%AD, Turbine%ADsk, Turbine%IfW, Turbine%ExtInfw, Turbine%SeaSt, Turbine%HD, Turbine%SD, &
                           Turbine%ExtPtfm, Turbine%SrvD, Turbine%MAP, Turbine%FEAM, Turbine%MD, Turbine%Orca, &
                           Turbine%IceF, Turbine%IceD, Turbine%SlD, ErrStat2, ErrMsg2)
@@ -5380,7 +5509,7 @@ SUBROUTINE FAST_WriteOutput_T(t_initial, n_t_global, Turbine, ErrStat, ErrMsg )
    !----------------------------------------------------------------------------
 
    call WriteOutputToFile(n_t_global, t_global, Turbine%p_FAST, Turbine%y_FAST, &
-                          Turbine%ED, Turbine%SED, Turbine%BD, Turbine%AD, Turbine%ADsk, Turbine%IfW, Turbine%ExtInfw, &
+                          Turbine%ED, Turbine%SED, Turbine%RD, Turbine%BD, Turbine%AD, Turbine%ADsk, Turbine%IfW, Turbine%ExtInfw, &
                           Turbine%SeaSt, Turbine%HD, Turbine%SD, Turbine%ExtPtfm, &
                           Turbine%SrvD, Turbine%MAP, Turbine%FEAM, Turbine%MD, Turbine%Orca, &
                           Turbine%IceF, Turbine%IceD, Turbine%SlD, ErrStat2, ErrMsg2)
@@ -5420,7 +5549,7 @@ END FUNCTION NeedWriteOutput
 !> This routine determines if it's time to write to the output files--based on a previous call to fast_subs::needwriteoutput--, and
 !! calls the routine to write to the files with the output data. It should be called after all the output solves for a given time
 !! have been completed, and assumes y_FAST\%WriteThisStep has been set.
-SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, BD, AD, ADsk, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, &
+SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, ADsk, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, &
                              SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD, ErrStat, ErrMsg)
 !...............................................................................................................................
    INTEGER(IntKi),           INTENT(IN   ) :: n_t_global          !< Current global time step
@@ -5430,6 +5559,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, BD, 
 
    TYPE(ElastoDyn_Data),     INTENT(IN   ) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(IN   ) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(IN   ) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(IN   ) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(IN   ) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(IN   ) :: AD                  !< AeroDyn data
@@ -5464,7 +5594,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, BD, 
 
          ! Generate glue-code output file
          CALL WrOutputLine(t_global, p_FAST, y_FAST, IfW%y%WriteOutput, ExtInfw%y%WriteOutput, &
-                           ED%y, SED%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
+                           ED%y, SED%y%WriteOutput, RD%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
                            HD%y%WriteOutput, SD%y%WriteOutput, ExtPtfm%y%WriteOutput, MAPp%y%WriteOutput, &
                            FEAM%y%WriteOutput, MD%y%WriteOutput, Orca%y%WriteOutput, IceF%y%WriteOutput, &
                            IceD%y, SlD%y%WriteOutput, BD%y, ErrStat, ErrMsg )
@@ -5473,7 +5603,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, BD, 
       ! Write visualization data (and also note that we're ignoring any errors that occur doing so)
    IF ( p_FAST%WrVTK == VTK_Animate ) THEN
       IF ( MOD( n_t_global, p_FAST%n_VTKTime ) == 0 ) THEN
-         call WriteVTK(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+         call WriteVTK(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
       END IF
    END IF
 
@@ -5481,7 +5611,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, BD, 
 END SUBROUTINE WriteOutputToFile
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes the module output to the primary output file(s).
-SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput,&
+SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput,&
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, ErrStat, ErrMsg)
 
    IMPLICIT                        NONE
@@ -5496,6 +5626,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtInfwOutput(:)                   !< ExternalInflow WriteOutput values
    TYPE(ED_OutputType),      INTENT(IN)    :: y_ED(:)                            !< ElastoDyn output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SEDOutput(:)                       !< Simplified-ElastoDyn WriteOutput values
+   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: RDOutput(:)                        !< RigidDyn WriteOutput values
    TYPE(AD_OutputType),      INTENT(IN)    :: y_AD                               !< AeroDyn outputs (WriteOutput values are subset of allocated Rotors)
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ADskOutput(:)                      !< AeroDisk WriteOutput values
    TYPE(SrvD_OutputType),    INTENT(IN)    :: y_SrvD(:)                          !< ServoDyn output data
@@ -5525,7 +5656,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    ErrStat = ErrID_None
    ErrMsg  = ''
 
-   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput, &
+   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput, &
                       MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    IF (p_FAST%WrTxtOutFile) THEN
@@ -5588,6 +5719,7 @@ SUBROUTINE FillOutputAry_T(T, Outputs)
                       T%ExtInfw%y%WriteOutput, &
                       T%ED%y, &
                       T%SED%y%WriteOutput, &
+                      T%RD%y%WriteOutput, &
                       T%AD%y, &
                       T%ADsk%y%WriteOutput, &
                       T%SrvD%y, &
@@ -5609,7 +5741,7 @@ END SUBROUTINE FillOutputAry_T
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine concatenates all of the WriteOutput values from the module Output into one array to be written to the FAST
 !! output file.
-SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput, &
+SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, SDOutput, ExtPtfmOutput, &
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    TYPE(FAST_ParameterType), INTENT(IN)    :: p_FAST                             !< Glue-code simulation parameters
@@ -5619,6 +5751,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtInfwOutput(:)                   !< ExternalInflow WriteOutput values
    TYPE(ED_OutputType),      INTENT(IN)    :: y_ED(:)                            !< ElastoDyn WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SEDOutput(:)                       !< Simplified-ElastoDyn WriteOutput values
+   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: RDOutput(:)                        !< RigidDyn WriteOutput values
    TYPE(AD_OutputType),      INTENT(IN)    :: y_AD                               !< AeroDyn outputs (WriteOutput values are subset of allocated Rotors)
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ADskOutput(:)                      !< AeroDisk WriteOutput values
    TYPE(SrvD_OutputType),    INTENT(IN)    :: y_SrvD(:)                          !< ServoDyn output data
@@ -5677,6 +5810,12 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
       if (y_FAST%numOuts(Module_SED) > 0) then
          IndexLast = IndexNext + size(SEDOutput) - 1
          OutputAry(IndexNext:IndexLast) = SEDOutput
+         IndexNext = IndexLast + 1
+      end if
+
+      if (y_FAST%numOuts(Module_RD) > 0) then
+         IndexLast = IndexNext + size(RDOutput) - 1
+         OutputAry(IndexNext:IndexLast) = RDOutput
          IndexNext = IndexLast + 1
       end if
 
@@ -5784,13 +5923,14 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
 
 END SUBROUTINE FillOutputAry
 !----------------------------------------------------------------------------------------------------------------------------------
-SUBROUTINE WriteVTK(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+SUBROUTINE WriteVTK(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
    REAL(DbKi),               INTENT(IN   ) :: t_global            !< Current global time
    TYPE(FAST_ParameterType), INTENT(IN   ) :: p_FAST              !< Parameters for the glue code
    TYPE(FAST_OutputFileType),INTENT(INOUT) :: y_FAST              !< Output variables for the glue code (only because we're updating VTK_LastWaveIndx)
 
    TYPE(ElastoDyn_Data),     INTENT(IN   ) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(IN   ) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(IN   ) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(IN   ) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(IN   ) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(IN   ) :: AD                  !< AeroDyn data
@@ -5815,11 +5955,11 @@ SUBROUTINE WriteVTK(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, Sea
 
 
       IF ( p_FAST%VTK_Type == VTK_Surf ) THEN
-         CALL WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+         CALL WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
       ELSE IF ( p_FAST%VTK_Type == VTK_Basic ) THEN
-         CALL WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+         CALL WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
       ELSE IF ( p_FAST%VTK_Type == VTK_All ) THEN
-         CALL WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+         CALL WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
       ELSE IF (p_FAST%VTK_Type==VTK_Old) THEN
          if (p_FAST%CompElast /= Module_SED) then     !FIXME: SED is not included in these routines!!!!
          CALL WriteInputMeshesToFile( ED%Input(1,:), AD%Input(1), SD%Input(1), HD%Input(1), MAPp%Input(1), BD%Input(1,:), TRIM(p_FAST%OutFileRoot)//'.InputMeshes.bin', ErrStat2, ErrMsg2)
@@ -5832,7 +5972,7 @@ SUBROUTINE WriteVTK(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, Sea
 END SUBROUTINE WriteVTK
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes all the committed meshes to VTK-formatted files. It doesn't bother with returning an error code.
-SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
    use FVW_IO, only: WrVTK_FVW
 
    TYPE(FAST_ParameterType), INTENT(IN   ) :: p_FAST              !< Parameters for the glue code
@@ -5840,6 +5980,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD
 
    TYPE(ElastoDyn_Data),     INTENT(IN   ) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(IN   ) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(IN   ) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(IN   ) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(IN   ) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(IN   ) :: AD                  !< AeroDyn data
@@ -5895,6 +6036,16 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD
       end do
    end if
 
+   ! RigidDyn
+   if (p_FAST%CompElast == Module_RD .and. allocated(RD%Input)) then
+      call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%BodyLoads, trim(p_FAST%VTK_OutFileRoot)//'.RD_Body', &
+                     y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%BodyMotion)
+      do k = 1, size(RD%y%CplMotion)
+         if (.not. RD%y%CplMotion(k)%Committed) cycle
+         call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%CplLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.RD_Cpl'//trim(Num2LStr(k)), &
+                        y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%CplMotion(k))
+      end do
+   end if
 
    ! BeamDyn
    IF (p_FAST%CompElast == Module_BD .and. allocated(BD%Input) .and. allocated(BD%y)) THEN
@@ -6194,13 +6345,14 @@ END SUBROUTINE WrVTK_AllMeshes
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes a minimal subset of meshes (enough to visualize the turbine) to VTK-formatted files. It doesn't bother with
 !! returning an error code.
-SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
 
    TYPE(FAST_ParameterType), INTENT(IN   ) :: p_FAST              !< Parameters for the glue code
    TYPE(FAST_OutputFileType),INTENT(IN   ) :: y_FAST              !< Output variables for the glue code
 
    TYPE(ElastoDyn_Data),     INTENT(IN   ) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(IN   ) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(IN   ) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(IN   ) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(IN   ) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(IN   ) :: AD                  !< AeroDyn data
@@ -6284,6 +6436,11 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, 
       end if
    endif
 
+   ! RigidDyn bodies (RefPos points)
+   if (p_FAST%CompElast == Module_RD .and. allocated(RD%Input)) then
+      call MeshWrVTK(p_FAST%TurbinePos, RD%y%BodyMotion, trim(p_FAST%VTK_OutFileRoot)//'.RD_Body', &
+                     y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, Sib=RD%Input(INPUT_CURR)%BodyLoads)
+   end if
    ! ! Substructure
    ! call MeshWrVTK(p_FAST%TurbinePos, ED%y%PlatformPtMesh, trim(p_FAST%VTK_OutFileRoot)//'.ED_PlatformPtMesh_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
    ! IF ( p_FAST%CompSub == Module_SD ) THEN
@@ -6339,7 +6496,7 @@ END SUBROUTINE WrVTK_BasicMeshes
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes a minimal subset of meshes with surfaces to VTK-formatted files. It doesn't bother with
 !! returning an error code.
-SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, SeaSt, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
    use FVW_IO, only: WrVTK_FVW
 
    REAL(DbKi),               INTENT(IN   ) :: t_global            !< Current global time
@@ -6348,6 +6505,7 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
 
    TYPE(ElastoDyn_Data),     INTENT(IN   ) :: ED                  !< ElastoDyn data
    TYPE(SED_Data),           INTENT(IN   ) :: SED                 !< Simplified-ElastoDyn data
+   TYPE(RigidDyn_Data),      INTENT(IN   ) :: RD                 !< RigidDyn data
    TYPE(BeamDyn_Data),       INTENT(IN   ) :: BD                  !< BeamDyn data
    TYPE(ServoDyn_Data),      INTENT(IN   ) :: SrvD                !< ServoDyn data
    TYPE(AeroDyn_Data),       INTENT(IN   ) :: AD                  !< AeroDyn data
@@ -6487,7 +6645,7 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInf
    ! END IF
 
    if (p_FAST%VTK_fields) then
-      call WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
+      call WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
    end if
 
 END SUBROUTINE WrVTK_Surfaces
@@ -7020,7 +7178,7 @@ SUBROUTINE ExitThisProgram_T( Turbine, ErrLevel_in, StopTheProgram, ErrLocMsg, S
       Turbine%p_FAST%VTK_OutFileRoot = trim(Turbine%p_FAST%VTK_OutFileRoot)//'.DebugError'
       Turbine%p_FAST%VTK_fields = .true.
       CALL WrVTK_AllMeshes(Turbine%p_FAST, Turbine%y_FAST, Turbine%ED, &
-                           Turbine%SED, Turbine%BD, Turbine%AD, Turbine%IfW, Turbine%ExtInfw, &
+                           Turbine%SED, Turbine%RD, Turbine%BD, Turbine%AD, Turbine%IfW, Turbine%ExtInfw, &
                            Turbine%HD, Turbine%SD, Turbine%ExtPtfm, Turbine%SrvD, Turbine%MAP, &
                            Turbine%FEAM, Turbine%MD, Turbine%Orca, Turbine%IceF, Turbine%IceD, Turbine%SlD)
    end if
@@ -7751,7 +7909,7 @@ contains
 
       ! Write VTK output
       call WriteVTK(TimeVTK, T%p_FAST, T%y_FAST, &
-                    T%ED, T%SED, T%BD, T%AD, T%IfW, T%ExtInfw, T%SeaSt, T%HD, T%SD, &
+                    T%ED, T%SED, T%RD, T%BD, T%AD, T%IfW, T%ExtInfw, T%SeaSt, T%HD, T%SD, &
                     T%ExtPtfm, T%SrvD, T%MAP, T%FEAM, T%MD, T%Orca, T%IceF, T%IceD, T%SlD)
 
    end subroutine

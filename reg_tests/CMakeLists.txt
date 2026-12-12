@@ -81,6 +81,9 @@ set(CTEST_AERODISK_EXECUTABLE "${CMAKE_BINARY_DIR}/modules/aerodisk/aerodisk_dri
 # Set the SED executable configuration option and default
 set(CTEST_SED_EXECUTABLE "${CMAKE_BINARY_DIR}/modules/simple-elastodyn/sed_driver" CACHE FILEPATH "Specify the SED driver executable to use in testing.")
 
+# Set the RigidDyn executable configuration option and default
+set(CTEST_RIGIDDYN_EXECUTABLE "${CMAKE_BINARY_DIR}/modules/rigiddyn/rigiddyn_driver${CMAKE_EXECUTABLE_SUFFIX}" CACHE FILEPATH "Specify the RigidDyn driver executable to use in testing.")
+
 
 # Set the testing tolerance
 set(CTEST_RTEST_RTOL "2" CACHE STRING "Sets the relative orders of magnitude to allow to deviate from the baseline.")
@@ -170,6 +173,7 @@ add_custom_target(
     hydrodyn_driver
     inflowwind_driver
     moordyn_driver
+    rigiddyn_driver
     seastate_driver
     subdyn_driver
 )

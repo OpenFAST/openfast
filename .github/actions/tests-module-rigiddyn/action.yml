@@ -1,0 +1,23 @@
+name: 'RigidDyn module tests'
+description: 'Run tests specific to the RigidDyn module'
+
+inputs:
+  test-target:
+    description: 'Which tests to run: unit | regression | all'
+    default: 'all'
+
+runs:
+  using: "composite"
+  steps:
+    - run: |
+
+        if [[ ${{ inputs.test-target }} == "unit" ]] || [[ ${{ inputs.test-target }} == "all" ]]; then
+          ctest -VV -R rigiddyn_utest
+        fi
+
+        if [[ ${{ inputs.test-target }} == "regression" ]] || [[ ${{ inputs.test-target }} == "all" ]]; then
+          ctest -VV -R "^rd_"   # parallelism from CTEST_PARALLEL_LEVEL (see automated-dev-tests.yml)
+        fi
+
+      working-directory: ${{runner.workspace}}/openfast/build
+      shell: bash

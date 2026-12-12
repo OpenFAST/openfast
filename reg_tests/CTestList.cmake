@@ -296,6 +296,15 @@ function(sed_regression TESTNAME LABEL)
   regression(${TEST_SCRIPT} ${SED_EXECUTABLE} ${SOURCE_DIRECTORY} ${BUILD_DIRECTORY} " " ${TESTNAME} "${LABEL}" " ")
 endfunction(sed_regression)
 
+# rigiddyn
+function(rd_regression TESTNAME LABEL)
+  set(TEST_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/executeRigiddynRegressionCase.py")
+  set(RIGIDDYN_EXECUTABLE "${CTEST_RIGIDDYN_EXECUTABLE}")
+  set(SOURCE_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/..")
+  set(BUILD_DIRECTORY "${CTEST_BINARY_DIR}/modules/rigiddyn")
+  regression(${TEST_SCRIPT} ${RIGIDDYN_EXECUTABLE} ${SOURCE_DIRECTORY} ${BUILD_DIRECTORY} " " ${TESTNAME} "${LABEL}" " ")
+endfunction(rd_regression)
+
 # # Python-based OpenFAST Library tests
 # function(py_openfast_library_regression TESTNAME LABEL)
 #   set(test_module "${CMAKE_SOURCE_DIR}/modules/openfast-library/tests/test_openfast_library.py")
@@ -401,6 +410,9 @@ of_regression("IEA22MW_ModalDampingLoose"              "openfast;beamdyn;servody
 of_regression("OC6_phaseII"                            "openfast;soildyn;subdyn;hydrodyn;offshore;stc")
 of_regression("MinimalExample"                         "openfast;elastodyn")
 of_regression("Floating_Cylinder_Guide_Ropes"          "openfast;hydrodyn;moordyn;offshore")
+of_regression("Floating_Cylinder_RigidDyn"             "openfast;rigiddyn;seastate;hydrodyn;offshore")
+of_regression("Floating_Cylinder_RigidDyn_Guide_Ropes" "openfast;rigiddyn;seastate;hydrodyn;moordyn;offshore")
+of_regression("Floating_Cylinder_RigidDyn_3Rods"       "openfast;rigiddyn;seastate;hydrodyn;moordyn;offshore")
 of_regression("OC7_PhaseII_VolturnUS_Strip"            "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
 of_regression("OC7_PhaseII_VolturnUS_PotFlow"          "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
 
@@ -453,6 +465,9 @@ of_regression_linear("WP_Stationary_Linear"           ""                "openfas
 of_regression_linear("5MW_OC3Spar_Linear"             ""                "openfast;linear;map;hydrodyn")
 of_regression_linear("5MW_OC3Mnpl_Linear"             ""                "openfast;linear;hydrodyn;servodyn;moordyn")
 of_regression_linear("MHK_RM1_Floating_MR_Linear"     "-highpass=0.05"  "openfast;linear;elastodyn;aerodyn;servodyn;hydrodyn;moordyn;multirotor;offshore;mhk")
+of_regression_linear("RigidDyn_DoublePendulum_Linear" ""                "openfast;linear;rigiddyn")
+of_regression_linear("RigidDyn_SubmergedPendulum_Linear" ""             "openfast;linear;rigiddyn;seastate;hydrodyn;offshore")
+of_regression_linear("RigidDyn_SpinningDisk_Linear"   ""                "openfast;linear;rigiddyn")
 
 # FAST Farm regression tests
 if(BUILD_FASTFARM)
@@ -634,6 +649,25 @@ adsk_regression("adsk_timeseries_shutdown"                    "aerodisk")
 # SimplifiedElastoDyn regression tests
 sed_regression("sed_test_HSSbrk"                              "simple-elastodyn")
 sed_regression("sed_test_freewheel"                           "simple-elastodyn")
+
+# RigidDyn regression tests (standalone driver)
+rd_regression("rd_free_tumble"                                "rigiddyn")
+rd_regression("rd_heavy_top"                                  "rigiddyn")
+rd_regression("rd_double_pendulum"                            "rigiddyn")
+rd_regression("rd_redundant_hinge"                            "rigiddyn")
+rd_regression("rd_fourbar"                                    "rigiddyn")
+rd_regression("rd_bushing_oscillator"                         "rigiddyn")
+rd_regression("rd_revolute_spring"                            "rigiddyn")
+rd_regression("rd_free_spin"                                  "rigiddyn")
+rd_regression("rd_mass_ratio"                                 "rigiddyn")
+rd_regression("rd_drone_rotor"                                "rigiddyn")
+rd_regression("rd_three_body"                                 "rigiddyn")
+rd_regression("rd_prismatic_pto"                              "rigiddyn")
+rd_regression("rd_cylindrical_slide"                          "rigiddyn")
+rd_regression("rd_prismatic_two_body"                         "rigiddyn")
+rd_regression("rd_dof_locks"                                  "rigiddyn")
+rd_regression("rd_driven_joint"                               "rigiddyn")
+rd_regression("rd_unbalanced_shaft"                           "rigiddyn")
 
 # Wavetank library interface (MD + SS + AD)
 py_wavetank_regression("py_wavetank_test1"                    "wavetank;aerodyn;moordyn;seastate;python;scaled")
