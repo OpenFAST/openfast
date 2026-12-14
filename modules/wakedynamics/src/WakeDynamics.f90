@@ -27,7 +27,8 @@ module WakeDynamics
    use NWTC_Library
    use VTK
    use WakeDynamics_Types
-     
+   use NWTC_FFTPACK
+
    implicit none
 
    private
@@ -636,6 +637,8 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
 
    ! Path for VTK outputs
    call GetPath( InitInp%OutFileRoot, rootDir, baseName ) 
+   call testContinuityGaussian()
+   ! call testContinuityGaussianFFT() ask correct call
    p%OutFileRoot = baseName
    p%OutFileVTKDir = trim(rootDir) // 'vtk_ff_planes'
    
@@ -807,6 +810,624 @@ contains
       Failed0 = errStat >= AbortErrLev
    end function Failed0
 end subroutine WD_Init
+
+subroutine testContinuityGaussianFFT()
+
+   use NWTC_FFTPACK
+
+   implicit none
+
+   ! Grid parameters
+   integer(IntKi), parameter :: nHalf = 30
+   integer(IntKi), parameter :: Ny = 2*nHalf + 1
+   integer(IntKi), parameter :: Nz = 2*nHalf + 1
+
+   ! Physical parameters
+   real(ReKi), parameter :: S0 = 1.0_ReKi
+   real(ReKi), parameter :: sigma = 10.0_ReKi
+   real(ReKi), parameter :: dx = 1.0_ReKi
+   real(ReKi), parameter :: dy = 2.0_ReKi
+   real(ReKi), parameter :: dz = 2.0_ReKi
+   real(ReKi), parameter :: gamma_e = 0.5772156649015329_ReKi
+
+   ! FFT dimensions: 2N x 2N, matching Python
+   integer(IntKi), parameter :: NFFT1 = 2*Ny
+   integer(IntKi), parameter :: NFFT2 = 2*Nz
+
+   integer(IntKi) :: iy, iz
+   integer(IntKi) :: dump_unit, ios
+   integer(IntKi) :: ErrStat
+
+   real(ReKi) :: y, z
+   real(ReKi) :: r2, r
+   real(ReKi) :: kernel
+   real(ReKi) :: offset
+
+   real(ReKi) :: error_rms, error_max, error_sum
+   real(ReKi) :: source_error, phi_error
+
+   real(ReKi), allocatable :: Vx_old(:,:), Vx_new(:,:)
+   real(ReKi), allocatable :: source(:,:), source_exact(:,:)
+   real(ReKi), allocatable :: phi_num(:,:), phi_exact(:,:)
+   real(ReKi), allocatable :: y_ext(:), z_ext(:)
+
+   ! FFTPACK workspace and arrays
+   type(FFT2D_DataType) :: FFT_Data
+   complex(SiKi), allocatable :: fft_source(:,:), fft_green(:,:)
+
+   ! ---------------------------------------------------------------
+   ! 1. Allocate and initialize arrays
+   ! ---------------------------------------------------------------
+
+   allocate(Vx_old(Ny,Nz), Vx_new(Ny,Nz))
+   allocate(source(Ny,Nz), source_exact(Ny,Nz))
+   allocate(phi_num(Ny,Nz), phi_exact(Ny,Nz))
+
+   allocate(y_ext(NFFT1), z_ext(NFFT2))
+
+   allocate(fft_source(NFFT1,NFFT2))
+   allocate(fft_green(NFFT1,NFFT2))
+
+   Vx_old = 0.0_ReKi
+   Vx_new = 0.0_ReKi
+   source = 0.0_ReKi
+   source_exact = 0.0_ReKi
+   phi_num = 0.0_ReKi
+   phi_exact = 0.0_ReKi
+
+   fft_source = cmplx(0.0_SiKi, 0.0_SiKi, kind=SiKi)
+   fft_green  = cmplx(0.0_SiKi, 0.0_SiKi, kind=SiKi)
+
+   ! ---------------------------------------------------------------
+   ! 2. Generate Gaussian source
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         source_exact(iy,iz) = S0*exp( &
+            -(y**2+z**2)/(2.0_ReKi*sigma**2))
+
+         Vx_old(iy,iz) = 0.0_ReKi
+         Vx_new(iy,iz) = -dx*source_exact(iy,iz)
+
+      enddo
+   enddo
+
+   source = -(Vx_new-Vx_old)/dx
+
+   ! ---------------------------------------------------------------
+   ! 3. Extend physical coordinates
+   !    Reproduces Python extend_vector()
+   ! ---------------------------------------------------------------
+
+   do iy = 1,NFFT1
+      y_ext(iy) = real(iy-Ny-1,ReKi)*dy
+   enddo
+
+   do iz = 1,NFFT2
+      z_ext(iz) = real(iz-Nz-1,ReKi)*dz
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 4. Embed source in top-left corner of padded array
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         fft_source(iy,iz) = &
+            cmplx(source(iy,iz), 0.0_SiKi, kind=SiKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 5. Construct Green function on extended coordinates
+   !    Reproduces Python Green_function()
+   ! ---------------------------------------------------------------
+
+   do iz = 1,NFFT2
+      do iy = 1,NFFT1
+
+         r2 = y_ext(iy)**2 + z_ext(iz)**2
+
+         if (r2 > 0.0_ReKi) then
+            kernel = log(sqrt(r2))/(2.0_ReKi*pi)
+         else
+            kernel = 0.0_ReKi
+         endif
+
+         fft_green(iy,iz) = &
+            cmplx(kernel, 0.0_SiKi, kind=SiKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 6. Initialize 2D complex FFT
+   ! ---------------------------------------------------------------
+
+   call InitCFFT2D(NFFT1, NFFT2, FFT_Data, &
+                   NormalizeIn=.FALSE., ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Could not initialize 2D FFT.'
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 7. Forward FFT of source
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D_f(fft_source, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Forward FFT of source failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 8. Forward FFT of Green function
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D_f(fft_green, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Forward FFT of Green function failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 9. Multiply in frequency domain
+   ! ---------------------------------------------------------------
+
+   fft_source = fft_source*fft_green
+
+   ! ---------------------------------------------------------------
+   ! 10. Inverse FFT
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D(fft_source, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Inverse FFT failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   call ExitCFFT2D(FFT_Data)
+
+   ! ---------------------------------------------------------------
+   ! 11. Extract numerical potential
+   !     Python: phi_padded[-Ny:, -Nz:]
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         phi_num(iy,iz) = &
+            real(fft_source(NFFT1-Ny+iy, NFFT2-Nz+iz),ReKi) &
+            * dy*dz / real(NFFT1*NFFT2,ReKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 12. Analytical Gaussian potential
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         r2 = y**2+z**2
+         r = sqrt(r2)
+
+         if (r2 > 0.0_ReKi) then
+
+            phi_exact(iy,iz) = S0*sigma**2 * &
+               (log(r)-0.5_ReKi*ei_negative( &
+               r2/(2.0_ReKi*sigma**2)))
+
+         else
+
+            phi_exact(iy,iz) = 0.5_ReKi*S0*sigma**2 * &
+               (log(2.0_ReKi*sigma**2)-gamma_e)
+
+         endif
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 13. Remove arbitrary potential offset
+   ! ---------------------------------------------------------------
+
+   offset = sum(phi_num-phi_exact)/real(Ny*Nz,ReKi)
+
+   ! ---------------------------------------------------------------
+   ! 14. Calculate errors
+   ! ---------------------------------------------------------------
+
+   error_sum = 0.0_ReKi
+   error_max = 0.0_ReKi
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+         error_sum = error_sum+phi_error**2
+         error_max = max(error_max,abs(phi_error))
+
+      enddo
+   enddo
+
+   error_rms = sqrt(error_sum/real(Ny*Nz,ReKi))
+
+   ! ---------------------------------------------------------------
+   ! 15. Write results
+   ! ---------------------------------------------------------------
+
+   open(newunit=dump_unit, &
+        file='continuity_gaussian_test_FFT.txt', &
+        status='replace',action='write',iostat=ios)
+
+   if (ios == 0) then
+
+      write(dump_unit,'(A)') &
+         'iy iz y z source_analytical source_numerical source_error phi_numerical phi_analytical phi_error'
+
+      do iz = 1,Nz
+         do iy = 1,Ny
+
+            y = real(iy-nHalf-1,ReKi)*dy
+            z = real(iz-nHalf-1,ReKi)*dz
+
+            source_error = source(iy,iz)-source_exact(iy,iz)
+            phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+            write(dump_unit,'(2(I5,1X),8(ES16.8,1X))') &
+               iy,iz,y,z,source_exact(iy,iz),source(iy,iz), &
+               source_error,phi_num(iy,iz)-offset, &
+               phi_exact(iy,iz),phi_error
+
+         enddo
+      enddo
+
+      close(dump_unit)
+
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 16. Print summary
+   ! ---------------------------------------------------------------
+
+   print *, ' '
+   print *, 'Gaussian continuity FFT test'
+   print *, '--------------------------------------'
+   print *, 'Grid:             ',Ny,' x ',Nz
+   print *, 'FFT grid:         ',NFFT1,' x ',NFFT2
+   print *, 'Source RMS error: ', &
+      sqrt(sum((source-source_exact)**2)/real(Ny*Nz,ReKi))
+   print *, 'Potential RMS:    ',error_rms
+   print *, 'Potential max:    ',error_max
+   print *, 'Potential offset: ',offset
+   print *, 'Output: continuity_gaussian_test_FFT.txt'
+   print *, '--------------------------------------'
+
+   ! ---------------------------------------------------------------
+   ! 17. Cleanup
+   ! ---------------------------------------------------------------
+
+900 continue
+
+   deallocate(Vx_old,Vx_new)
+   deallocate(source,source_exact)
+   deallocate(phi_num,phi_exact)
+   deallocate(y_ext,z_ext)
+   deallocate(fft_source,fft_green)
+
+end subroutine testContinuityGaussianFFT
+
+subroutine testContinuityGaussian()
+
+   implicit none
+
+   ! Grid parameters
+   integer(IntKi), parameter :: nHalf = 30
+   integer(IntKi), parameter :: Ny = 2*nHalf + 1
+   integer(IntKi), parameter :: Nz = 2*nHalf + 1
+
+   ! Physical parameters
+   real(ReKi), parameter :: pi = acos(-1.0_ReKi)
+   real(ReKi), parameter :: S0 = 1.0_ReKi
+   real(ReKi), parameter :: sigma = 10.0_ReKi
+   real(ReKi), parameter :: dx = 1.0_ReKi
+   real(ReKi), parameter :: dy = 2.0_ReKi
+   real(ReKi), parameter :: dz = 2.0_ReKi
+   real(ReKi), parameter :: gamma_e = 0.5772156649015329_ReKi
+
+   ! Indices and file handling
+   integer(IntKi) :: iy, iz, jy, jz
+   integer(IntKi) :: dump_unit, ios
+
+   ! Coordinates and convolution variables
+   real(ReKi) :: y, z
+   real(ReKi) :: dy_sep, dz_sep, r2, r
+   real(ReKi) :: kernel
+   real(ReKi) :: offset
+
+   ! Error variables
+   real(ReKi) :: error_rms
+   real(ReKi) :: error_max
+   real(ReKi) :: error_sum
+   real(ReKi) :: source_error
+   real(ReKi) :: phi_error
+
+   ! Arrays
+   real(ReKi), allocatable :: Vx_old(:,:)
+   real(ReKi), allocatable :: Vx_new(:,:)
+   real(ReKi), allocatable :: source(:,:)
+   real(ReKi), allocatable :: source_exact(:,:)
+   real(ReKi), allocatable :: phi_num(:,:)
+   real(ReKi), allocatable :: phi_exact(:,:)
+
+   allocate(Vx_old(Ny,Nz), Vx_new(Ny,Nz))
+   allocate(source(Ny,Nz), source_exact(Ny,Nz))
+   allocate(phi_num(Ny,Nz), phi_exact(Ny,Nz))
+
+   Vx_old = 0.0_ReKi
+   Vx_new = 0.0_ReKi
+   source = 0.0_ReKi
+   source_exact = 0.0_ReKi
+   phi_num = 0.0_ReKi
+   phi_exact = 0.0_ReKi
+
+   ! ---------------------------------------------------------
+   ! 1. Generate Gaussian source and Vx fields
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         source_exact(iy,iz) = S0 * exp( &
+            -(y**2 + z**2)/(2.0_ReKi*sigma**2))
+
+         Vx_old(iy,iz) = 0.0_ReKi
+         Vx_new(iy,iz) = -dx*source_exact(iy,iz)
+
+      enddo
+   enddo
+
+   ! Recover source using the same definition as the solver
+   source = -(Vx_new - Vx_old)/dx
+
+   ! ---------------------------------------------------------
+   ! 2. Direct Green's-function convolution
+   !
+   ! phi(y,z) = integral G(y-y',z-z') S(y',z') dy' dz'
+   !
+   ! G(r) = log(r)/(2*pi)
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         phi_num(iy,iz) = 0.0_ReKi
+
+         do jz = 1, Nz
+            do jy = 1, Ny
+
+               dy_sep = real(iy-jy,ReKi)*dy
+               dz_sep = real(iz-jz,ReKi)*dz
+
+               r2 = dy_sep**2 + dz_sep**2
+
+               if (r2 > 0.0_ReKi) then
+
+                  kernel = log(sqrt(r2))/(2.0_ReKi*pi)
+
+                  phi_num(iy,iz) = phi_num(iy,iz) + &
+                     kernel*source(jy,jz)*dy*dz
+
+               endif
+
+            enddo
+         enddo
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------
+   ! 3. Analytical Gaussian potential
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         r2 = y**2 + z**2
+         r = sqrt(r2)
+
+         if (r2 > 0.0_ReKi) then
+
+            phi_exact(iy,iz) = S0*sigma**2 * ( &
+               log(r) - 0.5_ReKi*ei_negative( &
+               r2/(2.0_ReKi*sigma**2)))
+
+         else
+
+            phi_exact(iy,iz) = 0.5_ReKi*S0*sigma**2 * &
+               (log(2.0_ReKi*sigma**2) - gamma_e)
+
+         endif
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------
+   ! 4. Remove arbitrary additive constant
+   ! ---------------------------------------------------------
+
+   offset = sum(phi_num - phi_exact)/real(Ny*Nz,ReKi)
+
+   ! ---------------------------------------------------------
+   ! 5. Calculate errors
+   ! ---------------------------------------------------------
+
+   error_sum = 0.0_ReKi
+   error_max = 0.0_ReKi
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         phi_error = phi_num(iy,iz) - offset - phi_exact(iy,iz)
+
+         error_sum = error_sum + phi_error**2
+         error_max = max(error_max,abs(phi_error))
+
+      enddo
+   enddo
+
+   error_rms = sqrt(error_sum/real(Ny*Nz,ReKi))
+
+   ! ---------------------------------------------------------
+   ! 6. Dump results
+   ! ---------------------------------------------------------
+
+   open(newunit=dump_unit, &
+        file='continuity_gaussian_test.txt', &
+        status='replace', action='write', iostat=ios)
+
+   if (ios == 0) then
+
+      write(dump_unit,'(A)') &
+         '# iy iz y z source_analytical source_numerical source_error '// &
+         'phi_numerical phi_analytical phi_error'
+
+      do iz = 1, Nz
+         do iy = 1, Ny
+
+            y = real(iy-nHalf-1,ReKi)*dy
+            z = real(iz-nHalf-1,ReKi)*dz
+
+            source_error = source(iy,iz)-source_exact(iy,iz)
+
+            phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+            write(dump_unit,'(2(I6,1X),8(ES20.10,1X))') &
+               iy, iz, y, z, &
+               source_exact(iy,iz), source(iy,iz), source_error, &
+               phi_num(iy,iz)-offset, phi_exact(iy,iz), phi_error
+
+         enddo
+      enddo
+
+      close(dump_unit)
+
+   else
+
+      write(*,*) 'WARNING: Could not open continuity test dump. IOSTAT=',ios
+
+   endif
+
+   ! ---------------------------------------------------------
+   ! 7. Print summary
+   ! ---------------------------------------------------------
+
+   write(*,*)
+   write(*,*) '=========================================='
+   write(*,*) '       GAUSSIAN CONVOLUTION TEST'
+   write(*,*) '=========================================='
+   write(*,*) 'Grid:              ', Ny, ' x ', Nz
+   write(*,*) 'Grid spacing:      ', dy, dz
+   write(*,*) 'Gaussian sigma:    ', sigma
+   write(*,*) 'Source RMS error:  ', &
+      sqrt(sum((source-source_exact)**2)/real(Ny*Nz,ReKi))
+   write(*,*) 'Potential RMS error:', error_rms
+   write(*,*) 'Potential max error:', error_max
+   write(*,*) 'Dump: continuity_gaussian_test.txt'
+   write(*,*) '=========================================='
+   write(*,*)
+
+   deallocate(Vx_old, Vx_new)
+   deallocate(source, source_exact)
+   deallocate(phi_num, phi_exact)
+end subroutine testContinuityGaussian
+
+   ! ---------------------------------------------------------
+   ! Exponential integral Ei(-x), x > 0
+   ! ---------------------------------------------------------
+
+   function ei_negative(x) result(value)
+
+      implicit none
+
+      real(ReKi), intent(in) :: x
+      real(ReKi) :: value
+      real(ReKi) :: term, total, previous
+      integer(IntKi) :: k
+      REAL(ReKi), PARAMETER :: gamma_e = 0.5772156649015329_ReKi
+
+      if (x <= 0.0_ReKi) then
+         value = 0.0_ReKi
+         return
+      endif
+
+      if (x <= 5.0_ReKi) then
+
+         total = 0.0_ReKi
+         term = 1.0_ReKi
+
+         do k = 1, 500
+
+            term = term*(-x)/real(k,ReKi)
+            total = total + term/real(k,ReKi)
+
+            if (abs(term/real(k,ReKi)) < &
+                1.0e-14_ReKi*max(1.0_ReKi,abs(total))) exit
+
+         enddo
+         
+         value = gamma_e + log(x) + total
+
+      else
+
+         total = 1.0_ReKi
+         term = 1.0_ReKi
+
+         do k = 1, 500
+
+            previous = abs(term)
+            term = term*(-real(k,ReKi)/x)
+
+            if (abs(term) >= previous) exit
+
+            total = total + term
+
+            if (abs(term) < 1.0e-14_ReKi*abs(total)) exit
+
+         enddo
+
+         value = -exp(-x)*total/x
+
+      endif
+
+   end function ei_negative
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine is called at the end of the simulation.
@@ -1263,7 +1884,8 @@ contains
 
       real(ReKi), allocatable :: AB(:,:), rhs(:)
       integer(IntKi), allocatable :: ipiv(:)
-
+      real(ReKi), allocatable :: Vy_green(:,:), Vz_green(:,:)
+      
       real(ReKi) :: a, b, c, d, e
       real(ReKi) :: rhs_term
       real(ReKi) :: advection
@@ -1312,7 +1934,14 @@ contains
       allocate(AB(LDAB,N))
       allocate(rhs(N))
       allocate(ipiv(N))
+      allocate(Vy_green(-p%NumRadii+1:p%NumRadii-1, &
+                  -p%NumRadii+1:p%NumRadii-1))
 
+      allocate(Vz_green(-p%NumRadii+1:p%NumRadii-1, &
+                        -p%NumRadii+1:p%NumRadii-1))
+
+      Vy_green = 0.0_ReKi
+      Vz_green = 0.0_ReKi
       ! --------------------------------------------------
       ! SELECT DEBUG CAPTURES
       ! --------------------------------------------------
@@ -1402,11 +2031,52 @@ contains
          ! Initialize banded matrix
          AB = 0.0_ReKi
 
-         do II = 1, N
-            AB(KL+KU+1,II) = 1.0_ReKi
-         enddo
+         ! Dirichlet BCs
+         ! do II = 1, N
+         !    AB(KL+KU+1,II) = 1.0_ReKi
+         ! enddo
 
          rhs = 0.0_ReKi
+
+         !=========================================================
+         ! Homogeneous Neumann boundary conditions
+         !=========================================================
+
+         ! Lower y boundary: V(1,k) - V(2,k) = 0
+         do iz = 1, Nz
+            II = iz
+            JJ = II + Ny
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Upper y boundary: V(Ny,k) - V(Ny-1,k) = 0
+         do iz = 1, Nz
+            II = (Ny-1)*Ny + iz
+            JJ = II - Ny
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Lower z boundary: V(j,1) - V(j,2) = 0
+         do iy = 1, Ny
+            II = (iy-1)*Ny + 1
+            JJ = II + 1
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Upper z boundary: V(j,Nz) - V(j,Nz-1) = 0
+         do iy = 1, Ny
+            II = (iy-1)*Ny + Nz
+            JJ = II - 1
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
 
          if (allocated(u%SV_Slopes)) then
             SyU = u%SV_Slopes(1,i-1)
@@ -1499,50 +2169,61 @@ contains
                iyMin = -p%NumRadii+1
                izMin = -p%NumRadii+1
 
-               II = (iy - iyMin)*Ny + (iz - izMin)
+               II = (iy - iyMin)*Ny + (iz - izMin) + 1
 
-               a = -(1/(4*dy))*VV + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+               
+               a = -(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                  + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
                   - m%vt_tot2(iy,iz,i-1)/(2*dy**2)
 
-               b = UU/dx + m%vt_tot2(iy,iz,i-1)/(dy**2) &
-                  + m%vt_tot2(iy,iz,i-1)/(dz**2)
+               b = UU/dx + xd%Vx_wake2(iy,iz,i-1)/dx + m%vt_tot2(iy,iz,i-1)/(dy**2) &
+                         + m%vt_tot2(iy,iz,i-1)/(dz**2)
 
-               c = +(1/(4*dy))*VV - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+               c = +(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                  - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
                   - m%vt_tot2(iy,iz,i-1)/(2*dy**2)
 
-               d = -(1/(4*dz))*WW + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+               d = -(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                  + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
                   - m%vt_tot2(iy,iz,i-1)/(2*dz**2)
 
-               e = +(1/(4*dz))*WW - (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+               e = +(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                  - (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
                   - m%vt_tot2(iy,iz,i-1)/(2*dz**2)
 
-               advection = -VV*SyU - WW*SzU
+               advection = -(VV + Vy_green(iy,iz))*SyU &
+                           -(WW + Vz_green(iy,iz))*SzU
 
                divTau = m%dnu_dy(iy,iz,i-1)*SyU &
                      + m%dnu_dz(iy,iz,i-1)*SzU
 
                rhs_term = ( &
-                  ((1/(4*dy))*VV - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
-                  + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
-                  * xd%Vx_wake2(iy-1,iz,i-1) + &
+                     ((1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                     - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
+                     * xd%Vx_wake2(iy-1,iz,i-1) + &
 
-                  (UU/dx - m%vt_tot2(iy,iz,i-1)/(dy**2) &
-                  - m%vt_tot2(iy,iz,i-1)/(dz**2)) &
-                  * xd%Vx_wake2(iy,iz,i-1) + &
+                     (UU/dx + xd%Vx_wake2(iy,iz,i-1)/dx  - m%vt_tot2(iy,iz,i-1)/(dy**2) &
+                     - m%vt_tot2(iy,iz,i-1)/(dz**2)) &
+                     * xd%Vx_wake2(iy,iz,i-1) + &
 
-                  (-(1/(4*dy))*VV + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
-                  + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
-                  * xd%Vx_wake2(iy+1,iz,i-1) + &
+                     (-(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                     + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
+                     * xd%Vx_wake2(iy+1,iz,i-1) + &
 
-                  ((1/(4*dz))*WW + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
-                  - m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
-                  * xd%Vx_wake2(iy,iz-1,i-1) + &
+                     ((1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                     + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                     - m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
+                     * xd%Vx_wake2(iy,iz-1,i-1) + &
 
-                  ((1/(4*dz))*WW - (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
-                  - m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
-                  * xd%Vx_wake2(iy,iz+1,i-1) + &
+                     (-(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                     + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
+                     * xd%Vx_wake2(iy,iz+1,i-1) + &
 
-                  advection + divTau )
+                     advection + divTau )
+
 
                if (debug_this_call) then
 
@@ -1646,14 +2327,21 @@ contains
          do iz = -p%NumRadii+2, p%NumRadii-2
             do iy = -p%NumRadii+2, p%NumRadii-2
 
-               II = (iy - iyMin)*Ny + (iz - izMin)
+               II = (iy - iyMin)*Ny + (iz - izMin) + 1
 
                xd%Vx_wake2(iy,iz,i) = rhs(II)
 
             enddo
          enddo
 
-         if (debug_this_call) then
+         ! Calculate transverse wake velocities from the Vx change
+         ! call solveTransverseVelocityGreen( &
+         !    xd%Vx_wake2(:,:,i-1), &
+         !    xd%Vx_wake2(:,:,i),   &
+         !    dx, dy, dz,           &
+         !    Vy_green, Vz_green)
+
+                  if (debug_this_call) then
 
             write(debug_unit,*)
             write(debug_unit,*) '--- OUTPUT Vx_wake2 ---'
@@ -1662,6 +2350,26 @@ contains
                do dbg_iy = lbound(xd%Vx_wake2,1), ubound(xd%Vx_wake2,1)
                   write(debug_unit,*) dbg_iy, dbg_iz, &
                                     xd%Vx_wake2(dbg_iy,dbg_iz,i)
+               enddo
+            enddo
+
+            write(debug_unit,*)
+            write(debug_unit,*) '--- OUTPUT Vy_green ---'
+
+            do dbg_iz = lbound(Vy_green,2), ubound(Vy_green,2)
+               do dbg_iy = lbound(Vy_green,1), ubound(Vy_green,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    Vy_green(dbg_iy,dbg_iz)
+               enddo
+            enddo
+
+            write(debug_unit,*)
+            write(debug_unit,*) '--- OUTPUT Vz_green ---'
+
+            do dbg_iz = lbound(Vy_green,2), ubound(Vy_green,2)
+               do dbg_iy = lbound(Vy_green,1), ubound(Vy_green,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    Vz_green(dbg_iy,dbg_iz)
                enddo
             enddo
 
@@ -1727,6 +2435,7 @@ contains
 
          ! NOTE: we cannot use data at i here since positions of planes have not been updated yet
          dx = abs(dot_product(xd%xhat_plane(:,i-1),xd%V_plane_filt(:,i-1))*p%DT_low)
+         
          !xp = xd%p_plane(1,i-1)/u%D_rotor ! Current plane downstream x position in D
          xp = (xd%x_plane(i-1) + abs(dx))/u%D_rotor 
 
@@ -2035,6 +2744,7 @@ subroutine testTransverseVelocityGreen()
    deallocate(Vx_old, Vx_new, Vy, Vz)
 
 end subroutine testTransverseVelocityGreen
+
 
    subroutine Abort(Message)
       character(len=*), intent(in) :: Message
