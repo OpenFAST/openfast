@@ -6469,14 +6469,12 @@ SUBROUTINE BD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
             call MV_Perturb(Vars%u(i), j, 1, m%Jac%u, m%Jac%u_perturb)
             call BD_VarsUnpackInput(Vars, m%Jac%u_perturb, m%u_perturb)
             call BD_CalcContStateDeriv(t, m%u_perturb, p, x, xd, z, OtherState, m, m%dxdt_lin, ErrStat2, ErrMsg2); if (Failed()) return
-            call BD_VarsPackContState(Vars, m%dxdt_lin, m%Jac%x_pos)
-
+            call BD_VarsPackContStateDeriv(Vars, m%dxdt_lin, m%Jac%x_pos)
             ! Calculate negative perturbation
             call MV_Perturb(Vars%u(i), j, -1, m%Jac%u, m%Jac%u_perturb)
             call BD_VarsUnpackInput(Vars, m%Jac%u_perturb, m%u_perturb)
             call BD_CalcContStateDeriv(t, m%u_perturb, p, x, xd, z, OtherState, m, m%dxdt_lin, ErrStat2, ErrMsg2); if (Failed()) return
-            call BD_VarsPackContState(Vars, m%dxdt_lin, m%Jac%x_neg)
-
+            call BD_VarsPackContStateDeriv(Vars, m%dxdt_lin, m%Jac%x_neg)
             ! Get partial derivative via central difference and store in full linearization array
             dXdu(:,col) = (m%Jac%x_pos - m%Jac%x_neg) / (2.0_R8Ki * Vars%u(i)%Perturb)
          end do
