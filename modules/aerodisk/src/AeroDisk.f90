@@ -446,6 +446,7 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
    z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
    z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
+   z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
 
 
    !-------------
