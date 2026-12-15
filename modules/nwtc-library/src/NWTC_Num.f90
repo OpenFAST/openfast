@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2013-2016  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of the NWTC Subroutine Library.
 !
@@ -1077,7 +1078,7 @@ CONTAINS
 !!  0          &  \lambda_3 & -\lambda_2 \\
 !!  -\lambda_3 &  0         &  \lambda_1 \\
 !!   \lambda_2 & -\lambda_1 &  0          
-!! 	\end{bmatrix}
+!!  \end{bmatrix}
 !! \f}   
 !! The angle of rotation for \f$\lambda\f$ is 
 !! \f{equation}{ \theta = \sqrt{{\lambda_1}^2+{\lambda_2}^2+{\lambda_3}^2} \f}

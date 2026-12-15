@@ -1,3 +1,22 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2024-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of BeamDyn.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 module test_BD_Misc
 
 use test_tools
@@ -85,14 +104,14 @@ subroutine test_BD_InputGlobalLocal(error)
    testname = "test_BD_InputGlobalLocal:"
 
    totalnodes = 2
-   vectorInit = [0.0, 0.0, 1.0]
-   vectorAfterRotation = [0.0, 0.0, -1.0]
-   rotationaxis = [1.0, 0.0, 0.0]
+   vectorInit = [0.0_BDKi, 0.0_BDKi, 1.0_BDKi]
+   vectorAfterRotation = [0.0_BDKi, 0.0_BDKi, -1.0_BDKi]
+   rotationaxis = [1.0_BDKi, 0.0_BDKi, 0.0_BDKi]
 
    ! build the parameter type
    parametertype%node_total = totalnodes
    otherstate = simpleOtherState()
-   otherstate%GlbRot = calcRotationMatrix(real(Pi, BDKi), rotationaxis)
+   otherstate%GlbRot = calcRotationMatrix(real(Pi_R8, BDKi), rotationaxis)
 
    ! build the inputs
    call AllocAry(inputtype%RootMotion%TranslationDisp, 3, 1, 'TranslationDisp', ErrStat, ErrMsg)
@@ -163,7 +182,7 @@ subroutine test_BD_GravityForce(error)
    ! --------------------------------------------------------------------------
    testname = "static simple beam under gravity:"
    baseline(1:3) = getGravityInZ()
-   baseline(4:6) = [0.0, 0.0, 0.0]
+   baseline(4:6) = [0.0_BDKi, 0.0_BDKi, 0.0_BDKi]
 
    ! allocate and build the custom types
    parametertype = simpleParameterType(1, 16, 16, 0, 1)
@@ -194,11 +213,11 @@ subroutine test_BD_QPData_mEta_rho(error)
    ! --------------------------------------------------------------------------
    testname = "static simple beam under gravity:"
 
-   baselineRho(1, :) = [1.0, 0.0, 0.0]
-   baselineRho(2, :) = [0.0, 1.0, 0.0]
-   baselineRho(3, :) = [0.0, 0.0, 2.0]
+   baselineRho(1, :) = [1.0_BDKi, 0.0_BDKi, 0.0_BDKi]
+   baselineRho(2, :) = [0.0_BDKi, 1.0_BDKi, 0.0_BDKi]
+   baselineRho(3, :) = [0.0_BDKi, 0.0_BDKi, 2.0_BDKi]
 
-   baselineRR0mEta = [0.0, 0.0, 0.0]
+   baselineRR0mEta = [0.0_BDKi, 0.0_BDKi, 0.0_BDKi]
 
    ! allocate and build the custom input types
    parametertype = simpleParameterType(1, 16, 16, 0, 1)

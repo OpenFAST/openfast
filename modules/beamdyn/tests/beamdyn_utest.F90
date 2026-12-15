@@ -1,3 +1,22 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2024-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of BeamDyn.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 program beamdyn_utest
    use, intrinsic :: iso_fortran_env, only: error_unit
    use testdrive, only: run_testsuite, new_testsuite, testsuite_type
@@ -6,6 +25,7 @@ program beamdyn_utest
    use test_BD_diffmtc, only: test_BD_diffmtc_suite
    use test_BD_InitializeNodalLocations, only: test_BD_InitializeNodalLocations_suite
    use test_BD_MemberEta, only: test_BD_MemberEta_suite
+   use test_BD_MirrorBladeData, only: test_BD_MirrorBladeData_suite
    use test_BD_Misc, only: test_BD_Misc_suite
    use test_BD_QuadraturePointData, only: test_BD_QuadraturePointData_suite
    use test_BD_ShapeFuncs, only: test_BD_ShapeFuncs_suite
@@ -26,6 +46,7 @@ program beamdyn_utest
                 new_testsuite("diffmtc", test_BD_diffmtc_suite), &
                 new_testsuite("InitializeNodalLocations", test_BD_InitializeNodalLocations_suite), &
                 new_testsuite("MemberEta", test_BD_MemberEta_suite), &
+                new_testsuite("MirrorBladeData", test_BD_MirrorBladeData_suite), &
                 new_testsuite("Misc", test_BD_Misc_suite), &
                 new_testsuite("QuadraturePointData", test_BD_QuadraturePointData_suite), &
                 new_testsuite("ShapeFuncs", test_BD_ShapeFuncs_suite), &

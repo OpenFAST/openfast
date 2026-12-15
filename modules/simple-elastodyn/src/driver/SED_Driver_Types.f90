@@ -9,7 +9,8 @@
 !
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2015  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of SED.
 !
@@ -65,6 +66,7 @@ module SED_Driver_Types
       type(ProgDesc)          :: SEDProgInfo                   !< Program info for SED
 
       integer(IntKi)          :: WrVTK                         !< Write VTK outputs [0: none, 1: init only, 2: animation]
+      logical                 :: MirrorRotor  = .FALSE.        !< Rotor rotation direction is mirrored (CCW viewed from upwind)
       integer(IntKi)          :: VTK_tWidth                    !< width of the time field in the VTK
       character(1024)         :: VTK_OutFileRoot               !< Output root name for VTK
    end type    SEDDriver_Settings

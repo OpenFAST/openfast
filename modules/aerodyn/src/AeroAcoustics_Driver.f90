@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of AeroDyn.
 !
@@ -16,17 +17,6 @@
 ! See the License for the specific language governing permissions and
 ! limitations under the License.
 ! 
- 
-!there will also be various control flags... this may be updated as needed:
-!TBLflag = {'BPM','TNO'}
-!bluntnessFlag = {'DTU','BPM'}
-!BPMBLflag = {'true','false'}
-!useOrigModelAtSepOnset = {'true','false'}
-
-
-
-   
-   
 !**********************************************************************************************************************************
 program AeroAcoustics_Driver
    use AeroAcoustics_Driver_Subs
@@ -89,7 +79,7 @@ program AeroAcoustics_Driver
       ! update states and calculate output
       call SetInputsForAA(DriverData)
       
-      call AA_CalcOutput(t_global, DriverData%u, DriverData%p, DriverData%xd, DriverData%OtherState, DriverData%y, DriverData%m, errStat, errMsg); call CheckError()
+      call AA_CalcOutput(t_global, DriverData%u, DriverData%p, DriverData%xd, DriverData%OtherState, DriverData%y, DriverData%m, DriverData%AFInfo, errStat, errMsg); call CheckError()
       call Dvr_WriteOutputs(t_global, nt, DriverData) ! write to file at this step
 
    ! Get state variables at next step: INPUT at step nt - 1, OUTPUT at step nt

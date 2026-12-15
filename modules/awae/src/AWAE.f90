@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of Ambient Wind and Array Effects model for FAST.Farm.
 !
@@ -179,7 +180,10 @@ real(ReKi) function jinc ( x )
    if ( EqualRealNos(x,0.0_ReKi) ) then
       jinc = Pi
    else
-      jinc = BESSEL_JN( 1, TwoPi*x )/x
+      ! NOTE: the Bessel function must be evaluated in R8Ki for the LLVM Flang compiler.  It maps
+      !       single-precision BESSEL_JN to libm jnf, which is not available on all platforms
+      !       (e.g. macOS).  R8Ki is used with all compilers so results do not depend on the compiler.
+      jinc = REAL( BESSEL_JN( 1, REAL(TwoPi*x,R8Ki) ) / REAL(x,R8Ki), ReKi )
    end if
 
 end function jinc

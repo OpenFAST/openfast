@@ -1,5 +1,6 @@
 #
-# Copyright 2017 National Renewable Energy Laboratory
+# Copyright 2017-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -135,6 +136,10 @@ add_custom_target(
     DISCON_OC3Hywind
   # OpenFAST
   COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON> ${of_dest}
+  COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON> ${of_dest}/DISCON-1.dll
+  COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON> ${of_dest}/DISCON-2.dll
+  COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON> ${of_dest}/DISCON-3.dll
+  COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON> ${of_dest}/DISCON-4.dll
   COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON_ITIBarge> ${of_dest}
   COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON_OC3Hywind> ${of_dest}
   COMMAND "${CMAKE_COMMAND}" -E copy $<TARGET_FILE:DISCON_OC3Hywind> ${of_dest}/DISCON_OC3Hywind-1.dll

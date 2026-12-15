@@ -1,5 +1,6 @@
 #
-# Copyright 2016 National Renewable Energy Laboratory
+# Copyright 2016-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -51,6 +52,11 @@ elseif (${CMAKE_Fortran_COMPILER_ID} STREQUAL "Flang")
   if(APPLE OR UNIX)
     set(NWTC_SYS_FILE src/SysFlangLinux.f90)
   endif()
+elseif (${CMAKE_Fortran_COMPILER_ID} STREQUAL "LLVMFlang")
+  # SysGnuLinux.f90 can't be used: LLVM Flang does not provide the FSTAT extension
+  if(APPLE OR UNIX)
+    set(NWTC_SYS_FILE src/SysFlangLinux.f90)
+  endif()
 endif ()
 
 # System file
@@ -87,6 +93,7 @@ set(NWTCLIBS_SOURCES
   src/YAML.f90
   src/JSON.f90
   src/KdTree.f90
+  src/BlockTriSolve.f90
 
   src/GridInterp.f90
   src/GridInterp_Types.f90
@@ -107,20 +114,20 @@ set(NWTCLIBS_SOURCES
   src/NetLib/scalapack/NWTC_ScaLAPACK.f90
 
   # NetLib SLATEC sources
-  src/NetLib/slatec/NWTC_SLATEC.f90
-  src/NetLib/slatec/dqk61.f
-  src/NetLib/slatec/qk61.f
-  src/NetLib/slatec/d1mach.f
-  src/NetLib/slatec/r1mach.f
-  src/NetLib/slatec/xercnt.f
-  src/NetLib/slatec/xerhlt.f
-  src/NetLib/slatec/xerprn.f
-  src/NetLib/slatec/xersve.f
-  src/NetLib/slatec/fdump.f
-  src/NetLib/slatec/i1mach.f
-  src/NetLib/slatec/j4save.f
-  src/NetLib/slatec/xgetua.f
-  src/NetLib/slatec/xermsg.f  
+  #src/NetLib/slatec/NWTC_SLATEC.f90
+  #src/NetLib/slatec/dqk61.f
+  #src/NetLib/slatec/qk61.f
+  #src/NetLib/slatec/d1mach.f
+  #src/NetLib/slatec/r1mach.f
+  #src/NetLib/slatec/xercnt.f
+  #src/NetLib/slatec/xerhlt.f
+  #src/NetLib/slatec/xerprn.f
+  #src/NetLib/slatec/xersve.f
+  #src/NetLib/slatec/fdump.f
+  #src/NetLib/slatec/i1mach.f
+  #src/NetLib/slatec/j4save.f
+  #src/NetLib/slatec/xgetua.f
+  #src/NetLib/slatec/xermsg.f  
 )
 
 get_filename_component(FCNAME ${CMAKE_Fortran_COMPILER} NAME)
@@ -138,6 +145,14 @@ get_filename_component(FCNAME ${CMAKE_Fortran_COMPILER} NAME)
 #
 # The Visual Studio build does the same thing via RealKIND="realKIND4" on both files
 # in vs-build/modules/NWTC-Library.vfproj.
+#
+# Array bounds checking is also turned off for these files.  The multiple-sequence
+# routines of FFTPACK 5.1 (used by the 2D transforms) declare their work arrays with the
+# increment as the first extent, e.g. CC(IN1,IDO,L1,4), and step through the sequences
+# by indexing that dimension with the jump between them.  This addresses the intended
+# storage but is outside the declared bounds, so a bounds-checked build (the Debug
+# flags) stops with a runtime error.  The Visual Studio build uses BoundsCheck="false"
+# on both files in its Debug configurations.
 set(FFTPACK_SOURCES
    src/NetLib/fftpack/fftpack5.1.f
    src/NetLib/fftpack/fftpack_kind.f
@@ -146,7 +161,7 @@ if (${CMAKE_Fortran_COMPILER_ID} STREQUAL "GNU")
    # -Wno-pedantic is required because -pedantic (added for Debug builds) promotes the
    # argument mismatches back to errors, overriding -fallow-argument-mismatch.
    set_source_files_properties(${FFTPACK_SOURCES} PROPERTIES COMPILE_FLAGS
-      "-fallow-argument-mismatch -Wno-pedantic -fno-default-real-8 -fno-default-double-8")
+      "-fallow-argument-mismatch -Wno-pedantic -fno-default-real-8 -fno-default-double-8 -fcheck=no-bounds")
 elseif (${CMAKE_Fortran_COMPILER_ID} MATCHES "^Intel")
    # Intel's -real-size 64 promotes REAL->REAL(8) *and* COMPLEX->COMPLEX(8), so it must be
    # undone here.  -double-size 64 restores the Intel default so the genuine DOUBLE
@@ -166,14 +181,27 @@ elseif (${CMAKE_Fortran_COMPILER_ID} MATCHES "^Intel")
          set(FFTPACK_REAL4_FLAGS "-real_size 32 -double_size 64")
       endif()
    endif()
-   set_source_files_properties(${FFTPACK_SOURCES} PROPERTIES COMPILE_FLAGS "${FFTPACK_REAL4_FLAGS}")
+   if (WIN32)
+      set(FFTPACK_NOBOUNDS_FLAG "/check:nobounds")
+   else()
+      set(FFTPACK_NOBOUNDS_FLAG "-check nobounds")
+   endif()
+   set_source_files_properties(${FFTPACK_SOURCES} PROPERTIES COMPILE_FLAGS "${FFTPACK_REAL4_FLAGS} ${FFTPACK_NOBOUNDS_FLAG}")
 elseif (${CMAKE_Fortran_COMPILER_ID} STREQUAL "Flang")
    set_source_files_properties(${FFTPACK_SOURCES} PROPERTIES COMPILE_FLAGS
       "-fno-default-real-8")
+elseif (${CMAKE_Fortran_COMPILER_ID} STREQUAL "LLVMFlang")
+   # LLVM Flang has no -fno-default-real-8 (and per-source flags cannot remove a global
+   # flag), so FFTPACK is compiled as an object library in its own directory scope with
+   # -fdefault-real-8/-fdefault-double-8 stripped from CMAKE_Fortran_FLAGS.
+   add_subdirectory(src/NetLib/fftpack)
+   list(REMOVE_ITEM NWTCLIBS_SOURCES ${FFTPACK_SOURCES})
+   list(APPEND NWTCLIBS_SOURCES $<TARGET_OBJECTS:nwtc_fftpack_r4>)
 endif()
 
 # Recursive use of routine in qk61/dqk61 will trigger errors in debug
-if (CMAKE_BUILD_TYPE MATCHES Debug)
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _build_type)
+if (_build_type STREQUAL "DEBUG")
    if (${CMAKE_Fortran_COMPILER_ID} STREQUAL "GNU")
       set_source_files_properties(src/NetLib/slatec/NWTC_SLATEC.f90 PROPERTIES COMPILE_FLAGS -frecursive)
       set_source_files_properties(src/NetLib/slatec/dqk61.f         PROPERTIES COMPILE_FLAGS -frecursive)

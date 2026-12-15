@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
 ! Copyright (C) 2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of the NWTC Subroutine Library.
 !
@@ -45,9 +46,9 @@ SUBROUTINE SetErrStat_F2C(ErrStat_F, ErrMsg_F, ErrStat_C, ErrMsg_C)
 
     ErrStat_C = int(ErrStat_F,c_int)     ! We will send back the same error status that is used in OpenFAST
     if (ErrMsgLen > ErrMsgLen_C-1) then   ! If ErrMsgLen is > the space in ErrMsg_C, do not copy everything over
-        ErrMsg_C = TRANSFER( TRIM(ErrMsg_F(1:ErrMsgLen_C-1))//C_NULL_CHAR, ErrMsg_C )
+        ErrMsg_C = TRANSFER( TRIM(ErrMsg_F(1:ErrMsgLen_C-1))//C_NULL_CHAR, ErrMsg_C, SIZE(ErrMsg_C) )
     else
-        ErrMsg_C = TRANSFER( TRIM(ErrMsg_F)//C_NULL_CHAR, ErrMsg_C )
+        ErrMsg_C = TRANSFER( TRIM(ErrMsg_F)//C_NULL_CHAR, ErrMsg_C, SIZE(ErrMsg_C) )
     endif
 END SUBROUTINE SetErrStat_F2C
 

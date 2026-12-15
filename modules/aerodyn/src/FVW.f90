@@ -1,3 +1,22 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2019-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of AeroDyn.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 !>
 !!
 !! Abbreviations:
@@ -14,7 +33,7 @@ module FVW
    use FVW_IO
    use FVW_Wings
    use FVW_BiotSavart
-   use FVW_VortexTools, only: tic, toc
+   use FVW_VortexTools, only: tic, toc, T_Tree
    use FVW_Tests
    use AirFoilInfo
 
@@ -23,15 +42,13 @@ module FVW
    PRIVATE
 
    type(ProgDesc), parameter  :: FVW_Ver = ProgDesc( 'OLAF', '', '' )
+   integer(IntKi), parameter  :: FINAL_STEP = 999999999  ! VTK file index used for the forced wake output at the end of the simulation
 
    public   :: FVW_Init             ! Initialization routine
    public   :: FVW_End
 
    public   :: FVW_CalcOutput
    public   :: FVW_UpdateStates
-
-   ! parameter for deciding if enough time has elapsed (Wake calculation, and vtk output)
-   real(DbKi), parameter      :: OneMinusEpsilon = 1 - 10000*EPSILON(1.0_DbKi)
 
 contains
 
@@ -40,7 +57,9 @@ contains
 !! The parameters are set here and not changed during the simulation.
 !! The initial states and initial guess for the input are defined.
 subroutine FVW_Init(AFInfo, InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut, ErrStat, ErrMsg )
-   use OMP_LIB ! wrap with #ifdef _OPENMP if this causes an issue
+#ifdef _OPENMP
+   use OMP_LIB
+#endif
    type(AFI_ParameterType),         intent(in   )  :: AFInfo(:)      !< The airfoil parameter data, temporary, for UA..
    type(FVW_InitInputType),         intent(inout)  :: InitInp        !< Input data for initialization routine  (inout so we can use MOVE_ALLOC)
    type(FVW_InputType),             intent(  out)  :: u              !< An initial guess for the input; input mesh must be defined
@@ -395,6 +414,7 @@ subroutine FVW_SetParametersFromInputs( InitInp, p, ErrStat, ErrMsg )
       call AllocAry(p%W(iW)%AFindx, size(InitInp%W(iW)%AFindx,1), 1, 'AFindx',ErrStat,ErrMsg)
       p%W(iW)%AFindx = InitInp%W(iW)%AFindx     ! Copying in case AD15 still needs these
       p%W(iW)%iRotor = InitInp%W(iW)%iRotor
+      p%W(iW)%RotDir = InitInp%W(iW)%RotDir
 
       p%W(iW)%nSpan  = size(InitInp%W(iW)%chord)-1
       call move_alloc(InitInp%W(iW)%chord, p%W(iW)%chord_LL)
@@ -456,6 +476,7 @@ SUBROUTINE FVW_SetParametersFromInputFile( InputFileData, p, ErrStat, ErrMsg )
    p%FWShedVorticity      = InputFileData%FWShedVorticity
    p%DiffusionMethod      = InputFileData%DiffusionMethod
    p%RegFunction          = InputFileData%RegFunction
+   p%RegFunctionPart      = InputFileData%RegFunctionPart
    p%RegDeterMethod       = InputFileData%RegDeterMethod
    p%WakeRegMethod        = InputFileData%WakeRegMethod
    p%WakeRegParam         = InputFileData%WakeRegParam
@@ -503,20 +524,16 @@ subroutine FVW_FinalWrite(u, p, x, z, OtherState, m, ErrStat, ErrMsg)
    integer(IntKi),                  intent(  out)  :: ErrStat     !< Error status of the operation
    character(*),                    intent(  out)  :: ErrMsg      !< Error message if ErrStat /= ErrID_None
    real(DbKi) :: t
-   integer, parameter :: FINAL_STEP = 999999999
    ErrStat = ErrID_None
    ErrMsg  = ""
    ! Place any last minute operations or calculations here:
-   if (p%WrVTK>0 .and. m%VTKstep<FINAL_STEP .and. OtherState%Initialized) then
-      call WrScr('OLAF: writing final VTK outputs')
-      t=-1.0_ReKi
-      if (p%WrVTK==1) then
-         if (m%VTKstep<m%iStep+1) then
-            call WriteVTKOutputs(t, .true., m%iStep+1, u, p, x, z, m, ErrStat, ErrMsg)
-         endif
-      elseif (p%WrVTK==2) then
-         call WriteVTKOutputs(t, .true., FINAL_STEP, u, p, x, z, m, ErrStat, ErrMsg)
-      endif
+   ! NOTE: the driver's main loop calls CalcOutput one step behind UpdateStates, so the very last
+   !       simulated state is never seen by CalcOutput. Write it here if the wake/grid schedules require it.
+   if ((p%WrVTK>0 .or. p%nGridOut>0) .and. m%VTKstep<FINAL_STEP .and. OtherState%Initialized) then
+      t = real(m%iStep+1, DbKi) * p%DTaero
+      if (p%WrVTK==2) call WrScr('OLAF: writing final VTK outputs')
+      ! WrVTK=2 forces the wake output regardless of VTK_fps. Grids never use force, only their own schedule.
+      call WriteVTKOutputs(t, p%WrVTK==2, m%iStep+1, u, p, x, z, m, ErrStat, ErrMsg)
       m%VTKstep = FINAL_STEP ! We make sure we don't write again
    endif
 end subroutine FVW_FinalWrite
@@ -603,7 +620,7 @@ subroutine FVW_UpdateStates( t, n, u, utimes, p, x, xd, z, OtherState, AFInfo, m
       bReevaluation=.True.
    endif
    ! Compute Induced wake effects only if time since last compute is > DTfvw
-   if ( (( t - m%OldWakeTime ) >= p%DTfvw*OneMinusEpsilon) )  then
+   if ( (( t - m%OldWakeTime ) >= p%DTfvw - 0.25_DbKi*p%DTaero) )  then
       m%OldWakeTime = t
       m%ComputeWakeInduced = .TRUE.    ! It's time to update the induced velocities from wake
    else
@@ -1570,12 +1587,19 @@ subroutine WriteVTKOutputs(t, force, VTKstep, u, p, x, z, m, ErrStat, ErrMsg)
    character(*), parameter :: RoutineName = 'WriteVTKOutputs'
    integer(IntKi) :: iW, iGrid
    integer(IntKi) :: nSeg, nSegP
+   integer(IntKi) :: VTKstepWake
+   logical, allocatable :: bDoGrid(:) ! Flag per output grid: .true. if it needs to be written now
+   type(T_Tree)   :: Tree
+   type(T_Panl)   :: Panl
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (OLAF_PROFILING) call tic('WriteVTKOutputs')
 
    ! --- Write VTK of wake/blade filaments/panels
    if (p%WrVTK>0) then
+      ! A forced wake write (WrVTK=2, end of simulation) uses the FINAL_STEP index. Grids are not affected.
+      VTKstepWake = VTKstep
+      if (force) VTKstepWake = FINAL_STEP
       if (m%FirstCall .or. force) then
          call MKDIR(p%VTK_OutFileRoot)
       endif
@@ -1584,7 +1608,7 @@ subroutine WriteVTKOutputs(t, force, VTKstep, u, p, x, z, m, ErrStat, ErrMsg)
       do iW=1,p%nWings
          m%W(iW)%Vtot_CP = m%W(iW)%Vind_CP + m%W(iW)%Vwnd_CP - m%W(iW)%Vstr_CP
       enddo
-      if ( force .or. (( t - m%VTKlastTime ) >= p%DTvtk*OneMinusEpsilon ))  then
+      if ( force .or. (( t - m%VTKlastTime ) >= p%DTvtk - 0.25_DbKi*p%DTaero ))  then
          m%VTKlastTime = t
          if ((p%VTKCoord==2).or.(p%VTKCoord==3)) then
             ! Hub reference coordinates, for export only, ALL VTK Will be exported in this coordinate system!
@@ -1594,14 +1618,14 @@ subroutine WriteVTKOutputs(t, force, VTKstep, u, p, x, z, m, ErrStat, ErrMsg)
                call SetErrStat(ErrID_Warn, ErrMsg2, ErrStat, ErrMsg, RoutineName)
             endif
             ! We ouput in first rotor frame
-            call WrVTK_FVW(p, x, z, m, trim(p%VTK_OutFileBase)//'FVW_Hub', VTKstep, 9, bladeFrame=.TRUE.,  &
+            call WrVTK_FVW(p, x, z, m, trim(p%VTK_OutFileBase)//'FVW_Hub', VTKstepWake, 9, bladeFrame=.TRUE.,  &
                      HubOrientation=real(u%rotors(1)%HubOrientation,ReKi),HubPosition=real(u%rotors(1)%HubPosition,ReKi))
          endif
          if ((p%VTKCoord==1).or.(p%VTKCoord==3)) then
             ! Global coordinate system, ALL VTK will be exported in global
-            call WrVTK_FVW(p, x, z, m, trim(p%VTK_OutFileBase)//'FVW_Glb', VTKstep, 9, bladeFrame=.FALSE.)
+            call WrVTK_FVW(p, x, z, m, trim(p%VTK_OutFileBase)//'FVW_Glb', VTKstepWake, 9, bladeFrame=.FALSE.)
          endif
-         m%VTKstep=VTKstep ! We save the step at which writing occurred
+         m%VTKstep=VTKstepWake ! We save the step at which writing occurred
       endif
    endif
    ! --- Write VTK grids
@@ -1612,18 +1636,31 @@ subroutine WriteVTKOutputs(t, force, VTKstep, u, p, x, z, m, ErrStat, ErrMsg)
       ! Distribute the Wind we requested to Inflow wind to storage Misc arrays
       ! TODO ANDY: replace with direct call to inflow wind at Grid points
       CALL DistributeRequestedWind_Grid(u%V_wind, p, m)
+      ! Compute once which grids are due for output now
+      allocate(bDoGrid(p%nGridOut))
       do iGrid=1,p%nGridOut
          bWithinTime   = t>=m%GridOutputs(iGrid)%tStart-p%DTaero/2. .and. t<= m%GridOutputs(iGrid)%tEnd+p%DTaero/2.
-         bTimeToOutput = ( t - m%GridOutputs(iGrid)%tLastOutput) >= m%GridOutputs(iGrid)%DTout * OneMinusEpsilon
-         if (force .or. (bWithinTime .and. bTimeToOutput) )  then
-            ! Compute induced velocity on grid, TODO use the same Tree for all CalcOutput
-            call InducedVelocitiesAll_OnGrid(m%GridOutputs(iGrid), p, x, m, ErrStat2, ErrMsg2);
-            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-            m%GridOutputs(iGrid)%tLastOutput = t
-            call WrVTK_FVW_Grid(p, m, iGrid, trim(p%VTK_OutFileBase)//'FVW_Grid', VTKstep, 9)
-            m%VTKstep=VTKstep ! We save the step at which writing occurred
-         endif
+         bTimeToOutput = ( t - m%GridOutputs(iGrid)%tLastOutput) >= m%GridOutputs(iGrid)%DTout - 0.25_DbKi*p%DTaero
+         bDoGrid(iGrid) = bWithinTime .and. bTimeToOutput
       enddo
+      if (any(bDoGrid)) then
+         ! Build the wake segments/tree once and reuse it for all grids below
+         call InducedVelocitiesAll_Init(p, x, m, m%Sgmt, m%Part, Tree, Panl, ErrStat2, ErrMsg2, allocPart=.false.)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         do iGrid=1,p%nGridOut
+            if (bDoGrid(iGrid)) then
+               ! Compute induced velocity on grid, reusing the wake tree built once
+               call InducedVelocitiesAll_OnGrid_Calc(m%GridOutputs(iGrid), p, m%Sgmt, m%Part, Tree, Panl, ErrStat2, ErrMsg2)
+               call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+               m%GridOutputs(iGrid)%tLastOutput = t
+               call WrVTK_FVW_Grid(p, m, iGrid, trim(p%VTK_OutFileBase)//'FVW_Grid', VTKstep, 9)
+               m%VTKstep=VTKstep ! We save the step at which writing occurred
+            endif
+         enddo
+         call InducedVelocitiesAll_End(p, Tree, m%Part, Panl, ErrStat2, ErrMsg2, deallocPart=.false.)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      endif
+      deallocate(bDoGrid)
    endif
    if (OLAF_PROFILING) call toc()
 end subroutine WriteVTKOutputs
@@ -1750,11 +1787,13 @@ subroutine CalculateInputsAndOtherStatesForUA(InputIndex, u, p, x, xd, z, m, Err
          !! ....... compute inputs to UA ...........
          ! NOTE: To be consistent with CalcOutput we take Vwind_LL that was set using m%DisturbedInflow from AeroDyn..
          ! This is not clean, but done to be consistent, waiting for AeroDyn to handle UA
-         call AlphaVrel_Generic(u%WingsMesh(iW)%Orientation(1:3,1:3,i), u%WingsMesh(iW)%TranslationVel(1:3,i),  m%W(iW)%Vind_LL(1:3,i), u%W(iW)%Vwnd_LL(1:3,i), &
+         call AlphaVrel_Generic(u%WingsMesh(iW)%Orientation(1:3,1:3,i), p%W(iW)%RotDir, u%WingsMesh(iW)%TranslationVel(1:3,i),  m%W(iW)%Vind_LL(1:3,i), u%W(iW)%Vwnd_LL(1:3,i), &
                                  p%KinVisc, p%W(iW)%chord_LL(i), u_UA%U, u_UA%alpha, u_UA%Re)
          u_UA%v_ac(1)  = sin(u_UA%alpha)*u_UA%U
          u_UA%v_ac(2)  = cos(u_UA%alpha)*u_UA%U
-         u_UA%omega    = u%W(iW)%omega_z(i)
+         ! MirrorRotor: the torsion rate is the section-frame z component of a
+         ! pseudovector, which reverses under the reflection, matching BEMT's omega_z.
+         u_UA%omega    = p%W(iW)%RotDir * u%W(iW)%omega_z(i)
          u_UA%UserProp = 0 ! u1%UserProp(i,j) ! TODO
       end do ! i nSpan
    end do ! iW nWings
@@ -1847,7 +1886,10 @@ subroutine UA_SetGammaDyn(t, u, p, x, xd, OtherState, m, AFInfo, z, ErrStat, Err
          Gamma_dyn      = 0.5_ReKi * m%W(iW)%y_UA%Cl * u_UA%U * p%W(iW)%chord_LL(j)
          Gamma_dyn_avg  = (Gamma_dyn+Gamma_dyn_prev)*0.5_ReKi
          Gamma_dyn_prev = Gamma_dyn
-         z%W(iW)%Gamma_LL(j-1) = Gamma_dyn_avg
+         ! MirrorRotor: Cl above is the clockwise-equivalent value (the UA inputs are
+         ! converted on the way in), so the circulation takes the wing's rotation sense
+         ! here, exactly as the polar-data and prescribed paths do.
+         z%W(iW)%Gamma_LL(j-1) = p%W(iW)%RotDir * Gamma_dyn_avg
       enddo
    enddo ! iW, Loop on wings
    if(.false.) print*,u%W(1)%omega_z(1) ! unused var

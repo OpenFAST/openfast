@@ -1,7 +1,27 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of OpenFAST.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 module FAST_Solver
 
 use FAST_Types
 use NWTC_LAPACK
+use BlockTriSolve
 use FAST_ModTypes
 use FAST_Mapping
 use FAST_ModGlue
@@ -28,6 +48,10 @@ character(*), parameter    :: DebugFile = 'solver.dbg'
 logical, parameter         :: DebugJacobian = .false.
 integer(IntKi)             :: MatrixUn = -1
 logical, parameter         :: FiniteDifferenceJacobian = .false.
+
+! Linear solver method for the tight coupling Jacobian
+! (BTS_Method_Auto selects block triangular or dense LU; BTS_Method_Dense forces dense LU)
+integer(IntKi), parameter  :: LinSolveMethod = BTS_Method_Auto
 
 contains
 
@@ -198,9 +222,9 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
 
    ! Loop through tight-coupling modules
    do i = 1, size(p%iModTC)
-      if (GlueModData(i)%SubSteps > 1) then
-         call WrScr('Info: tightly coupled module "'//trim(GlueModData(i)%Abbr)//'" requested '// &
-                    'time step of '//trim(Num2Lstr(GlueModData(i)%DT))//', which is different than '// &
+      if (GlueModData(p%iModTC(i))%SubSteps > 1) then
+         call WrScr('Info: tightly coupled module "'//trim(GlueModData(p%iModTC(i))%Abbr)//'" requested '// &
+                    'time step of '//trim(Num2Lstr(GlueModData(p%iModTC(i))%DT))//', which is different than '// &
                     'glue-code time step of '//trim(Num2Lstr(p%h))//'. Sub-stepping disabled for this module.')
       end if
    end do
@@ -1539,7 +1563,7 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
          !----------------------------------------------------------------------
 
          ! Solve Jacobian and RHS
-         call LAPACK_getrs('N', p%NumJ, m%Mod%Lin%J, m%IPIV, m%XB, ErrStat2, ErrMsg2)
+         call BTS_Solve(m%LinSolve, m%Mod%Lin%J, m%XB(:, 1), ErrStat2, ErrMsg2)
          if (Failed()) return
 
          !----------------------------------------------------------------------
@@ -1914,6 +1938,8 @@ subroutine BuildJacobianTC(p, m, GlueModMaps, ThisTime, iState, Turbine, ErrStat
    character(ErrMsgLen)                   :: ErrMsg2
    real(R8Ki), allocatable                :: J22(:, :)
    integer(IntKi)                         :: i, j, k, idx, iq1, iq2
+   integer(IntKi)                         :: PrevLinSolveMethod
+   logical                                :: LinSolveFallback
 
    ErrStat = ErrID_None
    ErrMsg = ''
@@ -2052,8 +2078,15 @@ subroutine BuildJacobianTC(p, m, GlueModMaps, ThisTime, iState, Turbine, ErrStat
    end if
 
    ! Factor jacobian matrix
-   call LAPACK_getrf(size(m%Mod%Lin%J, 1), size(m%Mod%Lin%J, 2), m%Mod%Lin%J, m%IPIV, ErrStat2, ErrMsg2)
+   PrevLinSolveMethod = m%LinSolve%Method
+   call BTS_Factor(m%LinSolve, m%Mod%Lin%J, ErrStat2, ErrMsg2, Method=LinSolveMethod, Fallback=LinSolveFallback)
    if (Failed()) return
+
+   ! Report when the block triangular solve cannot be used (once until it succeeds again)
+   if (LinSolveFallback .and. (PrevLinSolveMethod /= BTS_Method_Dense)) then
+      call WrScr('Info: tight coupling Jacobian has a numerically zero pivot or singular diagonal block in '// &
+                 'block triangular form; using dense LU factorization.')
+   end if
 
 contains
    logical function Failed()

@@ -543,6 +543,7 @@ CONTAINS
       Real(DbKi)                 :: k_hat(3)     ! unit vector (redundant, not used) <<<<
       Real(DbKi)                 :: Ftemp        ! temporary force component
       Real(DbKi)                 :: Mtemp        ! temporary moment component
+      Real(DbKi)                 :: FextTs(3)    ! user-defined external force interpolated from a time series
 
       Real(DbKi)                 :: m_i, v_i     ! 
       Real(DbKi)                 :: zeta         ! wave elevation above/below a given node
@@ -1027,6 +1028,10 @@ CONTAINS
 
       ! add in user defined external forces to end A
       Rod%F6net(1:3) = Rod%F6net(1:3) + Rod%FextU
+      IF ((Rod%nFextTsGsteps > 0) .AND. (.NOT. m%IC_gen)) THEN   ! add the external load time series if not icgen
+         CALL InterpExtLdSeries(Rod%FextTsGts, Rod%FextTsGfs, Rod%time, FextTs)
+         Rod%F6net(1:3) = Rod%F6net(1:3) + FextTs
+      END IF
       DO J=1,3
          IF (Is_NaN(Rod%F6net(J)) .AND. wordy>1) THEN
             CALL WrScr("NaN detected in Rod%F6net("//trim(num2lstr(J))//") after adding Rod%FextU")
@@ -1213,8 +1218,11 @@ CONTAINS
       REAL(DbKi),       INTENT(INOUT)    :: rdEnd(3)
       
       Integer(IntKi)    :: l,m,J
-      Integer(IntKi)    :: foundA, foundB = 0
-      
+      Integer(IntKi)    :: foundA, foundB
+
+      foundA = 0
+      foundB = 0
+
       if (endB==1) then   ! attaching to end B
          
          DO l = 1,Rod%nAttachedB    ! look through attached lines
@@ -1223,25 +1231,30 @@ CONTAINS
             
                TopOfLine = Rod%TopB(l);                ! record which end of the line was attached
                
-               DO m = l,Rod%nAttachedB 
-               
+               DO m = l,Rod%nAttachedB-1 ! remove line from lists
+
                   Rod%AttachedB(m) = Rod%AttachedB(m+1)  ! move subsequent line links forward one spot in the list to eliminate this line link
-                  Rod%TopB(     m) =      Rod%TopB(m+1) 
-               
-                  Rod%nAttachedB = Rod%nAttachedB - 1                      ! reduce attached line counter by 1
-               
-                  ! also pass back the kinematics at the end
-                  DO J = 1,3
-                     rEnd( J) = Rod%r( J,Rod%N)
-                     rdEnd(J) = Rod%rd(J,Rod%N)
-                  END DO
-                  
-                  CALL WrScr( "Detached line "//trim(num2lstr(lineID))//" from Rod "//trim(num2lstr(Rod%IdNum))//" end B")
-                  
-                  EXIT
+                  Rod%TopB(     m) =      Rod%TopB(m+1)
+
                END DO
 
+               Rod%nAttachedB = Rod%nAttachedB - 1       ! reduce attached line counter by 1
+
+               ! clear now empty line entry
+               Rod%AttachedB(Rod%nAttachedB+1) = 0
+               Rod%TopB(     Rod%nAttachedB+1) = 0
+
+               ! also pass back the kinematics at the end
+               DO J = 1,3
+                  rEnd( J) = Rod%r( J,Rod%N)
+                  rdEnd(J) = Rod%rd(J,Rod%N)
+               END DO
+
+               CALL WrScr( "Detached line "//trim(num2lstr(lineID))//" from Rod "//trim(num2lstr(Rod%IdNum))//" end B")
+
                foundB = 1
+
+               EXIT   ! the line is removed, so stop scanning the list (which has now shifted)
 
             END IF
          END DO
@@ -1257,25 +1270,30 @@ CONTAINS
             
                TopOfLine = Rod%TopA(l);                ! record which end of the line was attached
                
-               DO m = l,Rod%nAttachedA 
-               
+               DO m = l,Rod%nAttachedA-1   ! look through the rest of the list to shift everything one spot, because line will be removed
+
                   Rod%AttachedA(m) = Rod%AttachedA(m+1)  ! move subsequent line links forward one spot in the list to eliminate this line link
-                  Rod%TopA(     m) =      Rod%TopA(m+1) 
-               
-                  Rod%nAttachedA = Rod%nAttachedA - 1                      ! reduce attached line counter by 1
-               
-                  ! also pass back the kinematics at the end
-                  DO J = 1,3
-                     rEnd( J) = Rod%r( J,0)
-                     rdEnd(J) = Rod%rd(J,0)
-                  END DO
-                  
-                  CALL WrScr( "Detached line "//trim(num2lstr(lineID))//" from Rod "//trim(num2lstr(Rod%IdNum))//" end A")
-                  
-                  EXIT
+                  Rod%TopA(     m) =      Rod%TopA(m+1)
+
                END DO
 
+               Rod%nAttachedA = Rod%nAttachedA - 1       ! reduce attached line counter by 1
+
+               ! clear now empty line entry
+               Rod%AttachedA(Rod%nAttachedA+1) = 0
+               Rod%TopA(     Rod%nAttachedA+1) = 0
+
+               ! also pass back the kinematics at the end
+               DO J = 1,3
+                  rEnd( J) = Rod%r( J,0)
+                  rdEnd(J) = Rod%rd(J,0)
+               END DO
+
+               CALL WrScr( "Detached line "//trim(num2lstr(lineID))//" from Rod "//trim(num2lstr(Rod%IdNum))//" end A")
+
                foundA = 1
+
+               EXIT   ! the line is removed, so stop scanning the list (which has now shifted)
 
             END IF
          END DO

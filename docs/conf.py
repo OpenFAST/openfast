@@ -129,7 +129,7 @@ master_doc = 'index'
 
 # General information about the project.
 project = f'OpenFAST'
-copyright = f'{datetime.date.today().year}, National Renewable Energy Laboratory'
+copyright = f'2017-2025, National Renewable Energy Laboratory; 2025-{datetime.date.today().year}, National Laboratory of the Rockies'
 author = f'OpenFAST Team'
 
 # The version info for the project you're documenting, acts as replacement for
@@ -283,6 +283,29 @@ def setup(app):
         objname="CMake configuration value",
         indextemplate="pair: %s; CMake configuration"
     )
+
+
+def setup(app):
+    # Register your new custom width override file
+    app.add_css_file('custom.css')
+
+    try:
+        app.add_css_file('css/math_eq.css')
+    except:
+        pass
+    app.add_object_type(
+        "confval",
+        "confval",
+        objname="input file parameter",
+        indextemplate="pair: %s; input file parameter"
+    )
+    app.add_object_type(
+        "cmakeval",
+        "cmakeval",
+        objname="CMake configuration value",
+        indextemplate="pair: %s; CMake configuration"
+    )
+
 # --- Prolog that will be included at the top of every rst file
 # Here: defining the role :red: for html and latex
 rst_prolog = r"""

@@ -491,7 +491,6 @@ The CMake options specific to OpenFAST and their default settings are:
     CMAKE_MACOSX_RPATH             - Use RPATH runtime linking (Default: ON)
     CODECOVERAGE                   - Enable infrastructure for measuring code coverage (Default: OFF)
     DOUBLE_PRECISION               - Treat REAL as double precision (Default: ON)
-    FPE_TRAP_ENABLED               - Enable Floating Point Exception (FPE) trap in compiler options (Default: OFF)
     GENERATE_TYPES                 - Use the openfast-registry to autogenerate types modules (Default: OFF)
     OPENMP                         - Enable OpenMP support (Default: OFF)
     WIN_DLL_LOAD                   - Enable loading of Windows DLLs for OrcaFlex and SoilDyn (Default: ON)
@@ -523,6 +522,22 @@ The commands above are equivalent to having run this command the first time:
 
     # Initial configuration in Debug mode with dynamic linking
     cmake .. -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON
+
+Floating-point exception trapping
+*********************************
+
+Enable floating-point exception trapping with compiler flags. For GNU Fortran,
+add the flags to ``CMAKE_Fortran_FLAGS`` or ``CMAKE_Fortran_FLAGS_DEBUG``:
+
+.. code-block:: bash
+
+    cmake .. -DCMAKE_Fortran_FLAGS="-ffpe-trap=invalid,zero,overflow"
+
+For Intel Fortran on Linux or macOS, use ``-fpe0``. For Intel Fortran on
+Windows, use ``/fpe:0``. Add the applicable flag to the same CMake variable.
+
+OpenFAST sets its NaN and infinity constants with ``ieee_value``. This avoids
+an initialization exception in builds that enable floating-point traps.
 
 CMAKE_BUILD_TYPE
 ****************
@@ -566,6 +581,33 @@ This flag can be set with the following command:
 .. code-block:: bash
 
     cmake .. -DCMAKE_INSTALL_PREFIX="/usr/local/"
+
+OPENMP
+******
+This flag enables OpenMP so that some modules and TurbSim can run on more than
+one thread. The number of threads is set at run time with the
+``OMP_NUM_THREADS`` environment variable.
+
+.. code-block:: bash
+
+    cmake .. -DOPENMP=ON
+
+With OpenMP, LAPACK routines are called from several threads at once, so the
+BLAS/LAPACK library must allow that. When the library found is OpenBLAS, CMake
+checks how it was built and prints a warning in these two cases:
+
+- A pthreads build of OpenBLAS: set the environment variable
+  ``OPENBLAS_NUM_THREADS=1`` when running. Otherwise OpenBLAS starts its own
+  threads inside each OpenMP thread, which can be much slower and makes results
+  differ slightly with the number of threads.
+- A single-threaded build of OpenBLAS: this is safe only if OpenBLAS was built
+  with ``USE_LOCKING=1``, which CMake cannot detect. Without it, results can be
+  wrong and TurbSim can fail at random with errors such as ``LAPACK_SPOTRF:
+  Leading minor of order N of A is not positive definite``. Use a pthreads or
+  OpenMP build of OpenBLAS, or another BLAS/LAPACK library.
+
+The check applies to the library found when CMake runs. A different library
+loaded at run time is not checked.
 
 Setting the build tool
 ++++++++++++++++++++++

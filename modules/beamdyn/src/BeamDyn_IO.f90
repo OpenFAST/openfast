@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 ! Copyright (C) 2016-2018  Envision Energy USA, LTD
 !
 ! Licensed under the Apache License, Version 2.0 (the "License");
@@ -507,6 +508,54 @@ MODULE BeamDyn_IO
 
 
 CONTAINS
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Mirror the blade description about its local x-z plane, so a deck written for a
+!! clockwise rotor describes the counter-clockwise mirror image of the same blade.
+!!
+!! The sectional degrees of freedom are ordered [u_x, u_y, u_z, theta_x, theta_y, theta_z].
+!! Reflecting y negates u_y and, because rotations are pseudovectors, theta_x and theta_z,
+!! giving T = diag(1,-1,1,-1,1,-1). The 6x6 matrices transform as T*M*T^T, which in
+!! practice flips every entry with exactly one index in {2,4,6}. T is its own inverse, so
+!! applying this twice returns the original blade.
+!!
+!! Diagonal entries never flip, so the mass0(6,6) = mass0(4,4) + mass0(5,5) check in
+!! BD_ValidateInputData still holds afterwards.
+SUBROUTINE BD_MirrorBladeData( InputFileData )
+
+   TYPE(BD_InputFile), INTENT(INOUT)  :: InputFileData    !< Data stored in the module's input file
+
+   REAL(BDKi), PARAMETER :: T(6) = (/ 1.0_BDKi, -1.0_BDKi, 1.0_BDKi, -1.0_BDKi, 1.0_BDKi, -1.0_BDKi /)
+   INTEGER(IntKi)        :: i, j, k
+
+      ! Key points: reflect the y offset and the twist. Note the twist stored here is
+      ! already the negative of the value in the file (see BD_ReadBladeFileInput), so this
+      ! leaves it equal to the file value rather than doubly negated.
+   if (allocated(InputFileData%kp_coordinate)) then
+      InputFileData%kp_coordinate(:,2) = -InputFileData%kp_coordinate(:,2)
+      InputFileData%kp_coordinate(:,4) = -InputFileData%kp_coordinate(:,4)
+   end if
+
+   if (allocated(InputFileData%InpBl%stiff0)) then
+      do k = 1,size(InputFileData%InpBl%stiff0,3)
+         do j = 1,6
+            do i = 1,6
+               InputFileData%InpBl%stiff0(i,j,k) = T(i)*T(j)*InputFileData%InpBl%stiff0(i,j,k)
+            end do
+         end do
+      end do
+   end if
+
+   if (allocated(InputFileData%InpBl%mass0)) then
+      do k = 1,size(InputFileData%InpBl%mass0,3)
+         do j = 1,6
+            do i = 1,6
+               InputFileData%InpBl%mass0(i,j,k) = T(i)*T(j)*InputFileData%InpBl%mass0(i,j,k)
+            end do
+         end do
+      end do
+   end if
+
+END SUBROUTINE BD_MirrorBladeData
 !----------------------------------------------------------------------------------------------------------------------------------
 SUBROUTINE BD_ReadInput(InputFileName,InputFileData,OutFileRoot, Default_DT,ErrStat,ErrMsg)
 
@@ -1532,6 +1581,10 @@ SUBROUTINE BD_ValidateInputData( InitInp, InputFileData, ErrStat, ErrMsg )
       ! QuasiStaticInit only valid with DynamicSolve.  Warn and ignore
    IF(InputFileData%QuasiStaticInit .AND. (.NOT. InitInp%DynamicSolve)) & 
       CALL SetErrStat ( ErrID_Warn, 'QuasiStaticInit option only valid with dynamic solve.  Ignoring.', ErrStat, ErrMsg, RoutineName )
+
+      ! Time step must be positive for dynamic solves (not used in static solves)
+   IF(InitInp%DynamicSolve .AND. InputFileData%DTBeam <= 0.0_DbKi) &
+       CALL SetErrStat ( ErrID_Fatal, 'DTBeam must be greater than 0.', ErrStat, ErrMsg, RoutineName )
 
    IF(InputFileData%rhoinf .LT. 0.0_BDKi .OR. InputFileData%rhoinf .GT. 1.0_BDKi) &
        CALL SetErrStat ( ErrID_Fatal, 'Numerical damping parameter \rho_{inf} must be in the range of [0.0,1.0]', ErrStat, ErrMsg, RoutineName )

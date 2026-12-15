@@ -1,5 +1,6 @@
 #
-# Copyright 2016 National Renewable Energy Laboratory
+# Copyright 2016-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -40,7 +41,6 @@ option(GENERATE_TYPES "Use the openfast-regsitry to autogenerate types modules" 
 option(BUILD_SHARED_LIBS "Enable building shared libraries" off)
 option(DOUBLE_PRECISION "Treat REAL as double precision" on)
 option(USE_DLL_INTERFACE "Enable runtime loading of dynamic libraries" on)
-option(FPE_TRAP_ENABLED "Enable FPE trap in compiler options" off)
 option(WIN_DLL_LOAD "Enable loading of Windows only DLL's (OrcaFlex, SoilDyn)" on)  # This is mostly for testing purposes
 option(BUILD_FASTFARM "Enable building FAST.Farm" off)
 option(FASTFARM_TIMING_PRINTS "Enable FAST.Farm timing instrumentation and summary output" off)
@@ -101,10 +101,6 @@ if(CODECOVERAGE)
   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} --coverage")
 endif()
 
-if (FPE_TRAP_ENABLED)
-  add_definitions(-DFPE_TRAP_ENABLED)
-endif (FPE_TRAP_ENABLED)
-
 # Set the RPATH after configuring the install prefix
 include(${CMAKE_SOURCE_DIR}/cmake/set_rpath.cmake)
 
@@ -149,9 +145,14 @@ if (USE_LOCAL_STATIC_LAPACK)
   include(ExternalProject)
   ExternalProject_Add(lapack
     URL https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz
-    CMAKE_ARGS 
-      -DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_SOURCE_DIR}/install 
+    CMAKE_ARGS
+      -DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_SOURCE_DIR}/install
       -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
+      # Propagate this project's compilers into the nested LAPACK configure.
+      # Without these the sub-build re-detects compilers from scratch and can
+      # build LAPACK with a different toolchain than OpenFAST itself.
+      -DCMAKE_Fortran_COMPILER:FILEPATH=${CMAKE_Fortran_COMPILER}
+      -DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}
     PREFIX ${CMAKE_BINARY_DIR}/dependencies
     BUILD_BYPRODUCTS ${BLAS_LIB_PATH} ${LAPACK_LIB_PATH}
   )
@@ -162,6 +163,11 @@ else()
   find_package(LAPACK)
   if (LAPACK_FOUND)
     add_link_options(${LAPACK_LINKER_FLAGS})
+    if (OPENMP)
+      # Warn about OpenBLAS builds that should not be called from OpenMP threads as-is
+      include(${CMAKE_SOURCE_DIR}/cmake/CheckOpenBLASThreading.cmake)
+      check_openblas_threading()
+    endif()
   else()
     message(FATAL_ERROR "Unable to find BLAS and LAPACK")
   endif()

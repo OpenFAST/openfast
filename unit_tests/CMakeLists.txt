@@ -1,5 +1,6 @@
 #
-# Copyright 2017 National Renewable Energy Laboratory
+# Copyright 2017-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -31,6 +32,27 @@ add_executable(aerodyn_utest
 target_link_libraries(aerodyn_utest aerodynlib versioninfolib testdrivelib)
 add_test(NAME aerodyn_utest COMMAND aerodyn_utest)
 
+get_property(_aerodyn_utest_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if (_aerodyn_utest_multi_config)
+  set(_aerodyn_utest_config_args "-DCMAKE_CONFIGURATION_TYPES=Debug")
+  set(_aerodyn_utest_expect_multi_config ON)
+else()
+  set(_aerodyn_utest_config_args "-DCMAKE_BUILD_TYPE=Debug")
+  set(_aerodyn_utest_expect_multi_config OFF)
+endif()
+add_test(NAME aerodyn_utest_trapping_flags
+  COMMAND ${CMAKE_COMMAND}
+    -S "${PROJECT_SOURCE_DIR}/cmake/tests/aerodyn_trapping"
+    -B "${CMAKE_CURRENT_BINARY_DIR}/aerodyn_trapping_flags"
+    -G "${CMAKE_GENERATOR}"
+    "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+    -DFIXTURE_COMPILER_ID=GNU
+    -DFIXTURE_EXPECT_OPTIMIZATION=OFF
+    -DFIXTURE_EXPECT_MULTI_CONFIG=${_aerodyn_utest_expect_multi_config}
+    ${_aerodyn_utest_config_args}
+    -DCMAKE_Fortran_FLAGS_DEBUG=-ffpe-trap=invalid,zero,overflow
+)
+
 # BeamDyn Unit Tests
 add_executable(beamdyn_utest 
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/beamdyn_utest.F90
@@ -38,6 +60,7 @@ add_executable(beamdyn_utest
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_Misc.F90
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_diffmtc.F90
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_MemberEta.F90
+  ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_MirrorBladeData.F90
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_QuadraturePointData.F90
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_ShapeFuncs.F90
   ${PROJECT_SOURCE_DIR}/modules/beamdyn/tests/test_BD_TrapezoidalPointWeight.F90
@@ -65,11 +88,13 @@ add_test(NAME inflowwind_utest COMMAND inflowwind_utest)
 # NWTC Library Unit Tests
 add_executable(nwtc_library_utest 
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/nwtc_library_utest.F90
+  ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_IEEE.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/NWTC_Library_test_tools.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_IO_FileInfo.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_RandomNumber.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_C_Binding.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_FFTPACK.F90
+  ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_BlockTriSolve.F90
 )
 target_link_libraries(nwtc_library_utest nwtclibs testdrivelib)
 
@@ -84,6 +109,25 @@ add_executable(versioninfo_utest
 target_link_libraries(versioninfo_utest versioninfolib testdrivelib)
 add_test(NAME versioninfo_utest COMMAND versioninfo_utest)
 
+# ExternalInflow Unit Tests
+add_executable(externalinflow_utest
+  ${PROJECT_SOURCE_DIR}/modules/externalinflow/tests/externalinflow_utest.F90
+  ${PROJECT_SOURCE_DIR}/modules/externalinflow/tests/test_ExtInfw_LineLoadsToPoints.F90
+  ${PROJECT_SOURCE_DIR}/modules/externalinflow/tests/test_ExtInfw_VelNodes.F90
+)
+target_link_libraries(externalinflow_utest extinflowlib versioninfolib testdrivelib)
+add_test(NAME externalinflow_utest COMMAND externalinflow_utest)
+
+# OpenFAST library (glue code) Unit Tests
+add_executable(openfast_library_utest
+  ${PROJECT_SOURCE_DIR}/modules/openfast-library/tests/openfast_library_utest.F90
+  ${PROJECT_SOURCE_DIR}/modules/openfast-library/tests/test_FAST_InputSolve_ExtInfw.F90
+)
+# Link the static library: the utest-* CI jobs run from an archive of build/unit_tests only,
+# so the unit test executables must not depend on shared libraries from the build tree.
+target_link_libraries(openfast_library_utest openfastlib_static versioninfolib testdrivelib)
+add_test(NAME openfast_library_utest COMMAND openfast_library_utest)
+
 # Custom target combining all the unit tests
 add_custom_target(
   unit_tests
@@ -93,6 +137,8 @@ add_custom_target(
     beamdyn_utest 
     aerodyn_utest 
     inflowwind_utest 
+    externalinflow_utest
+    openfast_library_utest
 )
 
 if (AMREX_READER AND BUILD_FASTFARM)

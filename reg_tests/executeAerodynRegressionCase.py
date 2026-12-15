@@ -1,5 +1,6 @@
 #
-# Copyright 2017 National Renewable Energy Laboratory
+# Copyright 2017-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -93,6 +94,18 @@ if not os.path.isdir(inputsDirectory):
 dst = os.path.join(buildDirectory, "BAR_Baseline")
 src = os.path.join(moduleDirectory, "BAR_Baseline")
 if not os.path.isdir(dst):
+    rtl.copyTree(src, dst)
+
+# Special case, stage the shared 5MW_Baseline files (airfoils/blade referenced by ad_5MW_* cases)
+dst = os.path.join(buildDirectory, os.pardir, os.pardir, "glue-codes", "openfast", "5MW_Baseline")
+src = os.path.join(rtest, "glue-codes", "openfast", "5MW_Baseline")
+if os.path.isdir(src) and not os.path.isdir(dst):
+    rtl.copyTree(src, dst)
+
+# Special case, stage the shared AWT27 files (airfoils/blade referenced by ad_AWT_* cases)
+dst = os.path.join(buildDirectory, os.pardir, os.pardir, "glue-codes", "openfast", "AWT27")
+src = os.path.join(rtest, "glue-codes", "openfast", "AWT27")
+if os.path.isdir(src) and not os.path.isdir(dst):
     rtl.copyTree(src, dst)
 
 # create the local output directory and initialize it with input files 

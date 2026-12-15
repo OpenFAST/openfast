@@ -1,5 +1,6 @@
 #
-# Copyright 2016 National Renewable Energy Laboratory
+# Copyright 2016-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -26,6 +27,7 @@ add_library(moordynlib STATIC
   src/MoorDyn_Misc.f90
   src/MoorDyn_Point.f90
   src/MoorDyn_Rod.f90
+  src/MoorDyn_SlipSupport.f90
   src/MoorDyn_Types.f90
 )
 target_link_libraries(moordynlib seastlib nwtclibs)

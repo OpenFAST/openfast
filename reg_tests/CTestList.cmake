@@ -1,5 +1,6 @@
 #
-# Copyright 2017 National Renewable Energy Laboratory
+# Copyright 2017-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -332,6 +333,7 @@ endfunction(py_wavetank_regression)
 # OpenFAST regression tests
 of_regression("AWT_YFix_WSt"                           "openfast;elastodyn;aerodyn;servodyn")
 of_regression("AWT_WSt_StartUp_HighSpShutDown"         "openfast;elastodyn;aerodyn;servodyn")
+of_regression("AWT_WSt_StartUp_HighSpShutDown_MirrorRotor" "openfast;elastodyn;aerodyn;servodyn;mirrorrotor")
 of_regression("AWT_YFree_WSt"                          "openfast;elastodyn;aerodyn;servodyn")
 of_regression("AWT_YFree_WTurb"                        "openfast;elastodyn;aerodyn;servodyn")
 of_regression("AWT_WSt_StartUpShutDown"                "openfast;elastodyn;aerodyn;servodyn")
@@ -349,6 +351,11 @@ of_regression("SWRT_YFree_VS_EDG01"                    "openfast;elastodyn;aerod
 of_regression("SWRT_YFree_VS_EDC01"                    "openfast;elastodyn;aerodyn;servodyn")
 of_regression("SWRT_YFree_VS_WTurb"                    "openfast;elastodyn;aerodyn;servodyn")
 of_regression("5MW_Land_DLL_WTurb"                     "openfast;elastodyn;aerodyn;servodyn")
+of_regression("5MW_Land_DLL_WTurb_MirrorRotor"         "openfast;elastodyn;aerodyn;servodyn;mirrorrotor")
+of_regression("5MW_Land_noDLL_Steady_CW"               "openfast;elastodyn;aerodyn;mirrorrotor")
+of_regression("5MW_Land_noDLL_Steady_MirrorRotor"      "openfast;elastodyn;aerodyn;mirrorrotor")
+of_regression("5MW_Land_BD_noDLL_Steady_CW"            "openfast;elastodyn;beamdyn;aerodyn;mirrorrotor")
+of_regression("5MW_Land_BD_noDLL_Steady_MirrorRotor"   "openfast;elastodyn;beamdyn;aerodyn;mirrorrotor")
 of_regression("5MW_Land_DLL_WTurb_wNacDrag"            "openfast;elastodyn;aerodyn;servodyn")
 of_regression("5MW_Land_DLL_WTurb_wBlPDyn"             "openfast;elastodyn;aerodyn;servodyn")
 of_regression("5MW_OC3Mnpl_DLL_WTurb_WavesIrr"         "openfast;elastodyn;aerodyn;servodyn;hydrodyn;subdyn;offshore")
@@ -361,10 +368,16 @@ of_regression("5MW_ITIBarge_DLL_WTurb_WavesIrr"        "openfast;elastodyn;aerod
 of_regression("5MW_TLP_DLL_WTurb_WavesIrr_WavesMulti"  "openfast;elastodyn;aerodyn;servodyn;hydrodyn;map;offshore")
 of_regression("5MW_OC3Spar_DLL_WTurb_WavesIrr"         "openfast;elastodyn;aerodyn;servodyn;hydrodyn;map;offshore")
 of_regression("5MW_OC4Semi_WSt_WavesWN"                "openfast;elastodyn;aerodyn;servodyn;hydrodyn;moordyn;offshore")
+of_regression("5MW_OC4Semi_WSt_WavesWN_MirrorRotor"   "openfast;elastodyn;aerodyn;servodyn;hydrodyn;moordyn;offshore;mirrorrotor")
+of_regression("5MW_MRSemi_DLL_WSt_WavesIrr_MirrorRotor" "openfast;elastodyn;aerodyn;servodyn;hydrodyn;subdyn;moordyn;offshore;olaf;multirotor;mirrorrotor")
+of_regression("MHK_RM1_Floating_Steady_CW"           "openfast;elastodyn;aerodyn;hydrodyn;moordyn;offshore;mhk;mirrorrotor")
+of_regression("MHK_RM1_Floating_Steady_MirrorRotor"  "openfast;elastodyn;aerodyn;hydrodyn;moordyn;offshore;mhk;mirrorrotor")
 of_regression("5MW_MRSemi_DLL_WSt_WavesIrr"            "openfast;elastodyn;aerodyn;servodyn;hydrodyn;moordyn;offshore;subdyn;olaf;multirotor")
 of_regression("5MW_Land_BD_DLL_WTurb"                  "openfast;beamdyn;aerodyn;servodyn")
+of_regression("5MW_Land_BD_DLL_WTurb_MirrorRotor"      "openfast;beamdyn;aerodyn;servodyn;mirrorrotor")
 of_regression("5MW_Land_BD_DLL_WTurb_StC"              "openfast;beamdyn;aerodyn;servodyn;stc")
 of_regression("5MW_Land_BD_Init"                       "openfast;beamdyn;aerodyn;servodyn")
+of_regression("5MW_Land_QuadRotor_DLL_WSt_OLAF"        "openfast;elastodyn;aerodyn;servodyn;subdyn;olaf;multirotor")
 of_regression("5MW_OC4Jckt_ExtPtfm"                    "openfast;elastodyn;extptfm;offshore")
 of_regression("HelicalWake_OLAF"                       "openfast;aerodyn;olaf")
 of_regression("EllipticalWing_OLAF"                    "openfast;aerodyn;olaf")
@@ -379,11 +392,17 @@ of_regression("Tailfin_FreeYaw1DOF_PolarBased"         "openfast;elastodyn;aerod
 of_regression("Tailfin_FreeYaw1DOF_Unsteady"           "openfast;elastodyn;aerodyn")
 of_regression("5MW_Land_DLL_WTurb_ADsk"                "openfast;elastodyn;aerodisk")
 of_regression("5MW_Land_DLL_WTurb_ADsk_SED"            "openfast;simple-elastodyn;aerodisk")
+of_regression("5MW_Land_DLL_WTurb_ADsk_SED_MirrorRotor" "openfast;simple-elastodyn;aerodisk;mirrorrotor")
+of_regression("5MW_Land_ADsk_SED_Yaw_CW"              "openfast;simple-elastodyn;aerodisk;mirrorrotor")
+of_regression("5MW_Land_ADsk_SED_Yaw_MirrorRotor"     "openfast;simple-elastodyn;aerodisk;mirrorrotor")
 of_regression("5MW_Land_DLL_WTurb_SED"                 "openfast;simple-elastodyn;aerodyn")
 of_regression("IEA22MW_ModalDamping"                   "openfast;beamdyn;servodyn")
 of_regression("IEA22MW_ModalDampingLoose"              "openfast;beamdyn;servodyn")
 of_regression("OC6_phaseII"                            "openfast;soildyn;subdyn;hydrodyn;offshore;stc")
 of_regression("MinimalExample"                         "openfast;elastodyn")
+of_regression("Floating_Cylinder_Guide_Ropes"          "openfast;hydrodyn;moordyn;offshore")
+of_regression("OC7_PhaseII_VolturnUS_Strip"            "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
+of_regression("OC7_PhaseII_VolturnUS_PotFlow"          "openfast;elastodyn;subdyn;seastate;hydrodyn;map;offshore")
 
 of_aeromap_regression("5MW_Land_AeroMap"               "aeromap;elastodyn;aerodyn")
 
@@ -441,9 +460,15 @@ if(BUILD_FASTFARM)
   ff_regression("TSinflow"          ""                               "fastfarm")
   ff_regression("LESinflow"         ""                               "fastfarm")
   ff_regression("TSinflow_curl"     ""                               "fastfarm")
+  ff_regression("SteadyInflow_curl_MirrorRotor" ""                   "fastfarm;mirrorrotor")
   ff_regression("ModAmb_3"          ""                               "fastfarm")
   ff_regression("TSinflowADskSED"   ""                               "fastfarm;aerodisk;simple-elastodyn")
   ff_regression("MD_Shared"         "-compFile=FAST.Farm.FarmMD.MD"  "fastfarm;moordyn")
+  # TSinflow_curl reads ../TSinflow/90m_08mps.bts, which only exists in the build tree after the
+  # TSinflow test has copied its case directory there. The fixture makes ctest run TSinflow first
+  # (and pulls it in when TSinflow_curl is selected alone, e.g. `ctest -R TSinflow_curl`).
+  set_tests_properties(TSinflow      PROPERTIES FIXTURES_SETUP    ff_TSinflow_bts)
+  set_tests_properties(TSinflow_curl PROPERTIES FIXTURES_REQUIRED ff_TSinflow_bts)
 endif()
 
 # AeroDyn regression tests
@@ -452,25 +477,37 @@ ad_regression("ad_EllipticalWingInf_OLAF"   "aerodyn;bem")
 ad_regression("ad_HelicalWakeInf_OLAF"      "aerodyn;bem")
 ad_regression("ad_Kite_OLAF"                "aerodyn;bem")
 ad_regression("ad_MultipleHAWT"             "aerodyn;bem")
+ad_regression("ad_MultipleHAWT_MirrorRotor" "aerodyn;bem;mirrorrotor")
 ad_regression("ad_QuadRotor_OLAF"           "aerodyn;bem")
 ad_regression("ad_VerticalAxis_OLAF"        "aerodyn;bem")
 ad_regression("ad_MHK_RM1_Fixed"            "aerodyn;bem;mhk")
 ad_regression("ad_MHK_RM1_Floating"         "aerodyn;bem;mhk")
+ad_regression("ad_5MW_GSPotent"             "aerodyn;bem;GS")
+ad_regression("ad_AWT_GSShadow"             "aerodyn;bem;GS")
 ad_regression("ad_BAR_CombinedCases"        "aerodyn;bem") # NOTE: doing BAR at the end to avoid copy errors
 ad_regression("ad_BAR_OLAF"                 "aerodyn;bem")
+ad_regression("ad_BAR_OLAF_RegFunctionPart2" "aerodyn;bem")
 ad_regression("ad_BAR_SineMotion"           "aerodyn;bem")
 ad_regression("ad_BAR_SineMotion_UA4_DBEMT3" "aerodyn;bem")
 ad_regression("ad_BAR_RNAMotion"            "aerodyn;bem")
 ad_regression("ad_B1n2_OLAF"                "aerodyn;OLAF")
+ad_regression("ad_B1n2_OLAF_CW"             "aerodyn;OLAF;mirrorrotor")
+ad_regression("ad_B1n2_OLAF_MirrorRotor"    "aerodyn;OLAF;mirrorrotor")
+ad_regression("ad_B1n3_OLAF_FW_CW"          "aerodyn;OLAF;mirrorrotor")
+ad_regression("ad_B1n3_OLAF_FW_MirrorRotor" "aerodyn;OLAF;mirrorrotor")
+ad_regression("ad_B1n2_OLAF_UA_CW"          "aerodyn;OLAF;mirrorrotor")
+ad_regression("ad_B1n2_OLAF_UA_MirrorRotor" "aerodyn;OLAF;mirrorrotor")
 ad_regression("ad_Sphere_OLAF"              "aerodyn;OLAF")
 py_ad_regression("py_ad_5MW_OC4Semi_WSt_WavesWN"     "aerodyn;bem;python")
 py_ad_regression("py_ad_B1n2_OLAF"                   "aerodyn;OLAF;python")
+py_ad_regression("py_ad_MHK_RM1_Fixed"               "aerodyn;bem;python;mhk")
 
 # UnsteadyAero
 ua_regression("ua_redfreq"                  "unsteadyaero")
 
 # BeamDyn regression tests
 bd_regression("bd_5MW_dynamic"               "beamdyn;dynamic")
+bd_regression("bd_5MW_dynamic_substep"       "beamdyn;dynamic")
 bd_regression("bd_5MW_dynamic_gravity_Az00"  "beamdyn;dynamic")
 bd_regression("bd_5MW_dynamic_gravity_Az90"  "beamdyn;dynamic")
 bd_regression("bd_5MW_dynamic_modal_damping" "beamdyn;dynamic")
@@ -505,6 +542,7 @@ hd_regression("hd_ExctnMod1_ExctnDisp2_PtfmYMod1"           "hydrodyn;offshore")
 hd_regression("hd_5MW_OC4Semi_WSt_WavesWN_PtfmYMod0_LargeYaw" "hydrodyn;offshore")
 hd_regression("hd_5MW_OC4Semi_WSt_WavesWN_PtfmYMod1_LargeYaw" "hydrodyn;offshore")
 hd_regression("hd_NonlinearFKHst"                           "hydrodyn;offshore")
+hd_regression("hd_HMember_SurgeHeave"                       "hydrodyn;offshore")
 
 # Py-HydroDyn regression tests
 py_hd_regression("py_hd_5MW_OC4Semi_WSt_WavesWN"            "hydrodyn;offshore;python")
@@ -526,6 +564,7 @@ sd_regression("SD_2Beam_Cantilever"                           "subdyn;offshore")
 sd_regression("SD_2Beam_MixedDiscretization"                  "subdyn;offshore")
 sd_regression("SD_CantileverBeam_Rectangular"                 "subdyn;offshore")
 sd_regression("SD_SelfWeight_FloatingSystem"                  "subdyn;offshore")
+sd_regression("SD_YFrame_NoTP"                                "subdyn;offshore")
 # TODO test below are bugs, should be added when fixed
 # sd_regression("SD_Force"                                      "subdyn;offshore")
 # sd_regression("SD_AnsysComp4_UniversalCableRigid"             "subdyn;offshore")
@@ -572,14 +611,22 @@ md_regression("md_BdyExtLdDmpg"                               "moordyn")
 md_regression("md_VIV"                                        "moordyn")
 md_regression("md_waterkin2"                                  "moordyn")
 md_regression("md_waterkin3"                                  "moordyn")
+# md_waterkin3 peaks at ~8.7 GB RSS (measured Nov 2026). Run it alone so it can't share a 16 GB
+# CI runner with md_waterkin2 / hd_MCF_* and push the runner into swap.
+set_tests_properties(md_waterkin3 PROPERTIES RUN_SERIAL TRUE)
 py_md_regression("py_md_5MW_OC4Semi"                          "moordyn;python")
 # the following tests are excessively slow in double precision, so skip these in normal testing
 #md_regression("md_Single_Line_Quasi_Static_Test"              "moordyn")
 md_regression("md_viscoelastic"                               "moordyn")
 md_regression("md_syrope"                                     "moordyn")
+md_regression("md_SlipSupport_LuGre"                          "moordyn")
+md_regression("md_attachment"                                 "moordyn")
 
 #  OpenFAST IO Library regression tests
 py_openfast_io_library_pytest("openfast_io_library" "openfast_io;python")
+
+add_test(openfast_driver_stderr "${Python_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/lib/test_openfastDrivers.py" -v)
+set_tests_properties(openfast_driver_stderr PROPERTIES TIMEOUT 120 LABELS "python;driver")
 
 # AeroDisk regression tests
 adsk_regression("adsk_timeseries_shutdown"                    "aerodisk")
