@@ -1257,8 +1257,7 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
    integer(IntKi)             :: n_t_global_next   ! n_t_global + 1
    integer(IntKi)             :: i, j, k
    integer(IntKi)             :: iMod
-   integer(IntKi)             :: ConvUJac          ! Jacobian updated for convergence
-   integer(IntKi)             :: MaxConvUJac       ! Max times Jacobian can be updated for convergence
+   logical                    :: JacFresh          ! Jacobian was built at the start of this step
    integer(IntKi)             :: iInputSaved       ! Index of saved inputs in module input arrays
    logical                    :: RestartStep       ! Restart step from prediction after convergence failure
    real(R8Ki)                 :: RotDiff(3, 3)
@@ -1277,13 +1276,11 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
    ! Decrement number of time steps before updating the Jacobian
    m%UJacStepsRemain = m%UJacStepsRemain - 1
 
-   ! Maximum number of times Jacobian can be updated for convergence.
-   ! Allow more updates on first step
-   MaxConvUJac = 1
-   if (n_t_global == 0) MaxConvUJac = 3
-
-   ! Set Jacobian updated for convergence flag to false
-   ConvUJac = 0
+   ! Flag indicating that the Jacobian in use was built at the start of this
+   ! step, i.e. on the first convergence iteration of the prediction pass.
+   ! Restarting the step would rebuild the same Jacobian at the same point and
+   ! repeat the same iterations, so a restart is only done while this is false.
+   JacFresh = .false.
 
    ! Init counters for number of Jacobian updates and number of convergence iterations
    NumUJac = 0
@@ -1326,6 +1323,9 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
    ! (adaptive Jacobian updates), the results of all passes are discarded and
    ! the step is restarted from the prediction with a new Jacobian. A restart
    ! is not a correction and does not count towards the number of corrections.
+   ! The step is not restarted if its Jacobian was already built at the start
+   ! of the step, because the restart would repeat the same iterations; this
+   ! also limits a step to one restart.
 
    ! Loop through prediction and correction iterations
    CorrIter = 0
@@ -1531,23 +1531,25 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
                                ErrStat, ErrMsg, RoutineName)
                return
 
-            ! If the Jacobian can still be updated for convergence
-            else if ((ConvUJac < MaxConvUJac)) then
+            ! If the Jacobian was not built at the start of this step, it may be
+            ! out of date, so restart the step with a new Jacobian. The restart
+            ! builds the Jacobian at the start of the step, which sets JacFresh,
+            ! so the step is restarted at most once.
+            else if (.not. JacFresh) then
 
                ! Set counter to trigger a Jacobian update on the first
                ! convergence iteration after the step is restarted
                m%UJacIterRemain = 0
-
-               ! Count the number of times the Jacobian has been updated for convergence
-               ConvUJac = ConvUJac + 1
 
                ! Set flag to restart the step from the prediction
                RestartStep = .true.
 
             else
 
-               ! Otherwise, restarting the step with a Jacobian update has been tried,
-               ! display warning that convergence failed and move to next step
+               ! Otherwise, the Jacobian was built at the start of this step (on
+               ! schedule, on the first step, or by a restart) and a restart would
+               ! repeat the same iterations, so display warning that convergence
+               ! failed and move to next step
                call SetErrStat(ErrID_Warn, "Failed to converge in "//trim(Num2LStr(p%MaxConvIter))// &
                                " iterations on step "//trim(Num2LStr(n_t_global_next))// &
                                " (error="//trim(Num2LStr(ConvError))// &
@@ -1601,6 +1603,9 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
             NumUJac = NumUJac + 1
             call BuildJacobianTC(p, m, GlueModMaps, t_global_next, STATE_PRED, Turbine, ErrStat2, ErrMsg2)
             if (Failed()) return
+
+            ! Jacobian is up to date if it was built at the start of the step
+            if (CorrIter == 0 .and. ConvIter == 0) JacFresh = .true.
          end if
 
          !----------------------------------------------------------------------
@@ -1696,6 +1701,10 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
 
          ! Clear restart flag
          RestartStep = .false.
+
+         ! The restarted step builds its Jacobian on the first convergence
+         ! iteration; set the flag here so the step cannot be restarted again
+         JacFresh = .true.
 
          ! Reset mesh remap
          call FAST_ResetRemapFlags(GlueModData, GlueModMaps, Turbine, ErrStat2, ErrMsg2)
