@@ -651,7 +651,7 @@ SUBROUTINE FWrap_CalcOutput(p, u, y, m, ErrStat, ErrMsg)
       end if
 
       ! Rotor-disk-averaged relative wind speed (ambient + deficits + motion), normal to disk, m/s
-      y%DiskAvg_Vx_Rel = m%Turbine%ADsk%y%VRel
+      y%DiskAvg_Vx_Rel = real(m%Turbine%ADsk%m%VRel_xd, ReKi)
 
       ! Thrust coefficients
       if (EqualRealNos(y%DiskAvg_Vx_Rel,0.0_ReKi)) then
