@@ -603,7 +603,7 @@ contains
                                + matmul(p%DiskWindPosRel(:,i), real(u%HubMotion%Orientation(1:3,1:3,1),ReKi))
       end do
       call IfW_FlowField_GetVelAcc(p%FlowField, StartNode, t, m%DiskWindPosAbs, m%DiskWindVel, NoAcc, ErrStat3, ErrMsg3)
-      if (ErrStat2 >= AbortErrLev) return
+      if (ErrStat3 >= AbortErrLev) return
       ! calculate average
       m%DiskAvgVel = sum(m%DiskWindVel, dim=2) / REAL(ADsk_NumPtsDiskAvg,SiKi)
    end subroutine CalcDiskAvgVel
