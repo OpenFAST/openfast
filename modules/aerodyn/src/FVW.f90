@@ -833,11 +833,13 @@ subroutine FVW_CalcContStateDeriv( t, u, p, x, xd, z, OtherState, m, dxdt, ErrSt
    integer(IntKi)       :: nFWEff ! Number of farwake panels that are free at current time step
    integer(IntKi)       :: nNWEff ! Number of nearwake panels that are free at current time step
    integer(IntKi)       :: nNWEffEnd ! End the number of free nearwake panels
-   integer(IntKi)       :: j,k,iW,nP
+   integer(IntKi)       :: j,k,iW,iR
    real(ReKi)           :: visc_fact  ! Viscosity factor for diffusion of reg param
    real(ReKi)           :: UiScale  ! Scale induced velocity from full to 0 in frozen wake
-   real(ReKi), dimension(3) :: VmeanFWFree, VmeanNW, VmeanNWFree ! Mean velocity of the near wake and far wake
-   real(ReKi), dimension(3) :: VmeanNWFixed
+   ! Mean induced velocities of the near wake and far wake, one per rotor (the frozen wake of each rotor is convected with its own induced velocity)
+   real(ReKi), dimension(3, p%nRotors) :: VmeanFWFree, VmeanNW, VmeanNWFree
+   real(ReKi), dimension(3, p%nRotors) :: VmeanNWFixed
+   integer(IntKi), dimension(p%nRotors) :: nPRot ! Number of points used in each rotor mean
    integer(IntKi), parameter :: nNWFreeAvg=20 ! Number of parameters used to compute velocity for frozen wake
    ErrStat = ErrID_None
    ErrMsg  = ""
@@ -870,59 +872,80 @@ subroutine FVW_CalcContStateDeriv( t, u, p, x, xd, z, OtherState, m, dxdt, ErrSt
       ! Out:  m%W(iW)%Vind_NW, m%Vind_FW
       call WakeInducedVelocities(p, x, m, ErrStat2, ErrMsg2); if(Failed()) return
 
-      ! --- Mean induced velocity over end of the free near wake (NW)
-      VmeanNWFree(1:3)=0
+      ! --- Mean induced velocity over end of the free near wake (NW), per rotor
+      VmeanNWFree=0.0_ReKi
       if (nNWEff >0) then
-         nP=0;
-         do iW=1,size(m%W); do j=nNWEffEnd,nNWEff+1; do k=1,size(m%W(iW)%Vind_NW,2);
-            VmeanNWFree(1:3) = VmeanNWFree(1:3) + m%W(iW)%Vind_NW(1:3, k, j)
-            nP=nP+1;
-         enddo; enddo; enddo;
-         VmeanNWFree(1:3) = VmeanNWFree(1:3) / nP
+         nPRot=0
+         do iW=1,size(m%W)
+            iR = p%W(iW)%iRotor
+            do j=nNWEffEnd,nNWEff+1; do k=1,size(m%W(iW)%Vind_NW,2);
+               VmeanNWFree(1:3,iR) = VmeanNWFree(1:3,iR) + m%W(iW)%Vind_NW(1:3, k, j)
+               nPRot(iR)=nPRot(iR)+1;
+            enddo; enddo;
+         enddo
+         do iR=1,p%nRotors
+            if (nPRot(iR)>0) VmeanNWFree(1:3,iR) = VmeanNWFree(1:3,iR) / nPRot(iR)
+         enddo
       endif
       ! --- Convecting non-free NW based on an average (decaying) induced velocity (and free stream)
       do iW=1,p%nWings
+         iR = p%W(iW)%iRotor
          do j=p%nNWFree+2,p%nNWMax+1
             ! Scale so that induced velocity scale goes from s=kFrozenNWStart to e=kFrozenNWEnd in frozen Wake
             ! Uiscale = [ (e-s)*j + b*s - a*e ]/(b-a)  b=(p%nNWMax+1) , a=(p%nNWFree+2)
             UiScale =  ( (p%kFrozenNWEnd-p%kFrozenNWStart)*j + (p%nNWMax+1)*p%kFrozenNWStart - (p%nNWFree+2)*p%kFrozenNWEnd)/(p%nNWMax+1-(p%nNWFree+2))
             do k=1,size(m%W(iW)%Vind_NW,2);
-               m%W(iW)%Vind_NW(1, k, j) = VmeanNWFree(1)*UiScale !
-               m%W(iW)%Vind_NW(2, k, j) = VmeanNWFree(2)*UiScale !
-               m%W(iW)%Vind_NW(3, k, j) = VmeanNWFree(3)*UiScale !
+               m%W(iW)%Vind_NW(1, k, j) = VmeanNWFree(1,iR)*UiScale !
+               m%W(iW)%Vind_NW(2, k, j) = VmeanNWFree(2,iR)*UiScale !
+               m%W(iW)%Vind_NW(3, k, j) = VmeanNWFree(3,iR)*UiScale !
             enddo
          enddo
       enddo
 
-      ! --- Mean induced velocity over the full near wake (NW) TODO, store per wing
-      VmeanNW(1:3)=0
+      ! --- Mean induced velocity over the full near wake (NW), per rotor
+      VmeanNW=0.0_ReKi
       if (m%nNW >1) then
-         nP=0;
-         do iW=1,size(m%W); do j=2,m%nNW+1; do k=1,size(m%W(iW)%Vind_NW,2);
-            VmeanNW(1:3) = VmeanNW(1:3) + m%W(iW)%Vind_NW(1:3, k, j)
-            nP=nP+1;
-         enddo; enddo; enddo;
-         VmeanNW(1:3) = VmeanNW(1:3) / nP
+         nPRot=0
+         do iW=1,size(m%W)
+            iR = p%W(iW)%iRotor
+            do j=2,m%nNW+1; do k=1,size(m%W(iW)%Vind_NW,2);
+               VmeanNW(1:3,iR) = VmeanNW(1:3,iR) + m%W(iW)%Vind_NW(1:3, k, j)
+               nPRot(iR)=nPRot(iR)+1;
+            enddo; enddo;
+         enddo
+         do iR=1,p%nRotors
+            if (nPRot(iR)>0) VmeanNW(1:3,iR) = VmeanNW(1:3,iR) / nPRot(iR)
+         enddo
       endif
 
-      ! --- Mean induced velocity over the fixed near wake (NW) TODO REMOVE FOR DEBUG ONLY
-      VmeanNWFixed(1:3)=0
-         nP=0;
-         do iW=1,size(m%W); do j=p%nNWFree+2,p%nNWMax+1; do k=1,size(m%W(iW)%Vind_NW,2);
-            VmeanNWFixed(1:3) = VmeanNWFixed(1:3) + m%W(iW)%Vind_NW(1:3, k, j)
-            nP=nP+1;
-         enddo; enddo; enddo;
-      VmeanNWFixed(1:3) = VmeanNWFixed(1:3) / nP
+      ! --- Mean induced velocity over the fixed near wake (NW), per rotor. TODO REMOVE FOR DEBUG ONLY
+      VmeanNWFixed=0.0_ReKi
+      nPRot=0
+      do iW=1,size(m%W)
+         iR = p%W(iW)%iRotor
+         do j=p%nNWFree+2,p%nNWMax+1; do k=1,size(m%W(iW)%Vind_NW,2);
+            VmeanNWFixed(1:3,iR) = VmeanNWFixed(1:3,iR) + m%W(iW)%Vind_NW(1:3, k, j)
+            nPRot(iR)=nPRot(iR)+1;
+         enddo; enddo;
+      enddo
+      do iR=1,p%nRotors
+         if (nPRot(iR)>0) VmeanNWFixed(1:3,iR) = VmeanNWFixed(1:3,iR) / nPRot(iR)
+      enddo
 
-      ! --- Mean induced velocity over the free far wake (FWEff)
-      VmeanFWFree(1:3)=0
+      ! --- Mean induced velocity over the free far wake (FWEff), per rotor
+      VmeanFWFree=0.0_ReKi
       if (nFWEff >0) then
-         nP=0
-         do iW=1,size(m%W); do j=1,nFWEff; do k=1,size(m%W(iW)%Vind_FW,2);
-            VmeanFWFree(1:3) = VmeanFWFree(1:3) + m%W(iW)%Vind_FW(1:3, k, j)
-            nP=nP+1;
-         enddo; enddo; enddo;
-         VmeanFWFree(1:3) = VmeanFWFree(1:3) / nP
+         nPRot=0
+         do iW=1,size(m%W)
+            iR = p%W(iW)%iRotor
+            do j=1,nFWEff; do k=1,size(m%W(iW)%Vind_FW,2);
+               VmeanFWFree(1:3,iR) = VmeanFWFree(1:3,iR) + m%W(iW)%Vind_FW(1:3, k, j)
+               nPRot(iR)=nPRot(iR)+1;
+            enddo; enddo;
+         enddo
+         do iR=1,p%nRotors
+            if (nPRot(iR)>0) VmeanFWFree(1:3,iR) = VmeanFWFree(1:3,iR) / nPRot(iR)
+         enddo
       else
          if (p%nNWMax==p%nNWFree) then ! No frozen near wake
             VmeanFWFree=VmeanNW
@@ -932,17 +955,19 @@ subroutine FVW_CalcContStateDeriv( t, u, p, x, xd, z, OtherState, m, dxdt, ErrSt
          ! Since we convect the first FW point, we need a reasonable velocity there
          ! NOTE: mostly needed for sub-cycling and when no FW
          do iW=1,p%nWings
-            m%W(iW)%Vind_FW(1, 1:FWnSpan+1, 1) = VmeanFWFree(1)
-            m%W(iW)%Vind_FW(2, 1:FWnSpan+1, 1) = VmeanFWFree(2)
-            m%W(iW)%Vind_FW(3, 1:FWnSpan+1, 1) = VmeanFWFree(3)
+            iR = p%W(iW)%iRotor
+            m%W(iW)%Vind_FW(1, 1:FWnSpan+1, 1) = VmeanFWFree(1,iR)
+            m%W(iW)%Vind_FW(2, 1:FWnSpan+1, 1) = VmeanFWFree(2,iR)
+            m%W(iW)%Vind_FW(3, 1:FWnSpan+1, 1) = VmeanFWFree(3,iR)
          enddo
       endif
 
       ! --- Convecting non-free FW with a constant induced velocity (and free stream)
       do iW=1,p%nWings
-         m%W(iW)%Vind_FW(1, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(1) !
-         m%W(iW)%Vind_FW(2, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(2) !
-         m%W(iW)%Vind_FW(3, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(3) !
+         iR = p%W(iW)%iRotor
+         m%W(iW)%Vind_FW(1, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(1,iR) !
+         m%W(iW)%Vind_FW(2, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(2,iR) !
+         m%W(iW)%Vind_FW(3, 1:FWnSpan+1, p%nFWFree+1:p%nFWMax+1) = VmeanFWFree(3,iR) !
       enddo
 
       if (DEV_VERSION) then
@@ -952,11 +977,13 @@ subroutine FVW_CalcContStateDeriv( t, u, p, x, xd, z, OtherState, m, dxdt, ErrSt
                call print_mean_3d( m%W(iW)%Vind_FW(:,:, 1:nFWEff), 'Mean induced vel. FW')
             endif
          enddo
-         print'(A25,3F12.4)','MeanNW (all)     ',VmeanNW
-         print'(A25,3F12.4)','MeanNW (all2)    ',(VmeanNWFree+VmeanNWFixed)/2
-         print'(A25,3F12.4)','MeanNW (free)    ',VmeanNWFree
-         print'(A25,3F12.4)','MeanNW (fixed)   ',VmeanNWFixed
-         print'(A25,3F12.4)','MeanFW (non free)',VmeanFWFree
+         do iR=1,p%nRotors
+            print'(A25,3F12.4)','MeanNW (all)     ',VmeanNW(:,iR)
+            print'(A25,3F12.4)','MeanNW (all2)    ',(VmeanNWFree(:,iR)+VmeanNWFixed(:,iR))/2
+            print'(A25,3F12.4)','MeanNW (free)    ',VmeanNWFree(:,iR)
+            print'(A25,3F12.4)','MeanNW (fixed)   ',VmeanNWFixed(:,iR)
+            print'(A25,3F12.4)','MeanFW (non free)',VmeanFWFree(:,iR)
+         enddo
          !call print_mean_4d( m%Vwnd_NW(:,:, 1:m%nNW+1,:), 'Mean wind vel.    NW')
          !call print_mean_4d( m%Vwnd_FW(:,:, 1:nFWEff+1,:), 'Mean wind vel. FWEff')
          !call print_mean_4d( m%Vwnd_FW(:,:, (p%nFWFree+1):m%nFW+1,:), 'Mean wind vel.    FWNF')
