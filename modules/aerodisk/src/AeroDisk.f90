@@ -435,8 +435,8 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! | \f$\hat{x}_\textrm{disk}\f$ | normal to disk                                                                              | x_hatDisk |
    !! | \f$\hat{y}_\textrm{disk}\f$ | perpendicular to \f$\hat{x}_\textrm{disk}\f$ in the \f$x-y\f$ plane                         | y_hatDisk |
    !! | \f$\hat{z}_\textrm{disk}\f$ | right handed coordinate axis to \f$\hat{x}_\textrm{disk}\f$ and \f$\hat{y}_\textrm{disk}\f$ | z_hatDisk |
-   ! Normal to disk
-   x_hatDisk(1:3) = real(u%HubMotion%Orientation(1:3,1,1), SiKi)
+   ! Normal to disk -- hub x-axis in global coordinates (Orientation is the global-to-hub DCM, so the hub axes are its rows)
+   x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
    ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
    y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
    y_hatDisk(2) = real(x_hatDisk(1),SiKi)
@@ -598,7 +598,9 @@ contains
       integer(IntKi) :: i
       integer(IntKi), parameter :: StartNode = 1  ! index to start returning wind info from external flow field (note: this will not work with ExtInflow)
       do i=1,ADsk_NumPtsDiskAvg
-         m%DiskWindPosAbs(:,i) = real(u%HubMotion%Position(1:3,1)+u%HubMotion%TranslationDisp(1:3,1),ReKi) + matmul(real(u%HubMotion%Orientation(1:3,1:3,1),ReKi),p%DiskWindPosRel(:,i))
+         ! rotate points from hub to global coordinates; vector*matrix is the transpose of Orientation (global-to-hub DCM)
+         m%DiskWindPosAbs(:,i) = real(u%HubMotion%Position(1:3,1)+u%HubMotion%TranslationDisp(1:3,1),ReKi) &
+                               + matmul(p%DiskWindPosRel(:,i), real(u%HubMotion%Orientation(1:3,1:3,1),ReKi))
       end do
       call IfW_FlowField_GetVelAcc(p%FlowField, StartNode, t, m%DiskWindPosAbs, m%DiskWindVel, NoAcc, ErrStat3, ErrMsg3)
       if (ErrStat2 >= AbortErrLev) return
