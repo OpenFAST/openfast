@@ -474,8 +474,8 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    m%VRel = TwoNorm(VRel_vec)
    ! relative wind velocity along disk normal
    m%VRel_xd = abs(dot_product(VRel_vec, x_hatDisk))
-   ! set output
-   y%VRel = m%VRel
+   ! set output: disk-normal relative wind speed (as documented in the registry)
+   y%VRel = m%VRel_xd
 
    !> calculate Lambda (TSR) and ChiSkew (inflow skew angle)
    !!  - \f$\lambda = \left\{  \begin{matrix}
