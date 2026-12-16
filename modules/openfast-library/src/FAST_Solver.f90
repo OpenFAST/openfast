@@ -80,6 +80,14 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
    ! Number of correction passes per time step
    p%NumCrctn = p_FAST%NumCrctn
 
+   ! A correction pass (NumCrctn > 0) and the restart of a time step after a
+   ! convergence failure (ModCoupling = 3) repeat the time advance of the
+   ! modules within a time step. Check the module time steps that this requires.
+   if (p%NumCrctn > 0 .or. p%ModCoupling == TightCouplingAdaptive) then
+      call CheckStepRepeatDT(p_FAST, GlueModData, Turbine, ErrStat2, ErrMsg2)
+      if (Failed()) return
+   end if
+
    ! Max number of convergence iterations
    p%MaxConvIter = p_FAST%MaxConvIter
 
@@ -919,6 +927,69 @@ contains
       call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
    end function
+end subroutine
+
+!> Checks the module time steps that must be a whole multiple of the glue-code
+!! time step when a time step can be repeated. A time step is repeated in a
+!! correction pass (NumCrctn > 0) and when it is restarted after a convergence
+!! failure (ModCoupling = 3): the module states are reset to the start of the
+!! step and the modules are advanced again. OLAF and the Bladed-style DLL
+!! interface of ServoDyn each keep a record of their last call outside of their
+!! states, which is only consistent with a repeated step if they act at most
+!! once per glue-code time step, at the start of the step.
+subroutine CheckStepRepeatDT(p_FAST, GlueModData, Turbine, ErrStat, ErrMsg)
+   type(FAST_ParameterType), intent(in)   :: p_FAST         !< FAST parameters
+   type(ModDataType), intent(in)          :: GlueModData(:) !< Glue module data
+   type(FAST_TurbineType), intent(in)     :: Turbine        !< Turbine type
+   integer(IntKi), intent(out)            :: ErrStat        !< Error status of the operation
+   character(*), intent(out)              :: ErrMsg         !< Error message if ErrStat /= ErrID_None
+
+   character(*), parameter                :: RoutineName = 'CheckStepRepeatDT'
+   character(*), parameter                :: Condition = ' when NumCrctn > 0 or ModCoupling = 3, '// &
+                                             'because a time step may then be repeated.'
+   real(DbKi)                             :: Ratio
+   integer(IntKi)                         :: i
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+
+   do i = 1, size(GlueModData)
+      select case (GlueModData(i)%ID)
+
+      case (Module_AD)
+
+         ! OLAF rolls back its last wake update if its time advance is repeated
+         ! from the time of that update, so the wake must be updated at most
+         ! once per glue-code time step, at the start of the step
+         if (Turbine%AD%p%Wake_Mod == WakeMod_FVW) then
+            Ratio = Turbine%AD%p%FVW%DTfvw/p_FAST%DT
+            if (nint(Ratio) < 1 .or. abs(Ratio - real(nint(Ratio), DbKi)) > 1.0e-6_DbKi) then
+               call SetErrStat(ErrID_Fatal, 'DTfvw in OLAF ('//trim(Num2LStr(Turbine%AD%p%FVW%DTfvw))// &
+                               ' s) must be a whole multiple of the glue-code time step DT ('// &
+                               trim(Num2LStr(p_FAST%DT))//' s)'//Condition, ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end if
+
+      case (Module_SrvD)
+
+         ! The Bladed-style DLL is called once per DLL_DT and its commands are
+         ! reused on any other call, so it must be called at most once per
+         ! glue-code time step. DLL_n is the number of ServoDyn time steps per
+         ! DLL call and SubSteps is the number per glue-code time step.
+         if (Turbine%SrvD%p(GlueModData(i)%Ins)%UseBladedInterface) then
+            if (mod(Turbine%SrvD%p(GlueModData(i)%Ins)%DLL_n, max(GlueModData(i)%SubSteps, 1)) /= 0) then
+               call SetErrStat(ErrID_Fatal, 'DLL_DT in ServoDyn ('// &
+                               trim(Num2LStr(Turbine%SrvD%p(GlueModData(i)%Ins)%DLL_n*GlueModData(i)%DT))// &
+                               ' s) must be a whole multiple of the glue-code time step DT ('// &
+                               trim(Num2LStr(p_FAST%DT))//' s)'//Condition, ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end if
+
+      end select
+   end do
+
 end subroutine
 
 subroutine FAST_SolverStep0(p, m, GlueModData, GlueModMaps, Turbine, ErrStat, ErrMsg)

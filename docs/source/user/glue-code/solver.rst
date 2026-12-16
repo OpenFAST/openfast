@@ -71,6 +71,8 @@ All solver parameters are set in the main OpenFAST input file
        Each correction keeps the converged states and inputs of the previous
        pass, advances the loosely coupled modules again using those results,
        and continues the Newton iterations from the converged solution.
+       See :ref:`glue-repeated-time-step` for the module time steps this
+       requires.
    * - ``DT_UJac``
      - real
      - Time interval (seconds) between Jacobian rebuilds when
@@ -317,6 +319,29 @@ Jacobian update strategy
    restarted step still does not converge, a non-fatal warning is issued and
    the simulation proceeds.  The first time step is not treated differently
    from any other step.
+
+.. _glue-repeated-time-step:
+
+Module time steps when a time step can be repeated
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A correction pass (``NumCrctn > 0``) and a restart (``ModCoupling = 3``) both
+repeat a time step: the module states are reset to the start of the step and
+the loosely coupled modules are advanced again.  Two modules keep a record of
+their last call outside of their states, and that record is only consistent
+with a repeated step if the module acts at most once per glue-code time step,
+at the start of the step.  When ``NumCrctn > 0`` or ``ModCoupling = 3``, the
+solver therefore requires at initialization that:
+
+* ``DTfvw`` in OLAF is a whole multiple of the glue-code time step ``DT``, so
+  that the wake update of a repeated step can be undone, and
+* ``DLL_DT`` in ServoDyn is a whole multiple of ``DT`` when a Bladed-style DLL
+  controller is used.  The DLL is called once per ``DLL_DT`` and is not called
+  again when a step is repeated.
+
+Both conditions hold when these time steps are left at their default values
+and the modules use the glue-code time step.  ``DTAero`` and the ServoDyn
+``DT`` may still be smaller than ``DT``.
 
 Per-module Jacobian contributions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
