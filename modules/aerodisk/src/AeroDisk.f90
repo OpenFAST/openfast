@@ -437,20 +437,9 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! | \f$\hat{z}_\textrm{disk}\f$ | right handed coordinate axis to \f$\hat{x}_\textrm{disk}\f$ and \f$\hat{y}_\textrm{disk}\f$ | z_hatDisk |
    ! Normal to disk -- hub x-axis in global coordinates (Orientation is the global-to-hub DCM, so the hub axes are its rows)
    x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
-   ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
-   y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
-   y_hatDisk(2) = real(x_hatDisk(1),SiKi)
-   y_hatDisk(3) = 0.0_SiKi
-   y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
-   ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
-   z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
-   z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
-   z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
-   z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
-
 
    !-------------
-   ! Error checks
+   ! Error checks (before normalizing y_hatDisk and z_hatDisk, which are zero for a vertical rotor axis)
    !-------------
    ! Verify rotor and wind orientation are not pointed vertically
    if ((EqualRealNos(m%DiskAvgVel(1), 0.0_ReKi) .and. EqualRealNos(m%DiskAvgVel(2), 0.0_ReKi)) .and. (.not. EqualRealNos(m%DiskAvgVel(3), 0.0_ReKi))) then
@@ -462,6 +451,17 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
       if (Failed())  return
    endif
 
+   ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
+   y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
+   y_hatDisk(2) = real(x_hatDisk(1),SiKi)
+   y_hatDisk(3) = 0.0_SiKi
+   y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
+   ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
+   z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
+   z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
+   z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
+   z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
+
    !-------------------------
    !> Calculate some constants
    !!  - \f$\vec{V}_\textrm{rel} = \vec{V}_\textrm{wind} - \vec{v}_\textrm{rotor}\f$
@@ -472,10 +472,10 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    VRel_vec(1:3) = real(m%DiskAvgVel(1:3) - u%HubMotion%TranslationVel(1:3,1), SiKi)
    ! Magnitude of relative wind velocity
    m%VRel = TwoNorm(VRel_vec)
-   ! relative wind velocity along disk normal
-   m%VRel_xd = abs(dot_product(VRel_vec, x_hatDisk))
-   ! set output: disk-normal relative wind speed (as documented in the registry)
-   y%VRel = m%VRel_xd
+   ! relative wind velocity along disk normal: signed for the output (as AeroDyn's V_dot_x, negative for
+   ! flow through the disk from downwind), magnitude for the table lookup and loads
+   y%VRel    = real(dot_product(VRel_vec, x_hatDisk), ReKi)
+   m%VRel_xd = real(abs(y%VRel), SiKi)
 
    !> calculate Lambda (TSR) and ChiSkew (inflow skew angle)
    !!  - \f$\lambda = \left\{  \begin{matrix}
@@ -529,7 +529,13 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !!          \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[1] - \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[2],
    !!          \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[1] + \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[2] \right) \f$
    !! - PsiSkew:    \f$ \Psi_\textrm{skew} = \text{ATAN2}\left( \hat{z} \bullet \hat{y}_\textrm{disk}, -\hat{z}\bullet \hat{z}_\textrm{disk} \right) \f$
-   y%YawErr  = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
+   !   The rotor axis is not vertical (checked above), so YawErr is undefined only when the horizontal
+   !   relative wind is zero (calm air, or hub motion cancelling the horizontal wind); report 0 then.
+   if (EqualRealNos(VRel_vec(1), 0.0_SiKi) .and. EqualRealNos(VRel_vec(2), 0.0_SiKi)) then
+      y%YawErr = 0.0_ReKi
+   else
+      y%YawErr = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
+   endif
    y%PsiSkew = atan2( -1.0_ReKi * real( dot_product(m%z_hat,y_hatDisk), ReKi), real( dot_product(m%z_hat, z_hatDisk), ReKi) )
   
 
