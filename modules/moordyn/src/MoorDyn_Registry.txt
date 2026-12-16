@@ -134,6 +134,7 @@ typedef  ^            ^                DbKi               BquadL         {3}    
 typedef  ^            MD_Point       IntKi              IdNum            -       -  -   "integer identifier of this point"
 typedef  ^            ^                CHARACTER(10)      type           -       -  -   "type of point: fix, vessel, point"
 typedef  ^            ^                IntKi              typeNum        -       -  -   "integer identifying the type.  1=fixed, -1=coupled, 0=free"
+typedef  ^            ^                IntKi              failID         -       0  -   "index of the line failure whose detached line ends this point takes (0 for any other point); the point is inactive until that failure occurs"
 typedef  ^            ^                IntKi              Attached   {MD_MaxPtAtch} - - "list of IdNums of lines attached to this point node"
 typedef  ^            ^                IntKi              Top        {MD_MaxPtAtch} - - "list of ints specifying whether each line is attached at 1 = top/fairlead(end B), 0 = bottom/anchor(end A)"
 typedef  ^            ^                IntKi              nAttached      -       -  -   "number of attached lines"
@@ -325,7 +326,9 @@ typedef  ^            ^                IntKi              lineTops        {MD_Ma
 typedef  ^            ^                IntKi              nLinesToDetach  -        -  -   "how many lines to dettach" "-"
 typedef  ^            ^                DbKi               failTime        -        -  -   "time of failure" "s"
 typedef  ^            ^                DbKi               failTen         -        -  -   "tension threshold of failure" "N"
-typedef  ^            ^                IntKi              failStatus      -        -  -   "0 not failed yet, 1 failed, 2 invalid" "-"
+typedef  ^            ^                IntKi              failStatus      -        -  -   "line attachments currently set in the misc vars: 0 lines on their original attachment, 1 lines detached, 2 invalid failure (0 and 1 follow the FailStatus other state, see MD_UpdateFailures)" "-"
+typedef  ^            ^                IntKi              pointID         -        0  -   "index of the free point that takes the detached line ends, created at initialization (0 for an invalid failure)" "-"
+typedef  ^            ^                IntKi              pointStateIs1   -        0  -   "index of the first state of that point in the state vector" "-"
 
 # this is the MDOutParmType - a less literal alternative of the NWTC OutParmType for MoorDyn (to avoid huge lists of possible output channel permutations)
 typedef  ^            MD_OutParmType   CHARACTER(10)      Name          -        -  -   "name of output channel"
@@ -358,12 +361,13 @@ typedef   ^       ConstraintStateType  SiKi                dummy            -   
 
 ## ============================== Define Other states here: =====================================================================================================================================
 typedef   ^       OtherStateType       SiKi                dummy             -  -  -   "Remove this variable if you have other states" -
+typedef   ^       ^                    IntKi               FailStatus        {:} -  -   "status of each line failure (0: has not occurred, 1: has occurred); the line attachments in the misc vars are derived from it" -
 
 ## ============================== Parameters ============================================================================================================================================
 typedef   ^       ParameterType        IntKi               nLineTypes     -     0    -   "number of line types"                       ""
 typedef   ^       ^                    IntKi               nRodTypes      -     0    -   "number of rod types"                        ""
 typedef   ^       ^                    IntKi               nPoints        -     0    -   "number of Point objects"               ""
-typedef   ^       ^                    IntKi               nPointsExtra   -     0    -   "number of Point objects including space for extra ones that could arise from line failures"               ""
+typedef   ^       ^                    IntKi               nPointsExtra   -     0    -   "size of the Point arrays: number of Point objects including one for each line failure"               ""
 typedef   ^       ^                    IntKi               nBodies        -     0    -   "number of Body objects"                     ""
 typedef   ^       ^                    IntKi               nRods          -     0    -   "number of Rod objects"                      ""
 typedef   ^       ^                    IntKi               nLines         -     0    -   "number of Line objects"                     ""
@@ -489,7 +493,7 @@ typedef   ^       ^                    IntKi               RodStateIsN      {:} 
 typedef   ^       ^                    IntKi               BodyStateIs1     {:}  -  -   "starting index of each body's states in state vector"                 ""
 typedef   ^       ^                    IntKi               BodyStateIsN     {:}  -  -   "ending index of each body's states in state vector"                 ""
 typedef   ^       ^                    IntKi               Nx                -   -  -   "number of states and size of state vector"                 ""
-typedef   ^       ^                    IntKi               Nxtra             -   -  -   "number of states and size of state vector including points for potential line failures"                 ""
+typedef   ^       ^                    IntKi               Nxtra             -   -  -   "size of the state vector (equal to Nx: the points for line failures are created at initialization)"                 ""
 typedef   ^       ^                    IntKi               WaveTi            -   -  -   "current interpolation index for wave time series data"                 ""
 typedef   ^       ^           MD_ContinuousStateType       xTemp             -   -  -   "contains temporary state vector used in integration (put here so it's only allocated once)"
 typedef   ^       ^           MD_ContinuousStateType       xdTemp            -   -  -   "contains temporary state derivative vector used in integration (put here so it's only allocated once)"
