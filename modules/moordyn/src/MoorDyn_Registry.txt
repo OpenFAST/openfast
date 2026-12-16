@@ -121,7 +121,7 @@ typedef  ^            ^                DbKi               F6net          {6}    
 typedef  ^            ^                DbKi               M6net          {6}{6}  -  -   "total mass matrix of Body and any attached objects"
 typedef  ^            ^                DbKi               M              {6}{6}  -  -   "rotated body 6-dof mass and inertia matrix in global orientation"
 typedef  ^            ^                DbKi               M0             {6}{6}  -  -   "body 6-dof mass and inertia matrix in its own frame"
-typedef  ^            ^                DbKi               OrMat          {3}{3}  -  -   "DCM for body orientation"
+typedef  ^            ^                DbKi               OrMat          {3}{3}  -  -   "orientation matrix of the body: rotates from the body frame to the global frame (the transpose of the DCM used on meshes)"
 typedef  ^            ^                DbKi               rCG            {3}     -  -   "vector in body frame from ref point to CG (before rods etc..)"
 typedef  ^            ^                DbKi               FextG          {3}     -  -   "vector of user-defined external force on the body in the global frame" [N]
 typedef  ^            ^                DbKi               BlinG          {3}     -  -   "user-defined linear translational damping on the body in the global frame" [N/(m/s)]
@@ -218,7 +218,7 @@ typedef  ^            ^                DbKi               a6           {6}      
 typedef  ^            ^                DbKi               F6net        {6}      -  -   "total force and moment about end A (excluding inertial loads) that Rod may exert on whatever it's attached to"
 typedef  ^            ^                DbKi               M6net        {6}{6}   -  -   "total mass matrix about end A of Rod and any attached Points"
 typedef  ^            ^                DbKi               Imat         {3}{3}   -  -   "inertia about CG in global frame"     
-typedef  ^            ^                DbKi               OrMat        {3}{3}   -  -   "DCM for body orientation"
+typedef  ^            ^                DbKi               OrMat        {3}{3}   -  -   "orientation matrix of the rod: rotates from the rod frame to the global frame; its third column is the rod axis"
 typedef  ^            ^                IntKi              RodUnOut      -       -  -   "unit number of rod output file"
 typedef  ^            ^                DbKi               RodWrOutput  {:}      -  -   "one row of output data for this rod"
 typedef  ^            ^                DbKi               FextU        {3}      -  -   "vector of user-defined external force on the rod end A always in the local body-fixed frame" "[N]"

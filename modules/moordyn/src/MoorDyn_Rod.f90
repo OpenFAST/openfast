@@ -581,8 +581,7 @@ CONTAINS
       Real(DbKi)                 :: I_l                    ! axial inertia of rod
       Real(DbKi)                 :: I_r                    ! radial inertia of rod about CG
       Real(DbKi)                 :: Imat_l(3,3)            ! inertia about CG aligned with Rod axis
-      Real(DbKi)                 :: h_c                    ! location of CG along axis
-      Real(DbKi)                 :: r_c(3)                 ! 3d location of CG relative to node A      
+      Real(DbKi)                 :: Fcen_i(3)              ! centripetal force of one node
       Real(DbKi)                 :: Fcentripetal(3)        ! centripetal force
       Real(DbKi)                 :: Mcentripetal(3)        ! centripetal moment
 
@@ -1004,12 +1003,18 @@ CONTAINS
       
 
       ! now add centripetal and gyroscopic forces/moments, and that should be everything
-      h_c = 0.5*Rod%UnstrLen          ! distance to center of mass
-      r_c = h_c*Rod%q                 ! vector to center of mass
-      
+      ! Each node turns about end A with the Rod, so its mass (including added mass) has the centripetal acceleration
+      ! w x (w x r). Summing over the nodes keeps these loads consistent with the mass matrix above, and Imat completes
+      ! the gyroscopic moment in the same way that it completes the lumped-mass inertia.
       ! note that Rod%v6(4:6) is the rotational velocity vector, omega   
-      Fcentripetal = -cross_product(Rod%v6(4:6), cross_product(Rod%v6(4:6), r_c ))*Rod%mass
-      Mcentripetal = cross_product(r_c, Fcentripetal) - cross_product(Rod%v6(4:6), MATMUL(Rod%Imat,Rod%v6(4:6))) ! r_c cross Fcentripetal term needed becasue inertia matrix is about COG not end A
+      Fcentripetal = 0.0_DbKi
+      Mcentripetal = - cross_product(Rod%v6(4:6), MATMUL(Rod%Imat,Rod%v6(4:6)))
+      DO i = 0,Rod%N
+         rRel = Rod%r(:,i) - Rod%r(:,0)   ! vector from end A to node
+         Fcen_i = - MATMUL(Rod%M(:,:,i), cross_product(Rod%v6(4:6), cross_product(Rod%v6(4:6), rRel)))
+         Fcentripetal = Fcentripetal + Fcen_i
+         Mcentripetal = Mcentripetal + cross_product(rRel, Fcen_i)
+      END DO
 
       ! add centripetal force/moment, gyroscopic moment, and any moments applied from lines at either end (might be zero)
       Rod%F6net(1:3) = Rod%F6net(1:3) + Fcentripetal 
@@ -1111,11 +1116,9 @@ CONTAINS
       TYPE(MD_ParameterType),INTENT(IN   )  :: p           ! Parameters
       
       Real(DbKi)                 :: rRel(  3)              ! relative position of each node i from rRef  
-      Real(DbKi)                 :: I_out(6,6)             ! Rod COG inertia matrix (no parallel axis terms) about rRef    
-      Real(DbKi)                 :: Fcentripetal(3)        ! centripetal force
-      Real(DbKi)                 :: Mcentripetal(3)        ! centripetal moment   
-      Real(DbKi)                 :: h_c
-      Real(DbKi)                 :: r_c(3)  
+      Real(DbKi)                 :: Fcentripetal(3)        ! centripetal force of one node
+      Real(DbKi)                 :: aCen(3)                ! centripetal acceleration of end A about rRef
+      INTEGER(IntKi)             :: i                      ! node index
       
       ! do calculations of forces and masses on each rod node
       CALL Rod_DoRHS(Rod, m, p)
@@ -1132,17 +1135,16 @@ CONTAINS
       CALL translateMass6to6DOF(rRel, Rod%M6net, M_out)          ! shift mass matrix to be about ref point
 
       IF (norm2(rRel) > 0.0) THEN ! In the case where rRel is zero, this is called at rod end A where the centriptal forces about that point have been accounted for in doRHS
-         ! Add in the centripetal force and moment on the body. These are valid when referring to the rods COG, hence the reference vector is r_c+rRel. 
-            ! Note that this is centripetal force/moment and gyroscopic term from the rods COG to body while the rod mass and f6 are from end A to body. 
-         h_c = 0.5*Rod%UnstrLen          ! distance to center of mass
-         r_c = h_c*Rod%q                 ! vector to center of mass
-         CALL TranslateMass3to6DOF(r_c+rRel, Rod%Imat, I_out) ! translate the COG inertia matrix (no parallel axis terms) about the body ref point
+         ! The Rod is attached to a Body. doRHS has the centripetal and gyroscopic loads from the Rod turning about its
+         ! end A, already shifted to the reference point above. What is left is the centripetal acceleration of end A
+         ! turning about the reference point with the Body, which every node of the Rod (with its added mass) shares.
+         aCen = CROSS_PRODUCT(wRef, CROSS_PRODUCT(wRef, rRel))
 
-         Fcentripetal = - MATMUL(Rod%M6net(1:3,1:3), CROSS_PRODUCT(wRef, CROSS_PRODUCT(wRef,r_c+rRel)))
-         Mcentripetal = - CROSS_PRODUCT(wRef, MATMUL(I_out(4:6,4:6), wRef))
-
-         Fnet_out(1:3) = Fnet_out(1:3) + Fcentripetal
-         Fnet_out(4:6) = Fnet_out(4:6) + Mcentripetal
+         DO i = 0,Rod%N
+            Fcentripetal = - MATMUL(Rod%M(:,:,i), aCen)
+            Fnet_out(1:3) = Fnet_out(1:3) + Fcentripetal
+            Fnet_out(4:6) = Fnet_out(4:6) + CROSS_PRODUCT(Rod%r(:,i) - rRef, Fcentripetal)
+         END DO
       ENDIF
          
       ! >>> do we need to ensure zero moment is passed if it's pinned? <<<
@@ -1333,7 +1335,7 @@ CONTAINS
 
          ! Internal nodes (line nodes start at 0 index)
          do i = 0,m%RodList(l)%N
-            call MeshPositionNode ( y%VisRodsMesh(l), i+1, real(m%RodList(l)%r(:,I),ReKi), ErrStat2, ErrMsg2, Orient=real(m%RodList(l)%OrMat,R8Ki))
+            call MeshPositionNode ( y%VisRodsMesh(l), i+1, real(m%RodList(l)%r(:,I),ReKi), ErrStat2, ErrMsg2, Orient=real(transpose(m%RodList(l)%OrMat),R8Ki))   ! the mesh takes a DCM (global to local)
             if (Failed())  return
          enddo
 
@@ -1393,7 +1395,7 @@ CONTAINS
          ! Update rod positions/orientations
          do i = 0,m%RodList(l)%N
             y%VisRodsMesh(l)%TranslationDisp(:,i+1) = real(m%RodList(l)%r(:,I),ReKi) - y%VisRodsMesh(l)%Position(:,i+1)
-            y%VisRodsMesh(l)%Orientation(:,:,i+1) = real(m%RodList(l)%OrMat,R8Ki)
+            y%VisRodsMesh(l)%Orientation(:,:,i+1) = real(transpose(m%RodList(l)%OrMat),R8Ki)   ! the mesh takes a DCM (global to local)
          enddo
       enddo
    end subroutine VisRodsMesh_Update
