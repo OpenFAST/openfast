@@ -492,12 +492,17 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    else
       m%lambda = real((u%RotSpeed * p%RotorRad),SiKi) / abs(m%VRel_xd)
    endif
+   !  The ratios are clamped to [-1,1] against round-off, as in AeroDyn's Calc_Chi0. m%Chi (from the magnitude,
+   !  so at most 90 deg) is the table lookup angle; y%ChiSkew (from the signed projection, as AeroDyn passes to
+   !  FAST.Farm) exceeds 90 deg when the flow passes through the disk from downwind.
    if (EqualRealNos(m%VRel,0.0_SiKi)) then
-      m%Chi = 0.0_SiKi
+      m%Chi     = 0.0_SiKi
+      y%ChiSkew = 0.0_ReKi
    else
-      m%Chi = acos( m%VRel_xd / m%VRel )
+      m%Chi     = acos( min( 1.0_SiKi, m%VRel_xd / m%VRel ) )
+      tmp1      = max( -1.0_SiKi, min( 1.0_SiKi, real(y%VRel,SiKi) / m%VRel ) )
+      y%ChiSkew = real( acos( tmp1 ), ReKi )
    endif
-   y%ChiSkew = m%Chi
 
    !--------------
    !> x,y,z vectors -- convert global coordinates to disk coordinates
