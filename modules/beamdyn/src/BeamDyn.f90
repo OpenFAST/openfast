@@ -53,6 +53,7 @@ MODULE BeamDyn
                                                !   states(z)
 
    PUBLIC :: BD_TransformOP                    ! Transform OP (x_op, dx_op) into blade reference frame r
+   PUBLIC :: BD_InvTransformOP                 ! Invert OP transform (frame r -> native inertial x%dqdt)
    PUBLIC :: BD_UpdateGlobalRef      !< update the BeamDyn reference.  The reference for the calculations follows u%RootMotionMesh
                                                !  and therefore x%q must be updated from T -> T+DT to include the root motion from T->T+DT
 
@@ -6707,6 +6708,45 @@ contains
    end function
 END SUBROUTINE BD_JacobianPContState
 !----------------------------------------------------------------------------------------------------------------------------------
+!> Compute root velocities and node lever arms in BD frame r0 when VF_Linearize and VF_RotFrame are active.
+LOGICAL FUNCTION BD_CalcRotFrameOPKinematics(Vars, u, p, x, OtherState, v_root_L, omega_L, r_node, a_root_L, alpha_L)
+
+   TYPE(ModVarsType),                    INTENT(IN   )      :: Vars
+   TYPE(BD_InputType),                   INTENT(IN   )      :: u
+   TYPE(BD_ParameterType),               INTENT(IN   )      :: p
+   TYPE(BD_ContinuousStateType),         INTENT(IN   )      :: x
+   TYPE(BD_OtherStateType),              INTENT(IN   )      :: OtherState
+   REAL(R8Ki),                           INTENT(  OUT)      :: v_root_L(3), omega_L(3), r_node(3, p%node_total)
+   REAL(R8Ki), OPTIONAL,                 INTENT(  OUT)      :: a_root_L(3), alpha_L(3)
+
+   REAL(R8Ki)                                               :: r_root_L(3)
+   INTEGER(IntKi)                                           :: elem, elem_node, j
+   LOGICAL                                                  :: UseRotFrame
+
+   UseRotFrame = .false.
+   if (size(Vars%x) > 0) then
+      UseRotFrame = MV_HasFlagsAll(Vars%x(1), ior(VF_Linearize, VF_RotFrame))
+   end if
+   BD_CalcRotFrameOPKinematics = (UseRotFrame .and. ChangeRefFrame)
+   if (.not. BD_CalcRotFrameOPKinematics) return
+
+   r_root_L = matmul(real(u%RootMotion%Position(:,1), R8Ki) + real(u%RootMotion%TranslationDisp(:,1), R8Ki) - real(OtherState%GlbPos, R8Ki), &
+                     real(OtherState%GlbRot, R8Ki))
+   v_root_L = matmul(real(u%RootMotion%TranslationVel(:,1), R8Ki), real(OtherState%GlbRot, R8Ki))
+   omega_L  = matmul(real(u%RootMotion%RotationVel(:,1), R8Ki),    real(OtherState%GlbRot, R8Ki))
+   if (present(a_root_L)) a_root_L = matmul(real(u%RootMotion%TranslationAcc(:,1), R8Ki), real(OtherState%GlbRot, R8Ki))
+   if (present(alpha_L))  alpha_L  = matmul(real(u%RootMotion%RotationAcc(:,1), R8Ki),    real(OtherState%GlbRot, R8Ki))
+
+   r_node = 0.0_R8Ki
+   do elem = 1, p%elem_total
+      do elem_node = 2, p%nodes_per_elem
+         j = (elem - 1) * (p%nodes_per_elem - 1) + elem_node
+         r_node(:, j) = real(p%uuN0(1:3, elem_node, elem) + x%q(1:3, j), R8Ki) - r_root_L
+      end do
+   end do
+
+END FUNCTION BD_CalcRotFrameOPKinematics
+!----------------------------------------------------------------------------------------------------------------------------------
 !> Transform packed BeamDyn linearization operating points (x_op, dx_op) from BD frame r0 (OtherState%GlbRot)
 !! into blade reference frame r when VF_Linearize and VF_RotFrame are both active on Vars%x(1) and ChangeRefFrame=.true.
 SUBROUTINE BD_TransformOP(Vars, u, p, x, OtherState, x_op, dx_op)
@@ -6719,32 +6759,18 @@ SUBROUTINE BD_TransformOP(Vars, u, p, x, OtherState, x_op, dx_op)
    REAL(R8Ki), OPTIONAL,                 INTENT(INOUT)      :: x_op(:)    !< Packed continuous state operating point
    REAL(R8Ki), OPTIONAL,                 INTENT(INOUT)      :: dx_op(:)   !< Packed continuous state derivative operating point
 
-   REAL(R8Ki)                                               :: r_root_L(3), v_root_L(3), omega_L(3), a_root_L(3), alpha_L(3)
+   REAL(R8Ki)                                               :: v_root_L(3), omega_L(3), a_root_L(3), alpha_L(3)
    REAL(R8Ki)                                               :: r_node(3, p%node_total), udot_B(3, p%node_total), thdot_B(3, p%node_total)
    REAL(R8Ki)                                               :: uddot_frame(3), thddot_frame(3)
    INTEGER(IntKi)                                           :: i, j, elem, elem_node, i1, i2
-   LOGICAL                                                  :: UseRotFrame
 
-   UseRotFrame = .false.
-   if (size(Vars%x) > 0) then
-      UseRotFrame = MV_HasFlagsAll(Vars%x(1), ior(VF_Linearize, VF_RotFrame))
-   end if
-   if (.not. (UseRotFrame .and. ChangeRefFrame)) return
+   if (.not. BD_CalcRotFrameOPKinematics(Vars, u, p, x, OtherState, v_root_L, omega_L, r_node, a_root_L, alpha_L)) return
 
-   r_root_L = matmul(real(u%RootMotion%Position(:,1), R8Ki) + real(u%RootMotion%TranslationDisp(:,1), R8Ki) - real(OtherState%GlbPos, R8Ki), &
-                     real(OtherState%GlbRot, R8Ki))
-   v_root_L = matmul(real(u%RootMotion%TranslationVel(:,1), R8Ki), real(OtherState%GlbRot, R8Ki))
-   omega_L  = matmul(real(u%RootMotion%RotationVel(:,1), R8Ki),    real(OtherState%GlbRot, R8Ki))
-   a_root_L = matmul(real(u%RootMotion%TranslationAcc(:,1), R8Ki), real(OtherState%GlbRot, R8Ki))
-   alpha_L  = matmul(real(u%RootMotion%RotationAcc(:,1), R8Ki),    real(OtherState%GlbRot, R8Ki))
-
-   r_node  = 0.0_R8Ki
    udot_B  = 0.0_R8Ki
    thdot_B = 0.0_R8Ki
    do elem = 1, p%elem_total
       do elem_node = 2, p%nodes_per_elem
          j = (elem - 1) * (p%nodes_per_elem - 1) + elem_node
-         r_node(:, j)  = real(p%uuN0(1:3, elem_node, elem) + x%q(1:3, j), R8Ki) - r_root_L
          udot_B(:, j)  = real(x%dqdt(1:3, j), R8Ki) - v_root_L - Cross_Product(omega_L, r_node(:, j))
          thdot_B(:, j) = real(x%dqdt(4:6, j), R8Ki) - omega_L
       end do
@@ -6782,6 +6808,31 @@ SUBROUTINE BD_TransformOP(Vars, u, p, x, OtherState, x_op, dx_op)
    end do
 
 END SUBROUTINE BD_TransformOP
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Invert the rotating-frame operating-point transform on unpacked continuous states x (blade frame r -> native inertial BD frame r0).
+!! Called from FAST_SetOP (after BD_VarsUnpackContState, so x%q includes any mode-shape perturbation) when VF_Linearize and VF_RotFrame are active.
+SUBROUTINE BD_InvTransformOP(Vars, u, p, x, OtherState)
+
+   TYPE(ModVarsType),                    INTENT(IN   )      :: Vars       !< Module variables
+   TYPE(BD_InputType),                   INTENT(IN   )      :: u          !< Inputs at operating point (global frame)
+   TYPE(BD_ParameterType),               INTENT(IN   )      :: p          !< Parameters
+   TYPE(BD_ContinuousStateType),         INTENT(INOUT)      :: x          !< Continuous states (r rates on entry, inertial r0 rates on exit)
+   TYPE(BD_OtherStateType),              INTENT(IN   )      :: OtherState !< Other states at operating point (contains GlbPos, GlbRot)
+
+   REAL(R8Ki)                                               :: v_root_L(3), omega_L(3), r_node(3, p%node_total)
+   INTEGER(IntKi)                                           :: elem, elem_node, j
+
+   if (.not. BD_CalcRotFrameOPKinematics(Vars, u, p, x, OtherState, v_root_L, omega_L, r_node)) return
+
+   do elem = 1, p%elem_total
+      do elem_node = 2, p%nodes_per_elem
+         j = (elem - 1) * (p%nodes_per_elem - 1) + elem_node
+         x%dqdt(1:3, j) = x%dqdt(1:3, j) + v_root_L + Cross_Product(omega_L, r_node(:, j))
+         x%dqdt(4:6, j) = x%dqdt(4:6, j) + omega_L
+      end do
+   end do
+
+END SUBROUTINE BD_InvTransformOP
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Routine to compute the Jacobians of the output (Y), continuous- (X), discrete- (Xd), and constraint-state (Z) functions
 !! with respect to the discrete states (xd). The partial derivatives dY/dxd, dX/dxd, dXd/dxd, and DZ/dxd are returned.

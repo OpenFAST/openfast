@@ -41,6 +41,7 @@ use AeroDyn, only:   AD_JacobianPInput, &
 use BeamDyn, only:   BD_JacobianPInput, &
                      BD_JacobianPContState, &
                      BD_TransformOP, &
+                     BD_InvTransformOP, &
                      BD_CalcContStateDeriv, &
                      BD_UpdateStates, &
                      BD_CalcOutput, &
@@ -1311,6 +1312,8 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
          call ADsk_VarsUnpackContState(ModData%Vars, x_op, T%ADsk%x(iState))
       case (Module_BD)
          call BD_VarsUnpackContState(ModData%Vars, x_op, T%BD%x(ModData%Ins, iState))
+         call BD_InvTransformOP(ModData%Vars, T%BD%Input(iInput, ModData%Ins), T%BD%p(ModData%Ins), &
+                                T%BD%x(ModData%Ins, iState), T%BD%OtherSt(ModData%Ins, iState))
       case (Module_ED)
          call ED_VarsUnpackContState(ModData%Vars, x_op, T%ED%x(ModData%Ins, iState))
       case (Module_SED)
