@@ -433,34 +433,29 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! | Vector                      | Description                                                                                 | Name      |
    !! | :-------------------------- | :------------------------------------------------------------------------------------------ | :-------- |
    !! | \f$\hat{x}_\textrm{disk}\f$ | normal to disk                                                                              | x_hatDisk |
-   !! | \f$\hat{y}_\textrm{disk}\f$ | perpendicular to \f$\hat{x}_\textrm{disk}\f$ in the \f$x-y\f$ plane                         | y_hatDisk |
+   !! | \f$\hat{y}_\textrm{disk}\f$ | perpendicular to \f$\hat{x}_\textrm{disk}\f$ in the \f$x-y\f$ plane (global Y if \f$\hat{x}_\textrm{disk}\f$ is vertical) | y_hatDisk |
    !! | \f$\hat{z}_\textrm{disk}\f$ | right handed coordinate axis to \f$\hat{x}_\textrm{disk}\f$ and \f$\hat{y}_\textrm{disk}\f$ | z_hatDisk |
    ! Normal to disk -- hub x-axis in global coordinates (Orientation is the global-to-hub DCM, so the hub axes are its rows)
    x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
 
-   !-------------
-   ! Error checks (before normalizing y_hatDisk and z_hatDisk, which are zero for a vertical rotor axis)
-   !-------------
-   ! Verify rotor and wind orientation are not pointed vertically
-   if ((EqualRealNos(m%DiskAvgVel(1), 0.0_ReKi) .and. EqualRealNos(m%DiskAvgVel(2), 0.0_ReKi)) .and. (.not. EqualRealNos(m%DiskAvgVel(3), 0.0_ReKi))) then
-      ErrStat2 = ErrID_Fatal;    ErrMsg2 = "AeroDisk cannot calculate aero loads with wind in the vertical direction. Nacelle yaw-error undefined."
-      if (Failed())  return
-   endif
    if (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) then
-      ErrStat2 = ErrID_Fatal;    ErrMsg2 = "AeroDisk cannot calculate aero loads with rotor pointed in vertical direction. Nacelle yaw-error undefined."
-      if (Failed())  return
+      ! Vertical rotor axis: y_hatDisk and z_hatDisk are arbitrary in the disk plane, so take y_hatDisk along global Y
+      y_hatDisk = (/ 0.0_SiKi, 1.0_SiKi, 0.0_SiKi /)
+      ! cross_product(x_hatDisk, y_hatDisk)
+      z_hatDisk = (/ -x_hatDisk(3), 0.0_SiKi, x_hatDisk(1) /)
+      z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )
+   else
+      ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
+      y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
+      y_hatDisk(2) = real(x_hatDisk(1),SiKi)
+      y_hatDisk(3) = 0.0_SiKi
+      y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
+      ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
+      z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
+      z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
+      z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
+      z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
    endif
-
-   ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
-   y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
-   y_hatDisk(2) = real(x_hatDisk(1),SiKi)
-   y_hatDisk(3) = 0.0_SiKi
-   y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
-   ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
-   z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
-   z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
-   z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
-   z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
 
    !-------------------------
    !> Calculate some constants
@@ -534,9 +529,10 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !!          \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[1] - \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[2],
    !!          \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[1] + \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[2] \right) \f$
    !! - PsiSkew:    \f$ \Psi_\textrm{skew} = \text{ATAN2}\left( \hat{z} \bullet \hat{y}_\textrm{disk}, -\hat{z}\bullet \hat{z}_\textrm{disk} \right) \f$
-   !   The rotor axis is not vertical (checked above), so YawErr is undefined only when the horizontal
-   !   relative wind is zero (calm air, or hub motion cancelling the horizontal wind); report 0 then.
-   if (EqualRealNos(VRel_vec(1), 0.0_SiKi) .and. EqualRealNos(VRel_vec(2), 0.0_SiKi)) then
+   !   YawErr is undefined when the rotor axis is vertical or the horizontal relative wind is zero (calm air,
+   !   vertical wind, or hub motion cancelling the horizontal wind); report 0 then.
+   if ( (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) .or. &
+        (EqualRealNos(VRel_vec(1),  0.0_SiKi) .and. EqualRealNos(VRel_vec(2),  0.0_SiKi)) ) then
       y%YawErr = 0.0_ReKi
    else
       y%YawErr = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
