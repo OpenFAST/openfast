@@ -410,6 +410,7 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    character(ErrMsgLen)                            :: ErrMsg2        ! local error message
    character(*), parameter                         :: RoutineName = 'ADsk_CalcOutput'
    logical                                         :: CalcWriteOutput
+   logical                                         :: VerticalAxis   ! rotor axis is vertical (same criterion as WakeDynamics)
 
    ! Initialize ErrStat
    ErrStat = ErrID_None
@@ -437,8 +438,10 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! | \f$\hat{z}_\textrm{disk}\f$ | right handed coordinate axis to \f$\hat{x}_\textrm{disk}\f$ and \f$\hat{y}_\textrm{disk}\f$ | z_hatDisk |
    ! Normal to disk -- hub x-axis in global coordinates (Orientation is the global-to-hub DCM, so the hub axes are its rows)
    x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
+   ! Vertical-axis test on the horizontal norm in ReKi, as in WakeDynamics GetYawCorrection, so AeroDisk and FAST.Farm agree
+   VerticalAxis = EqualRealNos( TwoNorm( real(u%HubMotion%Orientation(1,1:2,1), ReKi) ), 0.0_ReKi )
 
-   if (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) then
+   if (VerticalAxis) then
       ! (Nearly) vertical rotor axis: y_hatDisk and z_hatDisk are arbitrary in the disk plane, so base them on global Y.
       ! z_hatDisk = cross_product(x_hatDisk, Y_global); y_hatDisk = cross_product(z_hatDisk, x_hatDisk), which stays
       ! perpendicular to x_hatDisk when the axis is only within tolerance of vertical
@@ -533,8 +536,7 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! - PsiSkew:    \f$ \Psi_\textrm{skew} = \text{ATAN2}\left( \hat{z} \bullet \hat{y}_\textrm{disk}, -\hat{z}\bullet \hat{z}_\textrm{disk} \right) \f$
    !   YawErr is undefined when the rotor axis is vertical or the horizontal relative wind is zero (calm air,
    !   vertical wind, or hub motion cancelling the horizontal wind); report 0 then.
-   if ( (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) .or. &
-        (EqualRealNos(VRel_vec(1),  0.0_SiKi) .and. EqualRealNos(VRel_vec(2),  0.0_SiKi)) ) then
+   if ( VerticalAxis .or. (EqualRealNos(VRel_vec(1), 0.0_SiKi) .and. EqualRealNos(VRel_vec(2), 0.0_SiKi)) ) then
       y%YawErr = 0.0_ReKi
    else
       y%YawErr = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
