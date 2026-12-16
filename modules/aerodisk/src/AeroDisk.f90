@@ -439,11 +439,13 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
 
    if (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) then
-      ! Vertical rotor axis: y_hatDisk and z_hatDisk are arbitrary in the disk plane, so take y_hatDisk along global Y
-      y_hatDisk = (/ 0.0_SiKi, 1.0_SiKi, 0.0_SiKi /)
-      ! cross_product(x_hatDisk, y_hatDisk)
+      ! (Nearly) vertical rotor axis: y_hatDisk and z_hatDisk are arbitrary in the disk plane, so base them on global Y.
+      ! z_hatDisk = cross_product(x_hatDisk, Y_global); y_hatDisk = cross_product(z_hatDisk, x_hatDisk), which stays
+      ! perpendicular to x_hatDisk when the axis is only within tolerance of vertical
       z_hatDisk = (/ -x_hatDisk(3), 0.0_SiKi, x_hatDisk(1) /)
       z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )
+      y_hatDisk = cross_product( z_hatDisk, x_hatDisk )
+      y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )
    else
       ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
       y_hatDisk(1) = real(-x_hatDisk(2),SiKi)

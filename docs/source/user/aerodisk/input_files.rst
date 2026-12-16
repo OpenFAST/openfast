@@ -178,8 +178,15 @@ force and moment coefficients of the aerodynamic table are defined:
     ADVWindz equals ADSTVz (zero for a stationary hub).
 
 When the relative wind is aligned with the rotor axis, y is horizontal and z is upward in the
-rotor plane.
+rotor plane. If the rotor axis is also vertical, so that the rotor plane is horizontal, z is
+taken perpendicular to both the rotor axis and the global Y axis, and y completes the system
+(y is then along global Y).
 
 ADYawErr is the angle about the global Z axis from the rotor axis to the disk-averaged relative
 wind, both projected onto the horizontal plane. It is the nacelle-yaw error passed to FAST.Farm.
+It is undefined, and reported as zero, when the rotor axis is vertical or the horizontal
+component of the relative wind is zero.
+
+AeroDisk runs with a vertical rotor axis, but FAST.Farm does not: its wake-deflection
+correction is undefined for a vertical rotor axis and stops with an error.
 
