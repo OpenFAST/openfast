@@ -140,10 +140,11 @@ SUBROUTINE Farm_PrintSum( farm, WD_InputFileData, ErrStat, ErrMsg )
 
    if (allocated(farm%AWAE%p%HighRes)) then
       write (UnSum,'(/,A)')  'High-Resolution Wind Domains'
-      write (UnSum,'(2X,A)') 'Turbine    nX    nY    nZ        dX        dY        dZ        sX        sY        sZ        X0        Y0        Z0'
-      write (UnSum,'(2X,A)') '    (-)   (-)   (-)   (-)       (m)       (m)       (m)       (m)       (m)       (m)       (m)       (m)       (m)'
+      ! Positions use wider fields than sizes and spacings: precursor domains are often in UTM-like coordinates (millions of meters)
+      write (UnSum,'(2X,A)') 'Turbine    nX    nY    nZ        dX        dY        dZ        sX        sY        sZ            X0            Y0            Z0'
+      write (UnSum,'(2X,A)') '    (-)   (-)   (-)   (-)       (m)       (m)       (m)       (m)       (m)       (m)           (m)           (m)           (m)'
       do I = 1, size(farm%AWAE%p%HighRes)
-         write (UnSum,'(2X,I7,3(I6),9(F10.3))') I, farm%AWAE%p%HighRes(I)%nXYZ, farm%AWAE%p%HighRes(I)%dXYZ, &
+         write (UnSum,'(2X,I7,3(I6),6(F10.3),3(F14.3))') I, farm%AWAE%p%HighRes(I)%nXYZ, farm%AWAE%p%HighRes(I)%dXYZ, &
                                                 farm%AWAE%p%HighRes(I)%Size, farm%AWAE%p%HighRes(I)%oXYZ
       end do
    end if
@@ -151,10 +152,10 @@ SUBROUTINE Farm_PrintSum( farm, WD_InputFileData, ErrStat, ErrMsg )
    if (allocated(farm%AWAE%p%LowRes%WakeChunks)) then
       write (UnSum,'(/,A)')     'Low-Resolution Grid Chunks (kd-tree search volumes for wake-grid interactions)'
       write (UnSum,'(2X,A,I6)') 'Number of chunks: ', size(farm%AWAE%p%LowRes%WakeChunks)
-      write (UnSum,'(2X,A)')    'Chunk   iX   iY     Points        sX        sY        sZ   CenterX   CenterY   CenterZ    Radius'
-      write (UnSum,'(2X,A)')    '  (-)  (-)  (-)        (-)       (m)       (m)       (m)       (m)       (m)       (m)       (m)'
+      write (UnSum,'(2X,A)')    'Chunk   iX   iY     Points        sX        sY        sZ       CenterX       CenterY       CenterZ    Radius'
+      write (UnSum,'(2X,A)')    '  (-)  (-)  (-)        (-)       (m)       (m)       (m)           (m)           (m)           (m)       (m)'
       do I = 1, size(farm%AWAE%p%LowRes%WakeChunks)
-         write (UnSum,'(2X,I5,2(I5),I11,7(F10.3))') I, farm%AWAE%p%LowRes%WakeChunks(I)%iChunk(1:2), &
+         write (UnSum,'(2X,I5,2(I5),I11,3(F10.3),3(F14.3),F10.3)') I, farm%AWAE%p%LowRes%WakeChunks(I)%iChunk(1:2), &
                farm%AWAE%p%LowRes%WakeChunks(I)%nPoints, farm%AWAE%p%LowRes%WakeChunks(I)%Size, &
                farm%AWAE%p%LowRes%WakeChunks(I)%Center, farm%AWAE%p%LowRes%WakeChunks(I)%Radius
       end do
@@ -162,10 +163,10 @@ SUBROUTINE Farm_PrintSum( farm, WD_InputFileData, ErrStat, ErrMsg )
 
    if (allocated(farm%AWAE%p%HighRes)) then
       write (UnSum,'(/,A)')  'High-Resolution Grid Search Volumes (kd-tree)'
-      write (UnSum,'(2X,A)') 'Turbine   CenterX   CenterY   CenterZ    Radius'
-      write (UnSum,'(2X,A)') '    (-)       (m)       (m)       (m)       (m)'
+      write (UnSum,'(2X,A)') 'Turbine       CenterX       CenterY       CenterZ    Radius'
+      write (UnSum,'(2X,A)') '    (-)           (m)           (m)           (m)       (m)'
       do I = 1, size(farm%AWAE%p%HighRes)
-         write (UnSum,'(2X,I7,4(F10.3))') I, farm%AWAE%p%HighRes(I)%Center, farm%AWAE%p%HighRes(I)%Radius
+         write (UnSum,'(2X,I7,3(F14.3),F10.3)') I, farm%AWAE%p%HighRes(I)%Center, farm%AWAE%p%HighRes(I)%Radius
       end do
    end if
    
