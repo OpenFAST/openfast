@@ -316,9 +316,22 @@ and finite differenced tangent stiffness matrices. If for any entry in the matri
 the relative difference exceeds this value the simulation will terminate. The “DEFAULT” value
 is currently set to ``1e-01``.
 
-``RotStates`` is a flag that indicates if BeamDyn's continuous states should be
-oriented in the rotating frame during linearization analysis when coupled to OpenFAST. 
-If multi-blade coordinate (MBC3) analysis is performed, ``RotStates`` must be ``true``.
+``RotStates`` selects the coordinate system used for BeamDyn's continuous-state
+perturbations in OpenFAST linearization matrices (``A``, ``B``, ``C``). For
+multi-blade coordinate (MBC3) analysis, ``RotStates`` must be ``true``.
+
+- ``RotStates = true``: State perturbations in ``A``, ``B``, and ``C`` are
+  expressed in the rotating blade reference coordinate system.
+- ``RotStates = false``: State perturbations in ``A``, ``B``, and ``C`` are
+  expressed in the fixed global coordinate system.
+
+.. note::
+   In OpenFAST ``.lin`` files, BeamDyn continuous-state operating points
+   (:math:`{\underline{x}}_{\text{op}}`, :math:`\dot{{\underline{x}}}_{\text{op}}`)
+   stay in BeamDyn's internal BD coordinate system. They are not in the same
+   frame as the state perturbations in the ``A`` matrix. Reconstructing a
+   perturbed state from a ``.lin`` file therefore uses a frame-coupled map
+   rather than simple addition; see :ref:`bd-linearization-frames`.
 
 Geometry Parameter
 ~~~~~~~~~~~~~~~~~~
