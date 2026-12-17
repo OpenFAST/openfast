@@ -103,7 +103,7 @@ IMPLICIT NONE
     REAL(ReKi)  :: YawErr = 0.0_ReKi      !< Nacelle-yaw error, i.e., the angle about positive Z from the rotor centerline to the rotor-disk-averaged relative wind velocity (ambient + rotor  motion), both projected onto the horizontal plane [rad]
     REAL(ReKi)  :: PsiSkew = 0.0_ReKi      !< Azimuth angle (from the nominally vertical axis in the disk plane, Z_disk ) to the vector about which the inflow skew angle is defined, i.e., the angle about positive X_disk  from Z_disk  to the vector about which the positive inflow skew angle is defined  [rad]
     REAL(ReKi)  :: ChiSkew = 0.0_ReKi      !< Inflow skew angle [rad]
-    REAL(ReKi)  :: VRel = 0.0_ReKi      !< Rotor-disk-averaged relative wind speed (ambient + rotor motion), normal to disk [m/s]
+    REAL(ReKi)  :: VRel = 0.0_ReKi      !< Rotor-disk-averaged relative wind speed (ambient + rotor motion), normal to disk; signed, positive downwind through the disk [m/s]
     REAL(ReKi)  :: Ct = 0.0_ReKi      !< Thrust force coefficient (normal to disk) [-]
     REAL(ReKi)  :: Cq = 0.0_ReKi      !< Torque coefficient (normal to disk) [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: WriteOutput      !< Data to be written to an output file: see WriteOutputHdr for names of each variable [see WriteOutputUnt]

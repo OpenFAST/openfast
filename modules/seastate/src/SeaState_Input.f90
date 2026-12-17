@@ -1032,6 +1032,12 @@ subroutine SeaStateInput_ProcessInitData( InitInp, p, InputFileData, ErrStat, Er
       InputFileData%WvCrntMod = 0_IntKi
    end if
 
+   ! 2nd-order wave kinematics are unused with still water or externally generated full kinematics
+   if ( InputFileData%WaveMod == WaveMod_None .or. InputFileData%WaveMod == WaveMod_ExtFull ) then
+      InputFileData%Waves2%WvDiffQTFF = .false.
+      InputFileData%Waves2%WvSumQTFF  = .false.
+   end if
+
    if ( InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF ) then
       if (InputFileData%WvCrntMod /= WvCrntMod_Superpose) then
          call SetErrStat( ErrID_Fatal,' 2nd-order waves are not supported with WvCrntMod = 1 or 2. Set WvCrntMod = 0 or set both WvDiffQTF and WvSumQTF to false. ',ErrStat,ErrMsg,RoutineName)

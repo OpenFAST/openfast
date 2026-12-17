@@ -4324,47 +4324,49 @@ END SUBROUTINE WAMIT2_Init
             !! The flag Data4D%IsSumForce is set prior to the call to this routine.  This dictates
             !! which method we use.
             !!
-            !! For sum forces:
-            !!             \f$ \bar{F}^{+}(\omega_m,\omega_n)  = \bar{F}^{+}(\omega_n,\omega_m)       \f$
+            !! The QTF is defined per ordered pair of wave components, where each component is a
+            !! (frequency, heading) pair: (Omega_m,Beta_m) and (Omega_n,Beta_n).  Exchanging the two
+            !! components exchanges BOTH the frequencies and the headings.  For sum forces:
+            !!       \f$ \bar{F}^{+}(\omega_m,\omega_n,\beta_m,\beta_n)  = \bar{F}^{+}(\omega_n,\omega_m,\beta_n,\beta_m)       \f$
             !!
             !! For difference forces:
-            !!             \f$ \bar{F}^{-}(\omega_m,\omega_n)  = \bar{F}^{- *}(\omega_n,\omega_m)     \f$
+            !!       \f$ \bar{F}^{-}(\omega_m,\omega_n,\beta_m,\beta_n)  = \bar{F}^{- *}(\omega_n,\omega_m,\beta_n,\beta_m)     \f$
             !!
-            !!    where \f$ * \f$ indicates the complex conjugate
+            !!    where \f$ * \f$ indicates the complex conjugate.  (The conjugate-symmetry follows from the
+            !!    force being real.  The WAMIT manual, page 4-7, gives the special case omega_m = omega_n.)
             !!
-            !! @note    For the special case where \f$ \omega_1 = \omega_2 \f$, there is a relationship
-            !!          between the wave directions.  Information on this is given in the WAMIT manual,
-            !!          page 4-7:
-            !!
-            !!             \f$ \bar{F}^{-}(\beta_m,\beta_n)  = \bar{F}^{- *}(\beta_n,\beta_m)     \f$
-            !!
-            !! Be sure to note that this does not necessarily imply that:
-            !!             \f$ \bar{F}^{-}(\omega_m,\omega_n,\beta_m,\beta_n)  = \bar{F}^{-}(\omega_n,\omega_m,\beta_n,\beta_m)     \f$
-            !!          when \f$ \omega_m \neq \omega_n \f$,
+            !! The mirror entry is stored at DataSet(Freq=n,m ; Dir=2nd,1st).  This requires that the
+            !! two wave heading sets are the same grid (WvDir1(i) = WvDir2(i)); otherwise it is skipped.
 
 
             ! Check if the corresponding value has been filled in already or not.  If not, check if
             ! the value of the frequencies are compatible with each other (will not be true if the
-            ! stepsize in the frequencies is different).
-            IF ( .NOT. Data4D%DataMask( TmpCoord(2), TmpCoord(1), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) ) THEN
+            ! stepsize in the frequencies is different), and that the heading grids are compatible.
+            IF ( TmpCoord(4) <= Data4D%NumWvDir1 .AND. TmpCoord(3) <= Data4D%NumWvDir2 ) THEN   ! heading indices must exist in both sets
+            IF ( EqualRealNos( Data4D%WvDir1(TmpCoord(3)), Data4D%WvDir2(TmpCoord(3)) ) .AND. &
+                 EqualRealNos( Data4D%WvDir1(TmpCoord(4)), Data4D%WvDir2(TmpCoord(4)) ) ) THEN
+            IF ( .NOT. Data4D%DataMask( TmpCoord(2), TmpCoord(1), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) ) THEN
 
                   ! Equal stepsize check
                IF ( EqualRealNos( Data4D%WvFreq1(TmpCoord(1)), Data4D%WvFreq2(TmpCoord(1)) ) .AND. &
                     EqualRealNos( Data4D%WvFreq1(TmpCoord(1)), Data4D%WvFreq2(TmpCoord(1)) )) THEN
 
                      ! Value not filled in and the frequencies correspond, so we will now fill it in based
-                     ! on what type of data this is (sum or difference).
+                     ! on what type of data this is (sum or difference).  Note that both the frequency
+                     ! indices (1,2) and the wave heading indices (3,4) are exchanged.
                   IF ( Data4D%IsSumForce ) THEN
-                     Data4D%DataSet( TmpCoord(2), TmpCoord(1), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) = &
+                     Data4D%DataSet( TmpCoord(2), TmpCoord(1), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = &
                                     Data4D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) )
                   ELSE  ! Must be difference force, fill with complex conjugate
-                     Data4D%DataSet( TmpCoord(2), TmpCoord(1), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) = &
+                     Data4D%DataSet( TmpCoord(2), TmpCoord(1), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = &
                             CONJG( Data4D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) )
                   ENDIF
 
                      ! We filled in the value, so mark it as filled.
-                  Data4D%DataMask( TmpCoord(2), TmpCoord(1), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) = .TRUE.
+                  Data4D%DataMask( TmpCoord(2), TmpCoord(1), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = .TRUE.
                ENDIF
+            ENDIF
+            ENDIF
             ENDIF
 
             ! If we have the special case of being on the diagonal of the frequencies where omega_m=omega_n

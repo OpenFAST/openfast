@@ -228,46 +228,42 @@ SUBROUTINE SeaSt_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Init
       m%LastIndWave = 1
 
       
-      IF ( InputFileData%WaveMod /= WaveMod_ExtFull ) THEN
-   
-            !----------------------------------
-            ! Initialize Waves2 module
-            !----------------------------------
-         IF (InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF ) THEN
-            CALL Waves2_Init(InputFileData%Waves2, Waves2_InitOut, p%WaveField, ErrStat2, ErrMsg2 ); if(Failed()) return;
+         !----------------------------------
+         ! Initialize Waves2 module
+         !----------------------------------
+      IF (InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF ) THEN
+         CALL Waves2_Init(InputFileData%Waves2, Waves2_InitOut, p%WaveField, ErrStat2, ErrMsg2 ); if(Failed()) return;
 
-            ! The acceleration, velocity, and dynamic pressures will get added to the parts passed to the morrison module later...
-            ! Difference frequency results
-            IF ( InputFileData%Waves2%WvDiffQTFF ) THEN
-               ! Dynamic pressure -- difference frequency terms  ! WaveDynP = WaveDynP + WaveDynP2D
-               CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2D,'WaveDynP_D', ErrStat2, ErrMsg2); if(Failed()) return;
+         ! The acceleration, velocity, and dynamic pressures will get added to the parts passed to the morrison module later...
+         ! Difference frequency results
+         IF ( InputFileData%Waves2%WvDiffQTFF ) THEN
+            ! Dynamic pressure -- difference frequency terms  ! WaveDynP = WaveDynP + WaveDynP2D
+            CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2D,'WaveDynP_D', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle velocity -- difference frequency terms  ! WaveVel = WaveVel + WaveVel2D
-               CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2D,'WaveVel_D', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Particle velocity -- difference frequency terms  ! WaveVel = WaveVel + WaveVel2D
+            CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2D,'WaveVel_D', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle acceleration -- difference frequency terms  ! WaveAcc = WaveAcc + WaveAcc2D
-               CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2D,'WaveAcc_D', ErrStat2, ErrMsg2); if(Failed()) return;
-            ENDIF ! second order wave kinematics difference frequency results
+            ! Particle acceleration -- difference frequency terms  ! WaveAcc = WaveAcc + WaveAcc2D
+            CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2D,'WaveAcc_D', ErrStat2, ErrMsg2); if(Failed()) return;
+         ENDIF ! second order wave kinematics difference frequency results
 
-               ! Sum frequency results
-            IF ( InputFileData%Waves2%WvSumQTFF ) THEN
-               ! Dynamic pressure -- sum frequency terms  ! WaveDynP = WaveDynP + WaveDynP2S
-               CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2S,'WaveDynP_S', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Sum frequency results
+         IF ( InputFileData%Waves2%WvSumQTFF ) THEN
+            ! Dynamic pressure -- sum frequency terms  ! WaveDynP = WaveDynP + WaveDynP2S
+            CALL AddArrays_4D(p%WaveField%WaveDynP, Waves2_InitOut%WaveDynP2S,'WaveDynP_S', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle velocity -- sum frequency terms  ! WaveVel = WaveVel + WaveVel2S
-               CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2S,'WaveVel_S', ErrStat2, ErrMsg2); if(Failed()) return;
+            ! Particle velocity -- sum frequency terms  ! WaveVel = WaveVel + WaveVel2S
+            CALL AddArrays_5D(p%WaveField%WaveVel, Waves2_InitOut%WaveVel2S,'WaveVel_S', ErrStat2, ErrMsg2); if(Failed()) return;
 
-               ! Particle acceleration -- sum frequency terms  ! WaveAcc = WaveAcc + WaveAcc2S
-               ! Note: MacCamy-Fuchs scaled accleration should not contain second-order contributions
-               CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2S,'WaveAcc_S', ErrStat2, ErrMsg2); if(Failed()) return;
-            ENDIF ! second order wave kinematics sum frequency results
-            
-         ELSE
-            ! these need to be set to zero since we don't have a UseWaves2 flag:
-            InputFileData%Waves2%NWaveElevGrid  = 0
-         ENDIF ! InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF 
-   
-      END IF  ! Check for WaveMod = 6 (WaveMod_ExtFull)
+            ! Particle acceleration -- sum frequency terms  ! WaveAcc = WaveAcc + WaveAcc2S
+            ! Note: MacCamy-Fuchs scaled accleration should not contain second-order contributions
+            CALL AddArrays_5D(p%WaveField%WaveAcc, Waves2_InitOut%WaveAcc2S,'WaveAcc_S', ErrStat2, ErrMsg2); if(Failed()) return;
+         ENDIF ! second order wave kinematics sum frequency results
+         
+      ELSE
+         ! these need to be set to zero since we don't have a UseWaves2 flag:
+         InputFileData%Waves2%NWaveElevGrid  = 0
+      ENDIF ! InputFileData%Waves2%WvDiffQTFF .OR. InputFileData%Waves2%WvSumQTFF 
 
          ! Create the Output file if requested      
       p%OutSwtch      = InputFileData%OutSwtch 
@@ -434,13 +430,13 @@ CONTAINS
          Ny = p%WaveField%SrfGridParams%n(3)
          dx = p%WaveField%SrfGridParams%delta(2)
          dy = p%WaveField%SrfGridParams%delta(3)
-         call SetErrStat(ErrID_Info,"Setting wavefield visualization grid to "//trim(Num2LStr(Nx))//" x "//trim(Num2LStr(Ny))//"points",ErrStat3,ErrMsg3,RoutineName)
-      elseif ((InitInp%SurfaceVisNx < 3) .or. (InitInp%SurfaceVisNx < 3)) then   ! Set to 3 for minimum
+         call SetErrStat(ErrID_Info,"Setting wavefield visualization grid to "//trim(Num2LStr(Nx))//" x "//trim(Num2LStr(Ny))//" points",ErrStat3,ErrMsg3,RtnName)
+      elseif ((InitInp%SurfaceVisNx < 3) .or. (InitInp%SurfaceVisNy < 3)) then   ! Set to 3 for minimum
          Nx = 3
          Ny = 3
          dx = HWidX
          dy = HWidY
-         call SetErrStat(ErrID_Warn,"Setting wavefield visualization grid to 3 points in each direction",ErrStat3,ErrMsg3,RoutineName)
+         call SetErrStat(ErrID_Warn,"Setting wavefield visualization grid to 3 points in each direction",ErrStat3,ErrMsg3,RtnName)
       else                                         ! Specified number of points
          Nx = InitInp%SurfaceVisNx
          Ny = InitInp%SurfaceVisNy
@@ -455,7 +451,7 @@ CONTAINS
       call SetErrStat(ErrStat4,ErrMsg4,ErrStat3,ErrMsg3,RtnName)
       allocate(InitOut%WaveElevVisGrid( 0:size(p%WaveField%WaveTime),Nx,Ny ),STAT=ErrStat4)
       if (ErrStat4 /= 0) then
-         CALL SetErrStat(ErrID_Fatal,"Error allocating InitOut%WaveElevVisGrid.",ErrStat3,ErrMsg3,RoutineName)
+         CALL SetErrStat(ErrID_Fatal,"Error allocating InitOut%WaveElevVisGrid.",ErrStat3,ErrMsg3,RtnName)
          return
       end if
 
@@ -474,9 +470,9 @@ CONTAINS
          do i1 = 1, nx
             loc(1) = InitOut%WaveElevVisX(i1)
             do i2 = 1, ny
-               loc(2) = InitOut%WaveElevVisX(i2)
+               loc(2) = InitOut%WaveElevVisY(i2)
                InitOut%WaveElevVisGrid(it,i1,i2) = WaveField_GetNodeTotalWaveElev(p%WaveField, m%WaveField_m, real(p%WaveField%WaveTime(it),DbKi), real(loc,ReKi), ErrStat4, ErrMsg4 )
-               call SetErrStat( ErrStat4, ErrMsg4, ErrStat3, ErrMsg3, RoutineName )
+               call SetErrStat( ErrStat4, ErrMsg4, ErrStat3, ErrMsg3, RtnName )
             enddo
          end do
       end do
