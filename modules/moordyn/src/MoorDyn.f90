@@ -4120,13 +4120,6 @@ CONTAINS
       END DO
 
 
-      ! give Lines latest state variable values for internal nodes
-      ! (before the kinematics of the other objects are set: a zero-length Rod gets its orientation from the
-      !  end segments of its lines, which must be those of the current states)
-      DO l = 1,p%nLines
-         CALL Line_SetState(m%LineList(l), x%states(m%LineStateIs1(l):m%LineStateIsN(l)), t, m)
-      END DO
-
       ! call ground body to update all the fixed things...
       !GroundBody->updateFairlead( t );                  <<<< manually set anchored point stuff for now here
       r6_in = 0.0_DbKi
@@ -4289,6 +4282,17 @@ CONTAINS
          CALL Point_SetState(m%PointList(m%FreePointIs(l)), x%states(m%PointStateIs1(l):m%PointStateIsN(l)), t, m)
       END DO
       
+      ! give Lines latest state variable values for internal nodes
+      DO l = 1,p%nLines
+         CALL Line_SetState(m%LineList(l), x%states(m%LineStateIs1(l):m%LineStateIsN(l)), t, m)
+      END DO
+
+      ! A zero-length Rod gets its orientation from the end segments of its lines. Set it again now that all line
+      ! nodes have the kinematics of this call (the nodes of an end segment may be set after the Rod).
+      DO l = 1,p%nRods
+         if (m%RodList(l)%N == 0)  CALL Rod_SetDependentKin(m%RodList(l), t, m, .FALSE.)
+      END DO
+
       ! calculate dynamics of free objects (will also calculate forces (doRHS()) from any child/dependent objects)...
          
       ! calculate line dynamics (and calculate line forces and masses attributed to points)

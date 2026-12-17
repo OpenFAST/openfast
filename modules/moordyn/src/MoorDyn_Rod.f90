@@ -36,6 +36,7 @@ MODULE MoorDyn_Rod
    PUBLIC :: Rod_Initialize
    PUBLIC :: Rod_SetKinematics
    PUBLIC :: Rod_SetState
+   PUBLIC :: Rod_SetDependentKin
    PUBLIC :: Rod_GetStateDeriv
    PUBLIC :: Rod_DoRHS
    PUBLIC :: Rod_GetCoupledForce
