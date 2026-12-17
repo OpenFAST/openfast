@@ -1149,9 +1149,11 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    ! --------------------------------------------------------------------------------
    maxPln = NINT(xd%NumPlanes) - 1
 
-   ! Collect indices of all OOB planes
+   ! Collect indices of all OOB planes. The rotor plane (0) is never a candidate: it is the anchor of the wake
+   ! (x_plane(0) = 0 at the rotor) and is refreshed from the rotor every step, so it must not be averaged with,
+   ! or dropped in favor of, another plane.
    nOOB = 0
-   do i = 0, maxPln
+   do i = 1, maxPln
       if (PlaneOutOfBounds(xd%p_plane(:,i))) then
          nOOB = nOOB + 1
          oobIdx(nOOB) = i
@@ -1160,7 +1162,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
 
    ! Check all OOB pairs for proximity; work backwards so shifts don't invalidate lower indices
    iOOB = nOOB
-   do while (iOOB >= 2)
+   do while (iOOB >= 2 .and. NINT(xd%NumPlanes) > 2)   ! always keep at least two planes
       merged = .false.
       do jOOB = iOOB - 1, 1, -1
          if (TwoNorm(xd%p_plane(:,oobIdx(iOOB)) - xd%p_plane(:,oobIdx(jOOB))) <= 2.0_ReKi * p%dr) then
