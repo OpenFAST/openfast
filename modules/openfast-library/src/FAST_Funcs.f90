@@ -40,8 +40,6 @@ use AeroDyn, only:   AD_JacobianPInput, &
 
 use BeamDyn, only:   BD_JacobianPInput, &
                      BD_JacobianPContState, &
-                     BD_TransformOP, &
-                     BD_InvTransformOP, &
                      BD_CalcContStateDeriv, &
                      BD_UpdateStates, &
                      BD_CalcOutput, &
@@ -1033,8 +1031,6 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
          call ADsk_VarsPackContState(ModData%Vars, T%ADsk%x(iState), x_op)
       case (Module_BD)
          call BD_VarsPackContState(ModData%Vars, T%BD%x(ModData%Ins, iState), x_op)
-         call BD_TransformOP(ModData%Vars, T%BD%Input(iInput, ModData%Ins), T%BD%p(ModData%Ins), &
-                             T%BD%x(ModData%Ins, iState), T%BD%OtherSt(ModData%Ins, iState), x_op=x_op)
       case (Module_ED)
          call ED_VarsPackContState(ModData%Vars, T%ED%x(ModData%Ins, iState), x_op)
       case (Module_SED)
@@ -1123,8 +1119,6 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
                                     ErrStat2, ErrMsg2)
          if (Failed()) return
          call BD_VarsPackContStateDeriv(ModData%Vars, T%BD%m(ModData%Ins)%dxdt_lin, dx_op)
-         call BD_TransformOP(ModData%Vars, T%BD%Input(iInput, ModData%Ins), T%BD%p(ModData%Ins), &
-                             T%BD%x(ModData%Ins, iState), T%BD%OtherSt(ModData%Ins, iState), dx_op=dx_op)
 
       case (Module_ED)
          call ED_CalcContStateDeriv(ThisTime, T%ED%Input(iInput, ModData%Ins), &
@@ -1312,8 +1306,6 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
          call ADsk_VarsUnpackContState(ModData%Vars, x_op, T%ADsk%x(iState))
       case (Module_BD)
          call BD_VarsUnpackContState(ModData%Vars, x_op, T%BD%x(ModData%Ins, iState))
-         call BD_InvTransformOP(ModData%Vars, T%BD%Input(iInput, ModData%Ins), T%BD%p(ModData%Ins), &
-                                T%BD%x(ModData%Ins, iState), T%BD%OtherSt(ModData%Ins, iState))
       case (Module_ED)
          call ED_VarsUnpackContState(ModData%Vars, x_op, T%ED%x(ModData%Ins, iState))
       case (Module_SED)
