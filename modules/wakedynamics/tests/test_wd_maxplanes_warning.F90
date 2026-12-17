@@ -311,7 +311,8 @@ subroutine test_cap_summary_all_downstream(error)
    if (allocated(error)) return
    call check(error, index(msg, 'all beyond the +X end of the low-resolution domain') > 0, "Missing all-downstream text: "//trim(msg))
    if (allocated(error)) return
-   call check(error, index(msg, 'The wake inside the domain was not affected.') > 0, "Missing 'not affected' text: "//trim(msg))
+   call check(error, index(msg, 'The wake may end slightly short of that boundary.') > 0, "Missing 'short of that boundary' text: "//trim(msg)); if (allocated(error)) return
+   call check(error, index(msg, 'not affected') == 0, "Message must not claim the wake was unaffected: "//trim(msg))
    if (allocated(error)) return
    call check(error, index(msg, 'Closest removal') == 0, "All-downstream message should not report the closest removal")
 end subroutine

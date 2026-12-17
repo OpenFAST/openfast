@@ -800,8 +800,10 @@ function WD_CapSummary(p, OtherState) result(msg)
    head = 'Turbine '//trim(num2lstr(p%TurbNum))//': '//trim(num2lstr(OtherState%NumCapRemoved))// &
           ' wake planes were removed at the MaxNumPlanes limit ('//trim(num2lstr(p%MaxNumPlanes))//')'
    if (OtherState%NumCapRemovedDownstream == OtherState%NumCapRemoved) then
+      ! Do not claim the wake inside the domain is unaffected: the removed plane also bounded the wake volume between it
+      ! and the last plane kept, so the wake can end slightly short of the boundary.
       msg = head//', all beyond the '//OtherState%CapDownstreamFace//' end of the low-resolution domain (dominant flow direction). '// &
-            'The wake inside the domain was not affected.'
+            'The wake may end slightly short of that boundary.'
    else
       if (OtherState%NumCapRemovedDownstream > 0) then
          msg = head//'; '//trim(num2lstr(OtherState%NumCapRemovedDownstream))//' beyond the '//OtherState%CapDownstreamFace// &
