@@ -55,14 +55,24 @@ All solver parameters are set in the main OpenFAST input file
      - Maximum number of Newton convergence iterations per time step before the
        solver declares convergence failure.  Typical value: **20**.
        With ``ModCoupling=2`` or ``1``, a fatal error is issued on failure;
-       with ``ModCoupling=3`` the Jacobian is rebuilt first and the step is
-       retried before a warning is emitted.
+       with ``ModCoupling=3`` the step is first restarted with a new Jacobian,
+       unless the Jacobian was already built at the start of the step, before
+       a warning is emitted.
    * - ``ConvTol``
      - real
-     - Convergence tolerance.  The iteration stops when the average
-       `L2`-norm of the Newton update vector falls below this value.
+     - Convergence tolerance.  The iteration stops when the root-mean-square
+       of the Newton update vector (its `L2`-norm divided by the square root
+       of the number of values) falls below this value.
        Typical value: ``1.0e-4``.  Tighter tolerances increase
        computational cost but may be needed for stiff problems.
+   * - ``NumCrctn``
+     - integer
+     - Number of correction passes per time step (0 = prediction only).
+       Each correction keeps the converged states and inputs of the previous
+       pass, advances the loosely coupled modules again using those results,
+       and continues the Newton iterations from the converged solution.
+       See :ref:`glue-repeated-time-step` for the module time steps this
+       requires.
    * - ``DT_UJac``
      - real
      - Time interval (seconds) between Jacobian rebuilds when
@@ -157,12 +167,34 @@ coordinate* (q) vector with four columns:
    * - ``a``
      - Algorithmic acceleration (generalized-alpha internal variable)
 
-State prediction at the start of each step:
+State prediction at the start of each step.  The initial guess of the
+acceleration at the next step is the converged acceleration of the current
+step, and the algorithmic acceleration follows from the generalized-alpha
+recurrence
+:math:`(1-\alpha_m)a_{n+1} + \alpha_m a_n = (1-\alpha_f)\dot{v}_{n+1} + \alpha_f \dot{v}_n`:
 
 .. math::
 
-   q_{n+1}^{\rm pred}  &= q_n + h v_n + h^2[(\tfrac{1}{2} - \beta)a_n + \beta\, a_{n+1}] \\
-   v_{n+1}^{\rm pred}  &= v_n + h[(1-\gamma)a_n + \gamma\, a_{n+1}]
+   \dot{v}_{n+1}^{\rm pred} &= \dot{v}_n \\
+   a_{n+1}^{\rm pred}  &= \frac{\dot{v}_n - \alpha_m a_n}{1 - \alpha_m} \\
+   q_{n+1}^{\rm pred}  &= q_n + h v_n + h^2[(\tfrac{1}{2} - \beta)a_n + \beta\, a_{n+1}^{\rm pred}] \\
+   v_{n+1}^{\rm pred}  &= v_n + h[(1-\gamma)a_n + \gamma\, a_{n+1}^{\rm pred}]
+
+Each Newton iteration then solves for an acceleration increment
+:math:`\Delta\dot{v}` and updates the states by
+:math:`\dot{v} \mathrel{+}= \Delta\dot{v}`,
+:math:`a \mathrel{+}= \tfrac{1-\alpha_f}{1-\alpha_m}\Delta\dot{v}`,
+:math:`v \mathrel{+}= \gamma'\Delta\dot{v}` and
+:math:`q \mathrel{+}= \beta'\Delta\dot{v}`.
+
+The loosely coupled modules are advanced using the predicted states, before
+the Newton iterations, so the accuracy of the prediction sets the accuracy of
+that coupling when no correction passes are used.
+
+At the initial time, after the initial input-output solve, the accelerations
+:math:`\dot{v}_0` of the tight-coupling modules are calculated from their
+continuous state derivatives and the algorithmic accelerations are set to
+:math:`a_0 = \dot{v}_0`.
 
 Module ordering
 ---------------
@@ -272,9 +304,44 @@ Jacobian update strategy
    On convergence failure the solver returns a fatal error immediately.
 
 ``ModCoupling = 3`` (adaptive updates)
-   The Jacobian is rebuilt the first time the convergence loop fails.  If the
-   step still does not converge after the forced rebuild, a non-fatal warning
-   is issued and the simulation proceeds.
+   If the convergence loop fails, the step is restarted with a new Jacobian:
+   the tight-coupling states are predicted again from the current step, the
+   inputs of all modules are restored to the values extrapolated to the next
+   step (saved at the start of the step), and the Jacobian is rebuilt on the
+   first iteration.  A restart is not a correction pass and does not count
+   towards ``NumCrctn``.
+
+   A restart starts from the same states and inputs as the failed attempt, so
+   it only helps when the Jacobian was out of date.  The step is therefore not
+   restarted if its Jacobian was already built on the first iteration of the
+   step (on the first time step, on a scheduled update, or by a restart),
+   which also limits each step to one restart.  In that case, or if the
+   restarted step still does not converge, a non-fatal warning is issued and
+   the simulation proceeds.  The first time step is not treated differently
+   from any other step.
+
+.. _glue-repeated-time-step:
+
+Module time steps when a time step can be repeated
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A correction pass (``NumCrctn > 0``) and a restart (``ModCoupling = 3``) both
+repeat a time step: the module states are reset to the start of the step and
+the loosely coupled modules are advanced again.  Two modules keep a record of
+their last call outside of their states, and that record is only consistent
+with a repeated step if the module acts at most once per glue-code time step,
+at the start of the step.  When ``NumCrctn > 0`` or ``ModCoupling = 3``, the
+solver therefore requires at initialization that:
+
+* ``DTfvw`` in OLAF is a whole multiple of the glue-code time step ``DT``, so
+  that the wake update of a repeated step can be undone, and
+* ``DLL_DT`` in ServoDyn is a whole multiple of ``DT`` when a Bladed-style DLL
+  controller is used.  The DLL is called once per ``DLL_DT`` and is not called
+  again when a step is repeated.
+
+Both conditions hold when these time steps are left at their default values
+and the modules use the glue-code time step.  ``DTAero`` and the ServoDyn
+``DT`` may still be smaller than ``DT``.
 
 Per-module Jacobian contributions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -306,14 +373,16 @@ strategy triggers a rebuild.
 Convergence check
 ~~~~~~~~~~~~~~~~~
 
-After each Newton step the convergence error is the average `L2`-norm of the
+After each Newton step the convergence error is the root-mean-square of the
 update vector:
 
 .. math::
 
-   e = \frac{\|\Delta \mathbf{z}\|_2}{N_J}
+   e = \frac{\|\Delta \mathbf{z}\|_2}{\sqrt{N_J}}
 
-where :math:`\Delta \mathbf{z}` combines state and input updates.  The loop
+where :math:`\Delta \mathbf{z}` combines state and input updates (with the
+load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
+makes the error independent of the size of the model.  The loop
 exits if ``e < ConvTol`` (``ErrID_None``) or the iteration count reaches
 ``MaxConvIter`` (``ErrID_Fatal`` or ``ErrID_Warn`` depending on
 ``ModCoupling``).

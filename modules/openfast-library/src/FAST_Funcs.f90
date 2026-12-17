@@ -147,6 +147,8 @@ implicit none
 private
 
 public ::   FAST_InitInputStateArrays, &
+            FAST_InputIndexSaved, &
+            FAST_InputIndexLin, &
             FAST_GetOP, &
             FAST_SetOP, &
             FAST_CopyInput, &
@@ -159,6 +161,26 @@ public ::   FAST_InitInputStateArrays, &
             FAST_JacobianPInput
 
 contains
+
+!> Index in the module input arrays of the saved copy of the inputs extrapolated
+!! to the next time step. The solver saves this copy at the start of a step so
+!! the inputs can be restored if the step is restarted after a convergence
+!! failure. See FAST_InitializeAll for the layout of the module input arrays.
+pure function FAST_InputIndexSaved(InterpOrder) result(Indx)
+   integer(IntKi), intent(in) :: InterpOrder   !< Input interpolation order
+   integer(IntKi)             :: Indx
+   Indx = -(InterpOrder + 2)
+end function
+
+!> Index in the module input arrays where the inputs at a linearization
+!! operating point are saved. See FAST_InitializeAll for the layout of the
+!! module input arrays.
+pure function FAST_InputIndexLin(InterpOrder, OPIndex) result(Indx)
+   integer(IntKi), intent(in) :: InterpOrder   !< Input interpolation order
+   integer(IntKi), intent(in) :: OPIndex       !< Index of the linearization operating point
+   integer(IntKi)             :: Indx
+   Indx = -(InterpOrder + 2 + OPIndex)
+end function
 
 subroutine FAST_ExtrapInterp(ModData, t_global_next, T, ErrStat, ErrMsg)
    type(ModDataType), intent(in)          :: ModData          !< Module data
@@ -376,6 +398,12 @@ subroutine FAST_InitInputStateArrays(ModAry, ThisTime, DT, T, ErrStat, ErrMsg)
 
          ! Copy input from current to temporary location
          call FAST_CopyInput(ModData, T, INPUT_CURR, INPUT_TEMP, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+         if (Failed()) return
+
+         ! Copy input from current to the location where the solver saves the
+         ! extrapolated inputs at the start of each step
+         call FAST_CopyInput(ModData, T, INPUT_CURR, FAST_InputIndexSaved(T%p_FAST%InterpOrder), &
+                             MESH_NEWCOPY, ErrStat2, ErrMsg2)
          if (Failed()) return
 
          ! Select based on module ID

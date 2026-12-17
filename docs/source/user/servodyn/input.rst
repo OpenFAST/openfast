@@ -442,7 +442,8 @@ Bladed Controller Interface
 **DLL_DT**        [sec]
 
    Communication interval for dynamic library (or "default") *[used only with
-   Bladed Interface]*
+   Bladed Interface]*. Must be a whole multiple of the glue-code time step if
+   a time step can be repeated (see :ref:`glue-repeated-time-step`).
 
 **DLL_Ramp**      [flag]
 
