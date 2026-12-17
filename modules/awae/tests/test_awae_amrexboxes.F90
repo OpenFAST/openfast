@@ -18,14 +18,16 @@
 !*********************************************************************************************************************************
 module test_awae_amrexboxes
 
-! Unit tests for AMReXBoxReadFlags and BoxWireframe (VTK wireframes of the AMReX boxes read).
+! Unit tests for AMReXBoxReadFlags and BoxWireframe (VTK wireframes of the AMReX boxes read), and for
+! ChunkWireframes (VTK wireframes of the low-res wake chunks in use).
 !
 ! Boxes (0-based grid indices) of a 6 x 6 x 4 grid, X fastest then Y then Z, as in the tiled test plotfile:
 !    X: [0,2] [3,5]     Y: [0,3] [4,5]     Z: [0,1] [2,3]
 ! Box b = ix + 2*iy + 4*iz (0-based). Masks are (0:5, 0:5).
 
 use testdrive, only: new_unittest, unittest_type, error_type, check
-use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe
+use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe, ChunkWireframes
+use AWAE_Types, only: LRGChunkType
 use NWTC_Library
 
 implicit none
@@ -42,7 +44,9 @@ subroutine test_awae_amrexboxes_suite(testsuite)
                new_unittest("boxflags_empty_mask", test_flags_empty), &
                new_unittest("boxflags_full_mask", test_flags_full), &
                new_unittest("boxwireframe_corners_at_cell_faces", test_wire_corners), &
-               new_unittest("boxwireframe_twelve_distinct_edges", test_wire_edges) &
+               new_unittest("boxwireframe_twelve_distinct_edges", test_wire_edges), &
+               new_unittest("chunkwireframes_two_flagged", test_chunks_two), &
+               new_unittest("chunkwireframes_none_flagged", test_chunks_none) &
                ]
 end subroutine
 
@@ -153,6 +157,72 @@ subroutine test_wire_edges(error)
                     more="edges "//trim(Num2LStr(ie))//" and "//trim(Num2LStr(je))//" are the same"); if (allocated(error)) return
       end do
    end do
+end subroutine
+
+
+! 2 x 2 chunks of a 6 x 6 x 4 grid, in the order AWAE_IO builds them (X outer, Y inner):
+!    chunk 1: X 1-3, Y 1-4    chunk 2: X 1-3, Y 5-6    chunk 3: X 4-6, Y 1-4    chunk 4: X 4-6, Y 5-6
+! (1-based grid points). Origin (100,200,300), spacing (10,20,30).
+subroutine chunk_layout(Chunks)
+   type(LRGChunkType), intent(out) :: Chunks(4)
+   integer(IntKi), parameter :: xs(2,2) = reshape([1,3, 4,6], [2,2])
+   integer(IntKi), parameter :: ys(2,2) = reshape([1,4, 5,6], [2,2])
+   integer(IntKi) :: i, j, k
+   k = 0
+   do i = 1, 2
+      do j = 1, 2
+         k = k + 1
+         Chunks(k)%iChunk    = [i, j, 1]
+         Chunks(k)%iSubGridX = xs(:,i)
+         Chunks(k)%iSubGridY = ys(:,j)
+         Chunks(k)%iSubGridZ = [1, 4]
+      end do
+   end do
+end subroutine
+
+! Chunks 2 and 3 flagged: two boxes at the cell faces, with chunk indices as cell data
+subroutine test_chunks_two(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(LRGChunkType)          :: Chunks(4)
+   real(ReKi),     allocatable :: Points(:,:)
+   integer(IntKi), allocatable :: Lines(:,:), ChunkIndex(:), ChunkIX(:), ChunkIY(:)
+   real(ReKi), parameter :: tol = 1.0e-4_ReKi
+   call chunk_layout(Chunks)
+   call ChunkWireframes(Chunks, [.false., .true., .true., .false.], 4, [100.0_ReKi, 200.0_ReKi, 300.0_ReKi], &
+                        [10.0_ReKi, 20.0_ReKi, 30.0_ReKi], Points, Lines, ChunkIndex, ChunkIX, ChunkIY)
+   call check(error, size(Points, 2), 16, more="points"); if (allocated(error)) return
+   call check(error, size(Lines, 2), 24, more="lines"); if (allocated(error)) return
+   ! Chunk 2: X points 1-3, Y 5-6, Z 1-4 -> faces x 95-125, y 270-310, z 285-405
+   call check(error, all(abs(minval(Points(:,1:8), dim=2) - [ 95.0_ReKi, 270.0_ReKi, 285.0_ReKi]) < tol), .true., &
+              more="chunk 2 lower faces"); if (allocated(error)) return
+   call check(error, all(abs(maxval(Points(:,1:8), dim=2) - [125.0_ReKi, 310.0_ReKi, 405.0_ReKi]) < tol), .true., &
+              more="chunk 2 upper faces"); if (allocated(error)) return
+   ! Chunk 3: X points 4-6, Y 1-4 -> faces x 125-155, y 190-270 (shares the x = 125 face with chunk 2's column)
+   call check(error, all(abs(minval(Points(:,9:16), dim=2) - [125.0_ReKi, 190.0_ReKi, 285.0_ReKi]) < tol), .true., &
+              more="chunk 3 lower faces"); if (allocated(error)) return
+   call check(error, all(abs(maxval(Points(:,9:16), dim=2) - [155.0_ReKi, 270.0_ReKi, 405.0_ReKi]) < tol), .true., &
+              more="chunk 3 upper faces"); if (allocated(error)) return
+   ! Edges of each box use only that box's points (0-based)
+   call check(error, all(Lines(:,1:12) >= 0 .and. Lines(:,1:12) <= 7), .true., more="box 1 point indices"); if (allocated(error)) return
+   call check(error, all(Lines(:,13:24) >= 8 .and. Lines(:,13:24) <= 15), .true., more="box 2 point indices"); if (allocated(error)) return
+   ! Cell data
+   call check(error, all(ChunkIndex(1:12) == 2) .and. all(ChunkIndex(13:24) == 3), .true., more="ChunkIndex"); if (allocated(error)) return
+   call check(error, all(ChunkIX(1:12) == 1) .and. all(ChunkIX(13:24) == 2), .true., more="ChunkIX"); if (allocated(error)) return
+   call check(error, all(ChunkIY(1:12) == 2) .and. all(ChunkIY(13:24) == 1), .true., more="ChunkIY"); if (allocated(error)) return
+end subroutine
+
+! No chunk flagged: empty outputs
+subroutine test_chunks_none(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(LRGChunkType)          :: Chunks(4)
+   real(ReKi),     allocatable :: Points(:,:)
+   integer(IntKi), allocatable :: Lines(:,:), ChunkIndex(:), ChunkIX(:), ChunkIY(:)
+   call chunk_layout(Chunks)
+   call ChunkWireframes(Chunks, [.false., .false., .false., .false.], 4, [0.0_ReKi, 0.0_ReKi, 0.0_ReKi], &
+                        [1.0_ReKi, 1.0_ReKi, 1.0_ReKi], Points, Lines, ChunkIndex, ChunkIX, ChunkIY)
+   call check(error, size(Points, 2), 0, more="points"); if (allocated(error)) return
+   call check(error, size(Lines, 2), 0, more="lines"); if (allocated(error)) return
+   call check(error, size(ChunkIndex), 0, more="cell data"); if (allocated(error)) return
 end subroutine
 
 end module

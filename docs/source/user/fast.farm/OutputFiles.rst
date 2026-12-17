@@ -101,6 +101,18 @@ box. On steps where the full domain is read, all
 boxes are shown. Parts of the low-resolution domain outside the outlined boxes
 are the NaN values described above.
 
+At each visualization output step, FAST.Farm also writes
+*<RootName>.Low.WakeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
+together with the ParaView series file *<RootName>.Low.WakeChunks.vtk.series*,
+for any ambient wind source. FAST.Farm divides the low-resolution domain into
+chunks in X and Y, each spanning the full height, and computes the wake effects
+only in the chunks that a wake plane can reach at that step. Each file is a
+wireframe that outlines, at the cell faces, the chunks in use for that step.
+The cell data *ChunkIndex* is the chunk number (counting from one), and
+*ChunkIX* and *ChunkIY* are the chunk's position in X and Y (counting from one).
+At steps with no chunk in use, the file contains no points. With AMReX
+precursor data, the low-resolution data read always includes the chunks in use.
+
 Each visualization output file follows the same VTK format used for the
 ambient wind data files for the high-fidelity precursor simulations. See
 :numref:`FF:AmbWindIfW` for details on the file format.

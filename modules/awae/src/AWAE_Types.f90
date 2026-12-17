@@ -266,6 +266,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: VTK_tWidthPlanes = 0      !< Number of charactes for the VTK plane numbers [-]
     LOGICAL  :: WrPlanes = .false.      !< Write plane data out [-]
     LOGICAL  :: WrAMReXBoxes = .false.      !< Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4) [-]
+    LOGICAL  :: WrWakeChunks = .false.      !< Write VTK wireframes of the low-res grid chunks in use (kd-tree flags) at each VTK output step [-]
     LOGICAL  :: WAT_Enabled = .false.      !< Switch for turning on and off wake-added turbulence [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_ParameterType
@@ -2268,6 +2269,7 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%VTK_tWidthPlanes = SrcParamData%VTK_tWidthPlanes
    DstParamData%WrPlanes = SrcParamData%WrPlanes
    DstParamData%WrAMReXBoxes = SrcParamData%WrAMReXBoxes
+   DstParamData%WrWakeChunks = SrcParamData%WrWakeChunks
    DstParamData%WAT_Enabled = SrcParamData%WAT_Enabled
    DstParamData%WAT_FlowField => SrcParamData%WAT_FlowField
 end subroutine
@@ -2405,6 +2407,7 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPack(RF, InData%VTK_tWidthPlanes)
    call RegPack(RF, InData%WrPlanes)
    call RegPack(RF, InData%WrAMReXBoxes)
+   call RegPack(RF, InData%WrWakeChunks)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -2496,6 +2499,7 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%VTK_tWidthPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrAMReXBoxes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%WrWakeChunks); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return

@@ -46,7 +46,9 @@ module AWAE_vtk
    public :: AMReXBoxReadFlags
    public :: BoxWireframe
    public :: Write_AMReX_Boxes
-   public :: Write_AMReXBoxes_Series
+   public :: ChunkWireframes
+   public :: Write_WakeChunks
+   public :: Write_LowRes_Series
 
 contains
 
@@ -637,9 +639,87 @@ subroutine Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat, ErrMsg)
 end subroutine Write_AMReX_Boxes
 
 
-!> Write a ParaView .vtk.series index file for the AMReX box wireframes.
-subroutine Write_AMReXBoxes_Series(p)
+!> Wireframes of the low-res grid chunks flagged in HasWake: one 12-edge box per
+!! chunk, over the full height, drawn at the cell faces with BoxWireframe. Chunk grid
+!! indices (iSubGridX/Y, 1-based) become 0-based box corners. Cell data per edge:
+!! ChunkIndex (1-based index into Chunks) and ChunkIX/ChunkIY (chunk%iChunk(1:2)).
+!! With no chunk flagged the outputs have zero size.
+pure subroutine ChunkWireframes(Chunks, HasWake, nZ, oXYZ, dXYZ, Points, Lines, ChunkIndex, ChunkIX, ChunkIY)
+   type(LRGChunkType),          intent(in   ) :: Chunks(:)        !< Low-res grid chunks
+   logical,                     intent(in   ) :: HasWake(:)       !< Flag per chunk: chunk in use
+   integer(IntKi),              intent(in   ) :: nZ               !< Number of low-res grid points in Z
+   real(ReKi),                  intent(in   ) :: oXYZ(3)          !< Origin of the low-res grid
+   real(ReKi),                  intent(in   ) :: dXYZ(3)          !< Low-res grid spacing
+   real(ReKi),     allocatable, intent(  out) :: Points(:,:)      !< (3, 8*nUsed) box corners
+   integer(IntKi), allocatable, intent(  out) :: Lines(:,:)       !< (2, 12*nUsed) edges, 0-based point indices
+   integer(IntKi), allocatable, intent(  out) :: ChunkIndex(:)    !< (12*nUsed) chunk index per edge
+   integer(IntKi), allocatable, intent(  out) :: ChunkIX(:)       !< (12*nUsed) chunk X index per edge
+   integer(IntKi), allocatable, intent(  out) :: ChunkIY(:)       !< (12*nUsed) chunk Y index per edge
+
+   integer(IntKi) :: nUsed, c, k, lo(3), hi(3)
+
+   nUsed = count(HasWake)
+   allocate(Points(3, 8*nUsed), Lines(2, 12*nUsed), ChunkIndex(12*nUsed), ChunkIX(12*nUsed), ChunkIY(12*nUsed))
+
+   k = 0
+   do c = 1, size(Chunks)
+      if (.not. HasWake(c)) cycle
+      lo = [Chunks(c)%iSubGridX(1), Chunks(c)%iSubGridY(1), 1_IntKi] - 1
+      hi = [Chunks(c)%iSubGridX(2), Chunks(c)%iSubGridY(2), nZ     ] - 1
+      call BoxWireframe(lo, hi, oXYZ, dXYZ, Points(:, 8*k+1:8*k+8), Lines(:, 12*k+1:12*k+12))
+      Lines(:, 12*k+1:12*k+12) = Lines(:, 12*k+1:12*k+12) + 8*k
+      ChunkIndex(12*k+1:12*k+12) = c
+      ChunkIX(12*k+1:12*k+12)    = Chunks(c)%iChunk(1)
+      ChunkIY(12*k+1:12*k+12)    = Chunks(c)%iChunk(2)
+      k = k + 1
+   end do
+end subroutine ChunkWireframes
+
+
+!> Write the low-res grid chunks in use at this step (m%LowResChunkHasWake, from the
+!! kd-tree search in AWAE_CalcOutput) as a wireframe to a VTK polydata file named
+!! .Low.WakeChunks.<Tstr>.vtk. A step with no chunk in use gives a file with no points.
+subroutine Write_WakeChunks(p, m, t, Tstr, ErrStat, ErrMsg)
+   type(AWAE_ParameterType), intent(in   ) :: p        !< AWAE parameters
+   type(AWAE_MiscVarType),   intent(in   ) :: m        !< AWAE misc variables
+   real(DbKi),               intent(in   ) :: t        !< Current simulation time in seconds
+   character(*),             intent(in   ) :: Tstr     !< Zero-padded time-step string for filenames
+   integer(IntKi),           intent(  out) :: ErrStat  !< Error status
+   character(*),             intent(  out) :: ErrMsg   !< Error message
+
+   real(ReKi),     allocatable :: Points(:,:)
+   integer(IntKi), allocatable :: Lines(:,:), ChunkIndex(:), ChunkIX(:), ChunkIY(:)
+   type(VTK_Misc)              :: mvtk
+   character(1024)             :: FileName
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+
+   call ChunkWireframes(p%LowRes%WakeChunks, m%LowResChunkHasWake, p%LowRes%nXYZ(3), p%LowRes%oXYZ, p%LowRes%dXYZ, &
+                        Points, Lines, ChunkIndex, ChunkIX, ChunkIY)
+
+   FileName = trim(p%OutFileFFvtkRoot)//".Low.WakeChunks."//trim(Tstr)//".vtk"
+   call vtk_misc_init(mvtk)
+   if (vtk_new_ascii_file(FileName, "Low-resolution wake chunks in use ("//trim(Num2LStr(count(m%LowResChunkHasWake)))// &
+                          " of "//trim(Num2LStr(size(p%LowRes%WakeChunks)))//") at time = "//trim(num2lstr(t))// &
+                          " seconds.", mvtk)) then
+      call vtk_dataset_polydata(Points, mvtk, .false.)
+      call vtk_lines(Lines, mvtk)
+      call vtk_cell_data_init(mvtk)
+      call vtk_cell_data_scalar(ChunkIndex, "ChunkIndex", mvtk)
+      call vtk_cell_data_scalar(ChunkIX, "ChunkIX", mvtk)
+      call vtk_cell_data_scalar(ChunkIY, "ChunkIY", mvtk)
+      call vtk_close_file(mvtk)
+   end if
+end subroutine Write_WakeChunks
+
+
+!> Write a ParaView .vtk.series index file for low-res files written at every VTK
+!! output step and named <OutFileFFvtkRoot>.Low.<label>.<Tstr>.vtk
+!! (label = AMReXBoxes or WakeChunks).
+subroutine Write_LowRes_Series(p, label)
    type(AWAE_ParameterType), intent(in) :: p          !< AWAE parameters
+   character(*),             intent(in) :: label      !< File label, e.g. AMReXBoxes
 
    integer(IntKi)              :: n_out
    integer(IntKi)              :: UnSer, out_idx, SerErrStat
@@ -654,7 +734,7 @@ subroutine Write_AMReXBoxes_Series(p)
    n_out = (p%NumDT - 1) / p%WrDisSkp1
 
    call GetPath(p%OutFileFFvtkRoot, EntryName, baseName)
-   SeriesFile = trim(p%OutFileFFvtkRoot)//".Low.AMReXBoxes.vtk.series"
+   SeriesFile = trim(p%OutFileFFvtkRoot)//".Low."//trim(label)//".vtk.series"
 
    !$OMP critical(fileopen_critical)
    call GetNewUnit(UnSer, SerErrStat, SerErrMsg)
@@ -672,7 +752,7 @@ subroutine Write_AMReXBoxes_Series(p)
       write(TstrOut, '(i'//trim(Num2LStr(p%VTK_tWidth))//'.'// &
             trim(Num2LStr(p%VTK_tWidth))//')') out_idx
 
-      EntryName = trim(baseName)//".Low.AMReXBoxes."//trim(TstrOut)//".vtk"
+      EntryName = trim(baseName)//".Low."//trim(label)//"."//trim(TstrOut)//".vtk"
 
       write(TimeStr, '(F14.5)') t_out
       if (firstEntry) then
@@ -691,6 +771,6 @@ subroutine Write_AMReXBoxes_Series(p)
    !$OMP critical(fileopen_critical)
    close(UnSer)
    !$OMP end critical(fileopen_critical)
-end subroutine Write_AMReXBoxes_Series
+end subroutine Write_LowRes_Series
 
 end module AWAE_vtk

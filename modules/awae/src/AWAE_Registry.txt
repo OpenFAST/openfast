@@ -245,6 +245,7 @@ typedef  ^  ParameterType  IntKi            VTK_tWidth         -  - -   "Number 
 typedef  ^  ParameterType  IntKi            VTK_tWidthPlanes   -  0 -   "Number of charactes for the VTK plane numbers" -
 typedef  ^  ParameterType  LOGICAL          WrPlanes           - .false. - "Write plane data out" -
 typedef  ^  ParameterType  Logical          WrAMReXBoxes       - .false. - "Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4)" -
+typedef  ^  ParameterType  Logical          WrWakeChunks       - .false. - "Write VTK wireframes of the low-res grid chunks in use (kd-tree flags) at each VTK output step" -
 #typedef  ^  ParameterType  OutParmType      OutParam          {:} - -  "Names and units (and other characteristics) of all requested output parameters"      -
 #wake added turbulence
 typedef  ^  ParameterType  Logical          WAT_Enabled        -  - -   "Switch for turning on and off wake-added turbulence" -

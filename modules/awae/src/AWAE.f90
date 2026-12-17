@@ -1372,6 +1372,9 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    p%WrAMReXBoxes = (p%Mod_AmbWind == 4) .and. &
                     (p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0 .or. p%WrPlanes)
 
+   ! Low-res wake chunk wireframes go with any VTK output, for every ambient wind source
+   p%WrWakeChunks = p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0 .or. p%WrPlanes
+
    ! Setup wake plane writing
    if (p%WrPlanes) then
       OutFileVTKwakeDir  = trim(OutFileVTKDir) // PathSep // 'wakes'  ! Directory for VTK wake outputs
@@ -1831,7 +1834,8 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
          call Write_DisWind_Series(p, "DisXZ", nt)
       end do
 
-      if (p%WrAMReXBoxes) call Write_AMReXBoxes_Series(p)
+      if (p%WrAMReXBoxes) call Write_LowRes_Series(p, "AMReXBoxes")
+      if (p%WrWakeChunks) call Write_LowRes_Series(p, "WakeChunks")
 
       if (p%WrPlanes) then
          ! Write final ParaView .vtk.series files for wake planes
@@ -2339,6 +2343,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
       ! Low-res AMReX boxes read at this step
       if (p%WrAMReXBoxes) then
          call Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end if
+
+      ! Low-res wake chunks in use at this step (kd-tree flags from above)
+      if (p%WrWakeChunks) then
+         call Write_WakeChunks(p, m, t, Tstr, ErrStat2, ErrMsg2)
          if (Failed()) return
       end if
 
