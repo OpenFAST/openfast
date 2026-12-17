@@ -40,6 +40,7 @@ module AWAE_vtk
    public :: Write_Planes_Data
    public :: Write_WakePlane_Data_File
    public :: Write_WakePlane_Series
+   public :: WakePlaneWritten
    public :: Write_WireFrame_Series
    public :: Write_DisWind_Series
    public :: Write_NullPlane
@@ -236,10 +237,11 @@ subroutine Write_Planes_Data(p, u, m, n, t, Tstr)
               "Wake plane "//trim(PlaneNum)//" at time = "// &
               trim(num2lstr(t))//" seconds.", nY, nZ, Pts, Vel)
 
-         ! track the VTK output index this plane was first written at (initialized to huge, so this will catch only the first).
-         ! Stored as the output index (n/WrDisSkp1), matching Tstr and the series-file loop in Write_WakePlane_Series.
-         if (m%WakeVTK_StartN(np_wp,nt_wp) > n/p%WrDisSkp1)    m%WakeVTK_StartN(np_wp,nt_wp) = n/p%WrDisSkp1
       end do
+
+      ! Record how many plane slots (0 .. nActive-1) were written at this VTK output step, for Write_WakePlane_Series.
+      ! Indexed by the output index (n/WrDisSkp1), matching Tstr and the series-file loop.
+      if (n/p%WrDisSkp1 <= ubound(m%WakeVTK_NumPlanes,1)) m%WakeVTK_NumPlanes(n/p%WrDisSkp1, nt_wp) = nActive
    end do
 
    deallocate(Pts, Vel)
@@ -304,8 +306,8 @@ subroutine Write_WakePlane_Series(p, m)
    do nt_wp = 1, p%NumTurbines
       write(TurbNumStr, FmtStrT) "T", nt_wp
       do np_wp = 0, p%MaxPlanes - 1
-         ! Skip planes that were never written during the simulation (WakeVTK_StartN is a VTK output index)
-         if (m%WakeVTK_StartN(np_wp, nt_wp) > n_out) cycle
+         ! Skip plane slots that were never written during the simulation
+         if (.not. any(WakePlaneWritten(m%WakeVTK_NumPlanes(:, nt_wp), np_wp))) cycle
 
          write(PlaneNum, FmtStrWk) np_wp
          VTKprefix  = trim(TurbNumStr)//".WakePlane_"//trim(PlaneNum)
@@ -327,10 +329,12 @@ subroutine Write_WakePlane_Series(p, m)
             write(TstrOut, '(i'//trim(Num2LStr(p%VTK_tWidth))//'.'// &
                   trim(Num2LStr(p%VTK_tWidth))//')') out_idx
 
-            if (m%WakeVTK_StartN(np_wp, nt_wp) > out_idx) then
-               EntryName = trim(p%OutFileFFvtkWakeNullData)
-            else
+            ! Steps at which this slot was not written (before the plane first appeared, or while the turbine had
+            ! fewer planes) point to the null plane, so the series never names a file that does not exist
+            if (WakePlaneWritten(m%WakeVTK_NumPlanes(out_idx, nt_wp), np_wp)) then
                EntryName = trim(baseName)//"."//trim(VTKprefix)//"."//trim(TstrOut)//".vtk"
+            else
+               EntryName = trim(p%OutFileFFvtkWakeNullData)
             endif
 
             write(TimeStr, '(F14.5)') t_out
@@ -353,6 +357,15 @@ subroutine Write_WakePlane_Series(p, m)
       end do
    end do
 end subroutine Write_WakePlane_Series
+
+!> Was the data file of wake-plane slot np written at a VTK output step where NumPlanesWritten slots were written?
+!! Slots are written contiguously from 0, so slot np exists at that step only if np < NumPlanesWritten.
+elemental logical function WakePlaneWritten(NumPlanesWritten, np)
+   integer(IntKi), intent(in) :: NumPlanesWritten  !< Number of plane slots written at the output step (0 = none)
+   integer(IntKi), intent(in) :: np                !< Plane slot (0-based)
+   WakePlaneWritten = np < NumPlanesWritten
+end function WakePlaneWritten
+
 
 !> Write a zeroed-out "null" wake-plane VTK file used as a placeholder
 !! in the ParaView series for time steps before a plane first appears.

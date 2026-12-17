@@ -180,7 +180,7 @@ IMPLICIT NONE
     REAL(R8Ki)  :: NumBoxesTotal = 0      !< Number of low-res AMReX boxes in the plotfiles read by partial reads so far [-]
     INTEGER(IntKi)  :: NumPartialReads = 0      !< Number of low-res AMReX reads that were partial [-]
     INTEGER(IntKi)  :: NumFullReads = 0      !< Number of low-res AMReX reads that were full [-]
-    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: WakeVTK_StartN      !< VTK output index (n/WrDisSkp1) when wake plane is first written. Indices [wakenum,turbnum] [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: WakeVTK_NumPlanes      !< Number of wake-plane VTK data files written at each VTK output step (plane slots 0..N-1; 0 = none). Indices [VTK output index (n/WrDisSkp1), turbnum] [-]
   END TYPE AWAE_MiscVarType
 ! =======================
 ! =========  LRGChunkType  =======
@@ -1511,17 +1511,17 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    DstMiscData%NumBoxesTotal = SrcMiscData%NumBoxesTotal
    DstMiscData%NumPartialReads = SrcMiscData%NumPartialReads
    DstMiscData%NumFullReads = SrcMiscData%NumFullReads
-   if (allocated(SrcMiscData%WakeVTK_StartN)) then
-      LB(1:2) = lbound(SrcMiscData%WakeVTK_StartN)
-      UB(1:2) = ubound(SrcMiscData%WakeVTK_StartN)
-      if (.not. allocated(DstMiscData%WakeVTK_StartN)) then
-         allocate(DstMiscData%WakeVTK_StartN(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+   if (allocated(SrcMiscData%WakeVTK_NumPlanes)) then
+      LB(1:2) = lbound(SrcMiscData%WakeVTK_NumPlanes)
+      UB(1:2) = ubound(SrcMiscData%WakeVTK_NumPlanes)
+      if (.not. allocated(DstMiscData%WakeVTK_NumPlanes)) then
+         allocate(DstMiscData%WakeVTK_NumPlanes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%WakeVTK_StartN.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%WakeVTK_NumPlanes.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      DstMiscData%WakeVTK_StartN = SrcMiscData%WakeVTK_StartN
+      DstMiscData%WakeVTK_NumPlanes = SrcMiscData%WakeVTK_NumPlanes
    end if
 end subroutine
 
@@ -1638,8 +1638,8 @@ subroutine AWAE_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%ReadMask)) then
       deallocate(MiscData%ReadMask)
    end if
-   if (allocated(MiscData%WakeVTK_StartN)) then
-      deallocate(MiscData%WakeVTK_StartN)
+   if (allocated(MiscData%WakeVTK_NumPlanes)) then
+      deallocate(MiscData%WakeVTK_NumPlanes)
    end if
 end subroutine
 
@@ -1711,7 +1711,7 @@ subroutine AWAE_PackMisc(RF, Indata)
    call RegPack(RF, InData%NumBoxesTotal)
    call RegPack(RF, InData%NumPartialReads)
    call RegPack(RF, InData%NumFullReads)
-   call RegPackAlloc(RF, InData%WakeVTK_StartN)
+   call RegPackAlloc(RF, InData%WakeVTK_NumPlanes)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1797,7 +1797,7 @@ subroutine AWAE_UnPackMisc(RF, OutData)
    call RegUnpack(RF, OutData%NumBoxesTotal); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumPartialReads); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumFullReads); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%WakeVTK_StartN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%WakeVTK_NumPlanes); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine AWAE_CopyLRGChunkType(SrcLRGChunkTypeData, DstLRGChunkTypeData, CtrlCode, ErrStat, ErrMsg)

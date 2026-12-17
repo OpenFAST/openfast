@@ -1412,9 +1412,10 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
       ! Since a huge number of wake planes will be empty initially, we don't want to write all those out.
       p%OutFileFFvtkWakeNullData = "FF.WakePlane_Null.vtk"
 
-      ! track when a plane is first written out
-      allocate( m%WakeVTK_StartN(0:p%MaxPlanes-1,p%NumTurbines), stat=ErrStat2); if (Failed0('Could not allocate memory for m%WakeVTK_StartN')) return;
-      m%WakeVTK_StartN = huge(1_IntKi)
+      ! track how many plane slots are written at each VTK output step. The number of planes of a turbine goes down as
+      ! well as up (planes are merged, or removed beyond the buffer), so a slot can miss steps after it first appears.
+      allocate( m%WakeVTK_NumPlanes(0:(p%NumDT-1)/p%WrDisSkp1,p%NumTurbines), stat=ErrStat2); if (Failed0('Could not allocate memory for m%WakeVTK_NumPlanes')) return;
+      m%WakeVTK_NumPlanes = 0
 
       ! write out the null wake plane
       call Write_NullPlane(OutFileVTKwakeDir, p)

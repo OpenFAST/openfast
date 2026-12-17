@@ -26,8 +26,8 @@ module test_awae_amrexboxes
 ! Box b = ix + 2*iy + 4*iz (0-based). Masks are (0:5, 0:5).
 
 use testdrive, only: new_unittest, unittest_type, error_type, check
-use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe, ChunkWireframes
-use AWAE_Types, only: LRGChunkType
+use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe, ChunkWireframes, Write_WakePlane_Series, WakePlaneWritten
+use AWAE_Types, only: LRGChunkType, AWAE_ParameterType, AWAE_MiscVarType
 use NWTC_Library
 
 implicit none
@@ -39,6 +39,7 @@ contains
 subroutine test_awae_amrexboxes_suite(testsuite)
    type(unittest_type), allocatable, intent(out) :: testsuite(:)
    testsuite = [ &
+               new_unittest("wakeplane_series_names_only_files_written", test_wakeplane_series), &
                new_unittest("boxflags_one_cell_all_heights", test_flags_one_cell), &
                new_unittest("boxflags_cell_on_box_edge", test_flags_edge), &
                new_unittest("boxflags_empty_mask", test_flags_empty), &
@@ -223,6 +224,62 @@ subroutine test_chunks_none(error)
    call check(error, size(Points, 2), 0, more="points"); if (allocated(error)) return
    call check(error, size(Lines, 2), 0, more="lines"); if (allocated(error)) return
    call check(error, size(ChunkIndex), 0, more="cell data"); if (allocated(error)) return
+end subroutine
+
+! Wake-plane .vtk.series files. One turbine, four output steps; the turbine has 2, 3, 1 and 2 planes at them, so
+! slot 0 is always written, slot 1 is written, written, missing, written, and slot 2 only at the second step.
+! A step where a slot was not written must point to the null plane, not to a data file that does not exist.
+subroutine test_wakeplane_series(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(AWAE_ParameterType) :: p
+   type(AWAE_MiscVarType)   :: m
+   character(1024)          :: line
+   character(*), parameter  :: Root = "utest_wpseries"
+   logical                  :: IsData(0:3), Exists
+   integer(IntKi)           :: Un, ios, k, np
+   logical, parameter       :: Expected(0:3,0:2) = reshape([.true., .true., .true., .true.,   &
+                                                            .true., .true., .false., .true.,  &
+                                                            .false., .true., .false., .false.], [4,3])
+
+   call check(error, all(WakePlaneWritten([2, 3, 1, 2], 1) .eqv. [.true., .true., .false., .true.]), "WakePlaneWritten")
+   if (allocated(error)) return
+
+   p%WrPlanes         = .true.
+   p%NumTurbines      = 1
+   p%MaxPlanes        = 4
+   p%NumDT            = 4
+   p%WrDisSkp1        = 1
+   p%dt_low           = 2.0_DbKi
+   p%VTK_tWidth       = 2
+   p%VTK_tWidthPlanes = 2
+   p%OutFileFFvtkWakeRoot     = Root
+   p%OutFileFFvtkWakeNullData = "FF.WakePlane_Null.vtk"
+   allocate(m%WakeVTK_NumPlanes(0:3,1))
+   m%WakeVTK_NumPlanes(:,1) = [2, 3, 1, 2]
+
+   call Write_WakePlane_Series(p, m)
+
+   do np = 0, 2
+      call GetNewUnit(Un)
+      open(Un, file=Root//".T1.WakePlane_0"//trim(Num2LStr(np))//".vtk.series", status="old", action="read", iostat=ios)
+      call check(error, ios, 0, "series file of slot "//trim(Num2LStr(np))//" exists"); if (allocated(error)) return
+      k = -1
+      do
+         read(Un, '(A)', iostat=ios) line
+         if (ios /= 0) exit
+         if (index(line, '"name"') == 0) cycle
+         k = k + 1
+         if (k <= 3) IsData(k) = index(line, "WakePlane_Null") == 0
+      end do
+      close(Un, status="delete")
+      call check(error, k, 3, "four entries in the series of slot "//trim(Num2LStr(np))); if (allocated(error)) return
+      call check(error, all(IsData .eqv. Expected(:,np)), "data/null entries of slot "//trim(Num2LStr(np)))
+      if (allocated(error)) return
+   end do
+
+   ! slot 3 was never written: no series file
+   inquire(file=Root//".T1.WakePlane_03.vtk.series", exist=Exists)
+   call check(error, .not. Exists, "no series file for a slot never written")
 end subroutine
 
 end module
