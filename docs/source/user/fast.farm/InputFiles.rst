@@ -1211,7 +1211,9 @@ grid chunks that a wake plane reaches and the sampling region around each
 wake plane (in *X* and *Y*, plus one grid cell). It then reads only the AMReX
 boxes that overlap a marked area, over the full height of the domain; chunks
 without wakes, anywhere in the domain, are skipped. The full domain is read
-at initialization and whenever the wakes reach every chunk. High-resolution
+only when the wakes reach every chunk (or no chunk). At initialization, the
+first low-resolution read waits until WakeDynamics has placed the initial wake
+planes at the rotors, so only the area around the turbines is read. High-resolution
 sub-volumes are always read in full. This reduces the time spent reading the
 low-resolution data when the precursor output is split into boxes in *X* and
 *Y* that are small compared with the chunks (as AMR-Wind sampling output

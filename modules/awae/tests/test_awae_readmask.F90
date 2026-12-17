@@ -43,7 +43,6 @@ contains
 subroutine test_awae_readmask_suite(testsuite)
    type(unittest_type), allocatable, intent(out) :: testsuite(:)
    testsuite = [ &
-               new_unittest("init_step_reads_full_domain", test_init_full), &
                new_unittest("no_chunk_active_reads_full_domain", test_none_active), &
                new_unittest("all_chunks_active_read_full_domain", test_all_active), &
                new_unittest("active_chunk_plus_margin", test_chunk_only), &
@@ -109,25 +108,13 @@ subroutine check_mask(error, m, ReadFull, rects)
    end do
 end subroutine
 
-! n = 0 (AWAE_Init): full domain even if chunks are active
-subroutine test_init_full(error)
-   type(error_type), allocatable, intent(out) :: error
-   type(AWAE_ParameterType) :: p
-   type(AWAE_InputType)     :: u
-   type(AWAE_MiscVarType)   :: m
-   call setup(p, u, m)
-   m%LowResChunkHasWake(2) = .true.
-   call ComputeReadMask(0, p, u, m)
-   call check_mask(error, m, .true., reshape([0,0,20,10], [4,1]))
-end subroutine
-
 subroutine test_none_active(error)
    type(error_type), allocatable, intent(out) :: error
    type(AWAE_ParameterType) :: p
    type(AWAE_InputType)     :: u
    type(AWAE_MiscVarType)   :: m
    call setup(p, u, m)
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .true., reshape([0,0,20,10], [4,1]))
 end subroutine
 
@@ -138,7 +125,7 @@ subroutine test_all_active(error)
    type(AWAE_MiscVarType)   :: m
    call setup(p, u, m)
    m%LowResChunkHasWake = .true.
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .true., reshape([0,0,20,10], [4,1]))
 end subroutine
 
@@ -150,7 +137,7 @@ subroutine test_chunk_only(error)
    type(AWAE_MiscVarType)   :: m
    call setup(p, u, m)
    m%LowResChunkHasWake(2) = .true.
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .false., reshape([4,0,11,6], [4,1]))
 end subroutine
 
@@ -164,7 +151,7 @@ subroutine test_separate_chunks(error)
    call setup(p, u, m)
    m%LowResChunkHasWake(1) = .true.
    m%LowResChunkHasWake(8) = .true.
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .false., reshape([0,0,6,6, 14,4,20,10], [4,2]))
 end subroutine
 
@@ -182,7 +169,7 @@ subroutine test_disk_beyond_chunks(error)
    u%NumPlanes(1)   = 1.0_ReKi
    u%p_plane(:,0,1) = [75.0_ReKi, 20.0_ReKi, 20.0_ReKi]
    u%D_wake(0,1)    = 20.0_ReKi
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .false., reshape([2,0,13,8], [4,1]))
 end subroutine
 
@@ -198,7 +185,7 @@ subroutine test_plane_outside(error)
    u%NumPlanes(1)   = 1.0_ReKi
    u%p_plane(:,0,1) = [500.0_ReKi, 50.0_ReKi, 20.0_ReKi]
    u%D_wake(0,1)    = 10.0_ReKi
-   call ComputeReadMask(5, p, u, m)
+   call ComputeReadMask(p, u, m)
    call check_mask(error, m, .false., reshape([14,4,20,10], [4,1]))
 end subroutine
 

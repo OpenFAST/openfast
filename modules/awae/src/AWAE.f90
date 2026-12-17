@@ -1013,13 +1013,12 @@ end subroutine WakePlaneOutOfDomain
 !! Each active chunk is marked separately, so chunks without wakes between or around the wakes are not read.
 !! Planes entirely outside the domain mark nothing (they are not sampled; see WakePlaneOutOfDomain).
 !!
-!! The full domain is read (m%ReadFullDomain = .true.) at initialization (n = 0), when no chunk is active, and when every
-!! chunk is active (nothing to save).
+!! The full domain is read (m%ReadFullDomain = .true.) when no chunk is active and when every chunk is active (nothing
+!! to save). At n = 0 the read waits for the initial wake planes (see ReadLowResAMReX), so the same rule applies.
 !!
 !! Index conventions: WakeChunks(c)%iSubGridX/Y are 1-based and inclusive; m%ReadMask is (0:nX-1, 0:nY-1), matching
 !! m%Vamb_low(:, 0:nX-1, 0:nY-1, :).
-subroutine ComputeReadMask(n, p, u, m)
-   integer(IntKi),           intent(in   ) :: n     !< Current low-resolution time step
+subroutine ComputeReadMask(p, u, m)
    type(AWAE_ParameterType), intent(in   ) :: p     !< Parameters
    type(AWAE_InputType),     intent(in   ) :: u     !< Inputs (wake plane positions and diameters)
    type(AWAE_MiscVarType),   intent(inout) :: m     !< Misc variables (LowResChunkHasWake in; ReadMask, ReadFullDomain out)
@@ -1034,7 +1033,7 @@ subroutine ComputeReadMask(n, p, u, m)
    end if
    if (.not. allocated(m%ReadMask)) allocate(m%ReadMask(0:p%LowRes%nXYZ(1)-1, 0:p%LowRes%nXYZ(2)-1))
 
-   m%ReadFullDomain = (n == 0) .or. (.not. any(m%LowResChunkHasWake)) .or. all(m%LowResChunkHasWake)
+   m%ReadFullDomain = (.not. any(m%LowResChunkHasWake)) .or. all(m%LowResChunkHasWake)
    if (m%ReadFullDomain) then
       m%ReadMask = 1
       return
@@ -1878,6 +1877,61 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
 
 end subroutine AWAE_End
 !----------------------------------------------------------------------------------------------------------------------------------
+!> Read the low-resolution AMReX plotfile for step n (Mod_AmbWind = 4). With partial reads, the wake-grid interactions
+!! are computed from the current wake planes and ComputeReadMask chooses between a partial and a full read.
+!! Cells that are not read are NaN, so any use of them fails visibly instead of using stale wind; they appear as NaN
+!! in the disturbed-wind VTK output.
+subroutine ReadLowResAMReX(n, u, p, m, errStat, errMsg)
+   integer(IntKi),           intent(in   ) :: n          !< Low-resolution time step to read
+   type(AWAE_InputType),     intent(in   ) :: u          !< Inputs (wake planes)
+   type(AWAE_ParameterType), intent(in   ) :: p          !< Parameters
+   type(AWAE_MiscVarType),   intent(inout) :: m          !< Misc variables (Vamb_low and read bookkeeping)
+   integer(IntKi),           intent(  out) :: errStat    !< Error status of the operation
+   character(*),             intent(  out) :: errMsg     !< Error message if errStat /= ErrID_None
+
+   character(*), parameter :: RoutineName = 'ReadLowResAMReX'
+   integer(IntKi)          :: errStat2
+   character(ErrMsgLen)    :: errMsg2
+   integer(IntKi)          :: nBoxesRead, nBoxes   ! AMReX boxes read by a partial read, and boxes in the plotfile
+#ifdef FF_TIMING_PRINTS
+   real(DbKi)              :: tmSerA, tmParA
+#endif
+
+   errStat = ErrID_None
+   errMsg  = ""
+
+   if (p%PartialLowRead) then
+#ifdef FF_TIMING_PRINTS
+      call cpu_time(tmSerA)
+      tmParA = AWAE_WallTime()
+#endif
+      call CalcWakePointTurbineGridInteractions(p, m, u)
+      call ComputeReadMask(p, u, m)
+#ifdef FF_TIMING_PRINTS
+      call AWAE_AddStageTiming('ActiveRegion', tmSerA, tmParA)
+#endif
+   else
+      m%ReadFullDomain = .true.
+   end if
+
+   if (m%ReadFullDomain) then
+      call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
+      call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
+      if (errStat >= AbortErrLev) return
+      m%NumFullReads = m%NumFullReads + 1
+      m%LowBoxesReadStep = -1
+   else
+      m%Vamb_low = ieee_value(0.0_SiKi, ieee_quiet_nan)
+      call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ReadMask, errStat2, errMsg2, nBoxesRead, nBoxes)
+      call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
+      if (errStat >= AbortErrLev) return
+      m%NumPartialReads = m%NumPartialReads + 1
+      m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)
+      m%NumBoxesTotal   = m%NumBoxesTotal + real(nBoxes, R8Ki)
+      m%LowBoxesReadStep = nBoxesRead
+   end if
+end subroutine ReadLowResAMReX
+!----------------------------------------------------------------------------------------------------------------------------------
 !> Loose coupling routine for solving for constraint states, integrating continuous states, and updating discrete and other states.
 !! Continuous, constraint, discrete, and other states are updated for t + Interval
 !! Populates the ambient wind data in low and high resolution grids that is needed for t+dt, i.e., n+1
@@ -1907,10 +1961,8 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    real(ReKi), allocatable    :: AccUVW(:,:)
    logical                    :: WriteWindVTK
    real(DbKi)                 :: t
-   integer(IntKi)             :: nBoxesRead, nBoxes   ! AMReX boxes read by a partial read, and boxes in the plotfile
 #ifdef FF_TIMING_PRINTS
    real(DbKi)                                      :: tmSer0, tmPar0
-   real(DbKi)                                      :: tmSerA, tmParA
 #endif
 
    errStat = ErrID_None
@@ -1963,39 +2015,17 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    ! AMReX-based inflow
    case (4)
 
-      ! Partial reads: find the cells of the low-res domain the wakes need this step. The wake-grid
-      ! interactions are computed here from the current wake planes (Transfer_WD_to_AWAE has already
-      ! run), and again in AWAE_CalcOutput with the same inputs. At n = 0 (AWAE_Init) there are no
-      ! wake planes yet, so the full domain is read.
-      if (p%PartialLowRead .and. n > 0) then
-#ifdef FF_TIMING_PRINTS
-         call cpu_time(tmSerA)
-         tmParA = AWAE_WallTime()
-#endif
-         call CalcWakePointTurbineGridInteractions(p, m, u)
-         call ComputeReadMask(n, p, u, m)
-#ifdef FF_TIMING_PRINTS
-         call AWAE_AddStageTiming('ActiveRegion', tmSerA, tmParA)
-#endif
+      ! With partial reads, the n = 0 read (from AWAE_Init) waits until the initial wake planes exist: it is done
+      ! in the first AWAE_CalcOutput call with valid planes (FARM_InitialCO), which is the first use of the
+      ! data. Until then m%Vamb_low holds zeros, so the first initial call computes on zeros (its outputs
+      ! are set to zero anyway). Every later step reads here, after Transfer_WD_to_AWAE.
+      if (p%PartialLowRead .and. n == 0) then
+         m%LowReadPending = .true.
+         m%Vamb_low       = 0.0_SiKi
       else
-         m%ReadFullDomain = .true.
-      end if
-
-      if (m%ReadFullDomain) then
-         call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
+         m%LowReadPending = .false.
+         call ReadLowResAMReX(n, u, p, m, errStat2, errMsg2)
          if (Failed()) return
-         m%NumFullReads = m%NumFullReads + 1
-         m%LowBoxesReadStep = -1
-      else
-         ! Cells outside the region are NaN, so any use of them fails visibly instead of using stale
-         ! wind; they appear as NaN in the disturbed-wind VTK output.
-         m%Vamb_low = ieee_value(0.0_SiKi, ieee_quiet_nan)
-         call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ReadMask, errStat2, errMsg2, nBoxesRead, nBoxes)
-         if (Failed()) return
-         m%NumPartialReads = m%NumPartialReads + 1
-         m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)
-         m%NumBoxesTotal   = m%NumBoxesTotal + real(nBoxes, R8Ki)
-         m%LowBoxesReadStep = nBoxesRead
       end if
 
    end select
@@ -2226,6 +2256,15 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
    ! Farm-average ambient velocity (updated in AWAE_UpdateStates); WakeDynamics uses it for the dominant flow direction
    y%Ufarm = xd%Ufarm
 
+   ! Deferred n = 0 low-res read (partial AMReX reads, see AWAE_UpdateStates): done in the first call with wake planes
+   ! from WakeDynamics. The first call in FARM_InitialCO has zeroed inputs (all plane normals zero) and is skipped.
+   if (m%LowReadPending) then
+      if (any(u%xhat_plane(1,0,:) /= 0.0_ReKi .or. u%xhat_plane(2,0,:) /= 0.0_ReKi .or. u%xhat_plane(3,0,:) /= 0.0_ReKi)) then
+         call ReadLowResAMReX(n, u, p, m, errStat2, errMsg2);   if (Failed()) return
+         m%LowReadPending = .false.
+      end if
+   end if
+
 #ifdef FF_TIMING_PRINTS
    call cpu_time(tmSer0)
    tmPar0 = AWAE_WallTime()
@@ -2341,7 +2380,7 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
       end do
 
       ! Low-res AMReX boxes read at this step
-      if (p%WrAMReXBoxes) then
+      if (p%WrAMReXBoxes .and. .not. m%LowReadPending) then
          call Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat2, ErrMsg2)
          if (Failed()) return
       end if

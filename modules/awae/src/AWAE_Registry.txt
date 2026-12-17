@@ -153,6 +153,7 @@ typedef   ^ MiscVarType    Logical  PlaneExitWarned      {:} - -  "Flag per turb
 typedef   ^ MiscVarType    IntKi    ReadMask         {:}{:} - -  "Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1)" -
 typedef   ^ MiscVarType    Logical  ReadFullDomain       - - -  "Read the entire low-res domain from AMReX this step" -
 typedef   ^ MiscVarType    IntKi    LowBoxesReadStep     - -1 -  "Number of low-res AMReX boxes read by the last partial read; -1 after a full read" -
+typedef   ^ MiscVarType    Logical  LowReadPending       - .false. -  "The n = 0 low-res AMReX read waits for the initial wake planes (read in AWAE_CalcOutput)" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesRead         - 0 -  "Number of low-res AMReX boxes read by partial reads so far" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesTotal        - 0 -  "Number of low-res AMReX boxes in the plotfiles read by partial reads so far" -
 typedef   ^ MiscVarType    IntKi    NumPartialReads      - 0 -  "Number of low-res AMReX reads that were partial" -

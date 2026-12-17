@@ -174,6 +174,7 @@ IMPLICIT NONE
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: ReadMask      !< Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1) [-]
     LOGICAL  :: ReadFullDomain = .false.      !< Read the entire low-res domain from AMReX this step [-]
     INTEGER(IntKi)  :: LowBoxesReadStep = -1      !< Number of low-res AMReX boxes read by the last partial read; -1 after a full read [-]
+    LOGICAL  :: LowReadPending = .false.      !< The n = 0 low-res AMReX read waits for the initial wake planes (read in AWAE_CalcOutput) [-]
     REAL(R8Ki)  :: NumBoxesRead = 0      !< Number of low-res AMReX boxes read by partial reads so far [-]
     REAL(R8Ki)  :: NumBoxesTotal = 0      !< Number of low-res AMReX boxes in the plotfiles read by partial reads so far [-]
     INTEGER(IntKi)  :: NumPartialReads = 0      !< Number of low-res AMReX reads that were partial [-]
@@ -1485,6 +1486,7 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    end if
    DstMiscData%ReadFullDomain = SrcMiscData%ReadFullDomain
    DstMiscData%LowBoxesReadStep = SrcMiscData%LowBoxesReadStep
+   DstMiscData%LowReadPending = SrcMiscData%LowReadPending
    DstMiscData%NumBoxesRead = SrcMiscData%NumBoxesRead
    DstMiscData%NumBoxesTotal = SrcMiscData%NumBoxesTotal
    DstMiscData%NumPartialReads = SrcMiscData%NumPartialReads
@@ -1684,6 +1686,7 @@ subroutine AWAE_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%ReadMask)
    call RegPack(RF, InData%ReadFullDomain)
    call RegPack(RF, InData%LowBoxesReadStep)
+   call RegPack(RF, InData%LowReadPending)
    call RegPack(RF, InData%NumBoxesRead)
    call RegPack(RF, InData%NumBoxesTotal)
    call RegPack(RF, InData%NumPartialReads)
@@ -1769,6 +1772,7 @@ subroutine AWAE_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%ReadMask); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%ReadFullDomain); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%LowBoxesReadStep); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%LowReadPending); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBoxesRead); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBoxesTotal); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumPartialReads); if (RegCheckErr(RF, RoutineName)) return
