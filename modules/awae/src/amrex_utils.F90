@@ -68,6 +68,21 @@ interface
       integer(kind=c_int), intent(in)       :: err_msg_len
    end subroutine
 
+   subroutine amrex_box_layout_c(dir_path, dims_expected, capacity, n_boxes, box_lo, box_hi, &
+                                 err_stat, err_msg, err_msg_len) bind(c)
+      import
+      implicit none
+      character(kind=c_char), intent(in)    :: dir_path(*)
+      integer(kind=c_int), intent(in)       :: dims_expected(3)
+      integer(kind=c_int), intent(in)       :: capacity         ! 0 = count only
+      integer(kind=c_int), intent(out)      :: n_boxes
+      integer(kind=c_int), intent(inout)    :: box_lo(*)        ! [3, capacity]; 0-based grid indices
+      integer(kind=c_int), intent(inout)    :: box_hi(*)        ! [3, capacity]; 0-based grid indices
+      integer(kind=c_int), intent(out)      :: err_stat
+      character(kind=c_char), intent(out)   :: err_msg(*)
+      integer(kind=c_int), intent(in)       :: err_msg_len
+   end subroutine
+
    subroutine amrex_header_text_c(dir_path, t, dims, dx, origin, ok) bind(c)
       import
       implicit none
@@ -97,6 +112,7 @@ end interface
 
 public :: amrex_init, amrex_finalize
 public :: amrex_read_header, amrex_read_data, amrex_read_data_masked, amrex_find_subvols, amrex_parse_header_text
+public :: amrex_box_layout
 
 contains
 
@@ -261,6 +277,65 @@ subroutine amrex_read_data_masked(DirPath, gridData, ReadMask, ErrStat, ErrMsg, 
    ! Transfer outputs back to fortran types
    if (present(NumBoxesRead)) NumBoxesRead = int(n_boxes_read_c, IntKi)
    if (present(NumBoxes))     NumBoxes     = int(n_boxes_c, IntKi)
+   ErrStat = int(err_stat_c, IntKi)
+   ErrMsg = transfer(err_msg_c, ErrMsg)
+   i = index(ErrMsg, c_null_char)
+   if (i > 0) ErrMsg = ErrMsg(:i-1)
+
+#else
+   call SetErrStat(ErrID_Fatal, "AMReX library unavailable. Enable with -DAMREX_READER during compile with cmake on Linux, or change FAST.Farm Mod_AmbWind type", ErrStat, ErrMsg, RoutineName)
+#endif
+end subroutine
+
+! Return the box layout of an AMReX plotfile: BoxLo(:,i) and BoxHi(:,i) are the lower and upper corner cells of box i, as
+! 0-based grid indices (X, Y, Z) of the grid with dimensions DimsExpected, in the order of the boxes in Level_0/Cell_H.
+subroutine amrex_box_layout(DirPath, DimsExpected, BoxLo, BoxHi, ErrStat, ErrMsg)
+   character(*), intent(in)                   :: DirPath
+   integer(IntKi), intent(in)                 :: DimsExpected(3)
+   integer(IntKi), allocatable, intent(out)   :: BoxLo(:,:)    ! (3, nBoxes)
+   integer(IntKi), allocatable, intent(out)   :: BoxHi(:,:)    ! (3, nBoxes)
+   integer(IntKi), intent(out)                :: ErrStat
+   character(*), intent(out)                  :: ErrMsg
+
+   character(*), parameter        :: RoutineName = 'amrex_box_layout'
+   character(c_char), allocatable :: dir_path(:)
+   integer(c_int)    :: err_stat_c
+   integer(c_int)    :: dims_expected_c(3)
+   integer(c_int)    :: n_boxes_c, n_boxes_chk
+   integer(c_int)    :: dummy(3)
+   integer(c_int), allocatable :: box_lo_c(:,:), box_hi_c(:,:)
+   character(c_char) :: err_msg_c(ErrMsgLen)
+   integer(IntKi)    :: i
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+   allocate(BoxLo(3,0), BoxHi(3,0))
+
+#ifdef ENABLE_AMREX_LIB
+
+   dims_expected_c = int(DimsExpected, c_int)
+   allocate(dir_path(len_trim(DirPath) + 1))
+   dir_path = transfer(trim(DirPath) // c_null_char, dir_path)
+
+   ! Count the boxes
+   dummy = 0_c_int
+   call amrex_box_layout_c(dir_path, dims_expected_c, 0_c_int, n_boxes_c, dummy, dummy, &
+                           err_stat_c, err_msg_c, ErrMsgLen)
+   if (err_stat_c == ErrID_None) then
+      ! Fill the layout
+      allocate(box_lo_c(3, max(n_boxes_c, 1)), box_hi_c(3, max(n_boxes_c, 1)))
+      box_lo_c = 0_c_int
+      box_hi_c = 0_c_int
+      call amrex_box_layout_c(dir_path, dims_expected_c, n_boxes_c, n_boxes_chk, box_lo_c, box_hi_c, &
+                              err_stat_c, err_msg_c, ErrMsgLen)
+      if (err_stat_c == ErrID_None) then
+         deallocate(BoxLo, BoxHi)
+         allocate(BoxLo(3, n_boxes_c), BoxHi(3, n_boxes_c))
+         BoxLo = int(box_lo_c(:, 1:n_boxes_c), IntKi)
+         BoxHi = int(box_hi_c(:, 1:n_boxes_c), IntKi)
+      end if
+   end if
+
    ErrStat = int(err_stat_c, IntKi)
    ErrMsg = transfer(err_msg_c, ErrMsg)
    i = index(ErrMsg, c_null_char)

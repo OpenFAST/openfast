@@ -24,6 +24,7 @@ module AWAE_vtk
    use NWTC_Library
    use AWAE_Types
    use VTK
+   use AWAE_IO, only: AMReXBoxLayout
 
 #ifdef _OPENMP
    use OMP_LIB
@@ -42,6 +43,10 @@ module AWAE_vtk
    public :: Write_WireFrame_Series
    public :: Write_DisWind_Series
    public :: Write_NullPlane
+   public :: AMReXBoxReadFlags
+   public :: BoxWireframe
+   public :: Write_AMReX_Boxes
+   public :: Write_AMReXBoxes_Series
 
 contains
 
@@ -505,5 +510,187 @@ subroutine Write_DisWind_Series(p, sliceLabel, iSlice)
    close(UnSer)
    !$OMP end critical(fileopen_critical)
 end subroutine Write_DisWind_Series
+
+!> Flag the AMReX boxes that the masked reader reads: a box is read when any
+!! cell of ReadMask in its X-Y footprint is nonzero (all heights).
+pure function AMReXBoxReadFlags(BoxLo, BoxHi, ReadMask) result(BoxRead)
+   integer(IntKi), intent(in) :: BoxLo(:,:)          !< Lower corner of each box (0-based grid index), (3, nBoxes)
+   integer(IntKi), intent(in) :: BoxHi(:,:)          !< Upper corner of each box (0-based grid index), (3, nBoxes)
+   integer(IntKi), intent(in) :: ReadMask(0:,0:)     !< X-Y cells needed (nonzero)
+   logical                    :: BoxRead(size(BoxLo, 2))
+
+   integer(IntKi) :: ib
+
+   do ib = 1, size(BoxLo, 2)
+      BoxRead(ib) = any(ReadMask(BoxLo(1,ib):BoxHi(1,ib), BoxLo(2,ib):BoxHi(2,ib)) /= 0)
+   end do
+end function AMReXBoxReadFlags
+
+
+!> Corners and edges of one AMReX box drawn at its cell faces. Cell index i
+!! spans oXYZ + (i - 0.5)*dXYZ to oXYZ + (i + 0.5)*dXYZ. Lines hold 0-based
+!! point indices for VTK.
+pure subroutine BoxWireframe(lo, hi, oXYZ, dXYZ, Points, Lines)
+   integer(IntKi), intent(in   ) :: lo(3)          !< Lower corner cell (0-based grid index)
+   integer(IntKi), intent(in   ) :: hi(3)          !< Upper corner cell (0-based grid index)
+   real(ReKi),     intent(in   ) :: oXYZ(3)        !< Origin of the grid
+   real(ReKi),     intent(in   ) :: dXYZ(3)        !< Grid spacing
+   real(ReKi),     intent(  out) :: Points(3,8)    !< Box corners
+   integer(IntKi), intent(  out) :: Lines(2,12)    !< Box edges
+
+   real(ReKi)     :: xyz0(3), xyz1(3)
+   integer(IntKi) :: ic, d, ie
+
+   xyz0 = oXYZ + (real(lo, ReKi) - 0.5_ReKi)*dXYZ
+   xyz1 = oXYZ + (real(hi, ReKi) + 0.5_ReKi)*dXYZ
+
+   ! Point ic-1 has bit d-1 of (ic-1) set when its coordinate d is the upper face
+   do ic = 0, 7
+      do d = 1, 3
+         if (btest(ic, d-1)) then
+            Points(d, ic+1) = xyz1(d)
+         else
+            Points(d, ic+1) = xyz0(d)
+         end if
+      end do
+   end do
+
+   ! Each edge joins two points that differ in one bit
+   ie = 0
+   do d = 1, 3
+      do ic = 0, 7
+         if (.not. btest(ic, d-1)) then
+            ie = ie + 1
+            Lines(:, ie) = (/ ic, ic + 2**(d-1) /)
+         end if
+      end do
+   end do
+end subroutine BoxWireframe
+
+
+!> Write the low-resolution AMReX boxes read for step n as a wireframe to a
+!! VTK polydata file named .Low.AMReXBoxes.<Tstr>.vtk. Each edge carries the
+!! 0-based box index in Level_0/Cell_H as cell data (BoxIndex).
+subroutine Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat, ErrMsg)
+   type(AWAE_ParameterType), intent(in   ) :: p        !< AWAE parameters
+   type(AWAE_MiscVarType),   intent(in   ) :: m        !< AWAE misc variables
+   integer(IntKi),           intent(in   ) :: n        !< Current low-resolution time step index
+   real(DbKi),               intent(in   ) :: t        !< Current simulation time in seconds
+   character(*),             intent(in   ) :: Tstr     !< Zero-padded time-step string for filenames
+   integer(IntKi),           intent(  out) :: ErrStat  !< Error status
+   character(*),             intent(  out) :: ErrMsg   !< Error message
+
+   character(*), parameter     :: RoutineName = 'Write_AMReX_Boxes'
+   integer(IntKi)              :: ErrStat2
+   character(ErrMsgLen)        :: ErrMsg2
+   integer(IntKi), allocatable :: BoxLo(:,:), BoxHi(:,:)
+   logical,        allocatable :: BoxRead(:)
+   real(ReKi),     allocatable :: Points(:,:)
+   integer(IntKi), allocatable :: Lines(:,:), BoxIndex(:)
+   integer(IntKi)              :: nBoxes, nRead, ib, k
+   type(VTK_Misc)              :: mvtk
+   character(1024)             :: FileName
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+
+   call AMReXBoxLayout(0, n, p, p%LowRes%nXYZ, BoxLo, BoxHi, ErrStat2, ErrMsg2)
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (ErrStat >= AbortErrLev) return
+   nBoxes = size(BoxLo, 2)
+
+   allocate(BoxRead(nBoxes))
+   if (m%ReadFullDomain) then
+      BoxRead = .true.
+   else
+      BoxRead = AMReXBoxReadFlags(BoxLo, BoxHi, m%ReadMask)
+   end if
+   nRead = count(BoxRead)
+
+   if (.not. m%ReadFullDomain .and. m%LowBoxesReadStep >= 0 .and. nRead /= m%LowBoxesReadStep) then
+      call SetErrStat(ErrID_Warn, 'AMReX box wireframe has '//trim(Num2LStr(nRead))//' boxes read at step '// &
+                      trim(Num2LStr(n))//', but the reader read '//trim(Num2LStr(m%LowBoxesReadStep))//'.', &
+                      ErrStat, ErrMsg, RoutineName)
+   end if
+
+   allocate(Points(3, 8*nRead), Lines(2, 12*nRead), BoxIndex(12*nRead))
+   k = 0
+   do ib = 1, nBoxes
+      if (.not. BoxRead(ib)) cycle
+      call BoxWireframe(BoxLo(:,ib), BoxHi(:,ib), p%LowRes%oXYZ, p%LowRes%dXYZ, &
+                        Points(:, 8*k+1:8*k+8), Lines(:, 12*k+1:12*k+12))
+      Lines(:, 12*k+1:12*k+12) = Lines(:, 12*k+1:12*k+12) + 8*k
+      BoxIndex(12*k+1:12*k+12) = ib - 1
+      k = k + 1
+   end do
+
+   FileName = trim(p%OutFileFFvtkRoot)//".Low.AMReXBoxes."//trim(Tstr)//".vtk"
+   call vtk_misc_init(mvtk)
+   if (vtk_new_ascii_file(FileName, "AMReX low-resolution boxes read ("//trim(Num2LStr(nRead))//" of "// &
+                          trim(Num2LStr(nBoxes))//") at time = "//trim(num2lstr(t))//" seconds.", mvtk)) then
+      call vtk_dataset_polydata(Points, mvtk, .false.)
+      call vtk_lines(Lines, mvtk)
+      call vtk_cell_data_init(mvtk)
+      call vtk_cell_data_scalar(BoxIndex, "BoxIndex", mvtk)
+      call vtk_close_file(mvtk)
+   end if
+end subroutine Write_AMReX_Boxes
+
+
+!> Write a ParaView .vtk.series index file for the AMReX box wireframes.
+subroutine Write_AMReXBoxes_Series(p)
+   type(AWAE_ParameterType), intent(in) :: p          !< AWAE parameters
+
+   integer(IntKi)              :: n_out
+   integer(IntKi)              :: UnSer, out_idx, SerErrStat
+   character(ErrMsgLen)        :: SerErrMsg
+   character(1024)             :: SeriesFile, baseName, EntryName
+   character(p%VTK_tWidth)     :: TstrOut
+   character(32)               :: TimeStr
+   real(DbKi)                  :: t_out
+   logical                     :: firstEntry
+
+   ! Total number of VTK output steps
+   n_out = (p%NumDT - 1) / p%WrDisSkp1
+
+   call GetPath(p%OutFileFFvtkRoot, EntryName, baseName)
+   SeriesFile = trim(p%OutFileFFvtkRoot)//".Low.AMReXBoxes.vtk.series"
+
+   !$OMP critical(fileopen_critical)
+   call GetNewUnit(UnSer, SerErrStat, SerErrMsg)
+   call OpenFOutFile(UnSer, SeriesFile, SerErrStat, SerErrMsg)
+   !$OMP end critical(fileopen_critical)
+   if (SerErrStat >= AbortErrLev) return
+
+   write(UnSer, '(A)') '{'
+   write(UnSer, '(A)') '  "file-series-version" : "1.0",'
+   write(UnSer, '(A)') '  "files" : ['
+
+   firstEntry = .true.
+   do out_idx = 0, n_out
+      t_out = real(out_idx, DbKi) * real(p%WrDisSkp1, DbKi) * p%dt_low
+      write(TstrOut, '(i'//trim(Num2LStr(p%VTK_tWidth))//'.'// &
+            trim(Num2LStr(p%VTK_tWidth))//')') out_idx
+
+      EntryName = trim(baseName)//".Low.AMReXBoxes."//trim(TstrOut)//".vtk"
+
+      write(TimeStr, '(F14.5)') t_out
+      if (firstEntry) then
+         write(UnSer, '(A,A,A,A,A)') '    { "name" : "', trim(EntryName), &
+                                     '", "time" : ', trim(TimeStr), ' }'
+         firstEntry = .false.
+      else
+         write(UnSer, '(A,A,A,A,A)') '   ,{ "name" : "', trim(EntryName), &
+                                     '", "time" : ', trim(TimeStr), ' }'
+      end if
+   end do
+
+   write(UnSer, '(A)') '  ]'
+   write(UnSer, '(A)') '}'
+
+   !$OMP critical(fileopen_critical)
+   close(UnSer)
+   !$OMP end critical(fileopen_critical)
+end subroutine Write_AMReXBoxes_Series
 
 end module AWAE_vtk

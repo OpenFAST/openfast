@@ -1368,6 +1368,10 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! IO-intensive, so it must not be implied by any other VTK output request.
    p%WrPlanes = InitInp%InputFileData%OutAllPlanes
 
+   ! Low-res AMReX box wireframes go with any VTK output
+   p%WrAMReXBoxes = (p%Mod_AmbWind == 4) .and. &
+                    (p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0 .or. p%WrPlanes)
+
    ! Setup wake plane writing
    if (p%WrPlanes) then
       OutFileVTKwakeDir  = trim(OutFileVTKDir) // PathSep // 'wakes'  ! Directory for VTK wake outputs
@@ -1827,6 +1831,8 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
          call Write_DisWind_Series(p, "DisXZ", nt)
       end do
 
+      if (p%WrAMReXBoxes) call Write_AMReXBoxes_Series(p)
+
       if (p%WrPlanes) then
          ! Write final ParaView .vtk.series files for wake planes
          call Write_WakePlane_Series(p, m)
@@ -1975,6 +1981,7 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
          call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
          if (Failed()) return
          m%NumFullReads = m%NumFullReads + 1
+         m%LowBoxesReadStep = -1
       else
          ! Cells outside the region are NaN, so any use of them fails visibly instead of using stale
          ! wind; they appear as NaN in the disturbed-wind VTK output.
@@ -1984,6 +1991,7 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
          m%NumPartialReads = m%NumPartialReads + 1
          m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)
          m%NumBoxesTotal   = m%NumBoxesTotal + real(nBoxes, R8Ki)
+         m%LowBoxesReadStep = nBoxesRead
       end if
 
    end select
@@ -2327,6 +2335,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
                                  p%LowRes%dXYZ, m%outVizXZPlane, ErrStat2, ErrMsg2)
          if (Failed()) return
       end do
+
+      ! Low-res AMReX boxes read at this step
+      if (p%WrAMReXBoxes) then
+         call Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end if
 
       if (p%WrPlanes) then
          !-------------------------------------------------------------------------

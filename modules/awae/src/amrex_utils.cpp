@@ -615,6 +615,66 @@ extern "C"
         }
     }
 
+    // Return the box layout of a single-level plotfile: the number of boxes in `n_boxes` and, when
+    // `n_boxes <= capacity`, the corner cells of each box in `box_lo` and `box_hi`. Both are
+    // [3, capacity] int arrays (column-major), in 0-based OpenFAST grid indices (the AMReX index minus
+    // the grid's lower corner), in the order of the boxes in Cell_H. With `capacity = 0` only
+    // `n_boxes` is returned. The plotfile is validated as in amrex_read_data_c (check_plotfile_grid).
+    void amrex_box_layout_c(char const *dir, int const dims_expected[3], int const &capacity, int &n_boxes,
+                            int *box_lo, int *box_hi, int &err_stat, char *err_msg, int &err_msg_len)
+    {
+        const std::string routine{"amrex_box_layout_c"};
+        n_boxes = 0;
+
+        // Initialize error status and message to no error
+        set_err(ErrID_None, "", routine, err_stat, err_msg, err_msg_len);
+
+        // Open the plotfile: reads the Header and the box layout (Cell_H), not the data
+        std::optional<PlotFileData> pf;
+        try
+        {
+            pf = std::optional<PlotFileData>(dir);
+        }
+        catch (...)
+        {
+            set_err(ErrID_Fatal, "error opening '" + std::string{dir} + "'",
+                    routine, err_stat, err_msg, err_msg_len);
+            return;
+        }
+
+        std::array<int, 3> dims{0}, gridLo{0};
+        if (!check_plotfile_grid(*pf, dir, dims_expected, routine, dims, gridLo, err_stat, err_msg, err_msg_len))
+        {
+            return;
+        }
+
+        // Check that the header file exists so a missing file is reported here instead of
+        // aborting inside VisMF
+        const std::string mf_name = std::string{dir} + "/Level_0/Cell";
+        if (!std::filesystem::exists(mf_name + "_H"))
+        {
+            set_err(ErrID_Fatal, "'" + mf_name + "_H' not found", routine, err_stat, err_msg, err_msg_len);
+            return;
+        }
+        VisMF vismf(mf_name);
+        const BoxArray &ba = vismf.boxArray();
+        n_boxes = static_cast<int>(ba.size());
+        if (n_boxes > capacity)
+        {
+            return;
+        }
+
+        for (int idx = 0; idx < n_boxes; ++idx)
+        {
+            const Box &bx = ba[idx];
+            for (int d = 0; d < 3; ++d)
+            {
+                box_lo[3 * idx + d] = bx.smallEnd(d) - gridLo[d];
+                box_hi[3 * idx + d] = bx.bigEnd(d) - gridLo[d];
+            }
+        }
+    }
+
     // Search for AMReX plotfile directories matching the given prefix and sub-volume number, and
     // return the directory index to use for each of the `num_steps` requested time steps.
     //

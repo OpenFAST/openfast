@@ -152,6 +152,7 @@ if (BUILD_FASTFARM)
     ${CMAKE_SOURCE_DIR}/modules/awae/tests/awae_utest.F90
     ${CMAKE_SOURCE_DIR}/modules/awae/tests/test_awae_planeoutofdomain.F90
     ${CMAKE_SOURCE_DIR}/modules/awae/tests/test_awae_readmask.F90
+    ${CMAKE_SOURCE_DIR}/modules/awae/tests/test_awae_amrexboxes.F90
   )
   target_link_libraries(awae_utest awaelib nwtclibs testdrivelib)
   # awaelib may pull in the C++ awaelib_c (AMReX); pin the linker to Fortran as for amrex_reader_utest

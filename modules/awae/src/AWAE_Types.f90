@@ -173,6 +173,7 @@ IMPLICIT NONE
     LOGICAL , DIMENSION(:), ALLOCATABLE  :: PlaneExitWarned      !< Flag per turbine: the first wake-plane domain-exit warning has been issued [-]
     INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: ReadMask      !< Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1) [-]
     LOGICAL  :: ReadFullDomain = .false.      !< Read the entire low-res domain from AMReX this step [-]
+    INTEGER(IntKi)  :: LowBoxesReadStep = -1      !< Number of low-res AMReX boxes read by the last partial read; -1 after a full read [-]
     REAL(R8Ki)  :: NumBoxesRead = 0      !< Number of low-res AMReX boxes read by partial reads so far [-]
     REAL(R8Ki)  :: NumBoxesTotal = 0      !< Number of low-res AMReX boxes in the plotfiles read by partial reads so far [-]
     INTEGER(IntKi)  :: NumPartialReads = 0      !< Number of low-res AMReX reads that were partial [-]
@@ -264,6 +265,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: VTK_tWidth = 0_IntKi      !< Number of characters for VTK timestamp outputs [-]
     INTEGER(IntKi)  :: VTK_tWidthPlanes = 0      !< Number of charactes for the VTK plane numbers [-]
     LOGICAL  :: WrPlanes = .false.      !< Write plane data out [-]
+    LOGICAL  :: WrAMReXBoxes = .false.      !< Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4) [-]
     LOGICAL  :: WAT_Enabled = .false.      !< Switch for turning on and off wake-added turbulence [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_ParameterType
@@ -1481,6 +1483,7 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       DstMiscData%ReadMask = SrcMiscData%ReadMask
    end if
    DstMiscData%ReadFullDomain = SrcMiscData%ReadFullDomain
+   DstMiscData%LowBoxesReadStep = SrcMiscData%LowBoxesReadStep
    DstMiscData%NumBoxesRead = SrcMiscData%NumBoxesRead
    DstMiscData%NumBoxesTotal = SrcMiscData%NumBoxesTotal
    DstMiscData%NumPartialReads = SrcMiscData%NumPartialReads
@@ -1679,6 +1682,7 @@ subroutine AWAE_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%PlaneExitWarned)
    call RegPackAlloc(RF, InData%ReadMask)
    call RegPack(RF, InData%ReadFullDomain)
+   call RegPack(RF, InData%LowBoxesReadStep)
    call RegPack(RF, InData%NumBoxesRead)
    call RegPack(RF, InData%NumBoxesTotal)
    call RegPack(RF, InData%NumPartialReads)
@@ -1763,6 +1767,7 @@ subroutine AWAE_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%PlaneExitWarned); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%ReadMask); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%ReadFullDomain); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%LowBoxesReadStep); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBoxesRead); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBoxesTotal); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumPartialReads); if (RegCheckErr(RF, RoutineName)) return
@@ -2262,6 +2267,7 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%VTK_tWidth = SrcParamData%VTK_tWidth
    DstParamData%VTK_tWidthPlanes = SrcParamData%VTK_tWidthPlanes
    DstParamData%WrPlanes = SrcParamData%WrPlanes
+   DstParamData%WrAMReXBoxes = SrcParamData%WrAMReXBoxes
    DstParamData%WAT_Enabled = SrcParamData%WAT_Enabled
    DstParamData%WAT_FlowField => SrcParamData%WAT_FlowField
 end subroutine
@@ -2398,6 +2404,7 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPack(RF, InData%VTK_tWidth)
    call RegPack(RF, InData%VTK_tWidthPlanes)
    call RegPack(RF, InData%WrPlanes)
+   call RegPack(RF, InData%WrAMReXBoxes)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -2488,6 +2495,7 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%VTK_tWidth); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTK_tWidthPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrPlanes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%WrAMReXBoxes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return

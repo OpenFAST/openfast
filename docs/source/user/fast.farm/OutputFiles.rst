@@ -89,6 +89,18 @@ parts of the low-resolution domain that the wakes need (see
 :numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values in parts that
 were not read are written as NaN. Some ParaView readers may not handle NaN values.
 
+At each visualization output step, FAST.Farm also writes
+*<RootName>.Low.AMReXBoxes.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
+together with the ParaView series file *<RootName>.Low.AMReXBoxes.vtk.series*.
+Each file is a wireframe that outlines, at the cell faces, the AMReX boxes of
+the low-resolution plotfile that were read for that step. The cell data
+*BoxIndex* on the outline of each box is the index of the box in
+*Level_0/Cell_H* of the plotfile (counting from zero); the *FabOnDisk* lines of
+*Cell_H*, in the same order, name the *Level_0/Cell_D_** file that holds each
+box. On steps where the full domain is read, all
+boxes are shown. Parts of the low-resolution domain outside the outlined boxes
+are the NaN values described above.
+
 Each visualization output file follows the same VTK format used for the
 ambient wind data files for the high-fidelity precursor simulations. See
 :numref:`FF:AmbWindIfW` for details on the file format.

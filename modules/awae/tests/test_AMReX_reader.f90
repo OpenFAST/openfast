@@ -22,7 +22,7 @@ module test_AMReX_reader
    use NWTC_Library
    use amrex_utils
    use AWAE_Types, only: AWAE_ParameterType
-   use AWAE_IO, only: ReadWindAMReX, ReadWindAMReX_Partial
+   use AWAE_IO, only: ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
  
    implicit none
 
@@ -59,7 +59,10 @@ contains
                   new_unittest("AMReX_test_read_masked_none", AMReX_test_read_masked_none), &
                   new_unittest("AMReX_test_read_masked_bad_mask", AMReX_test_read_masked_bad_mask), &
                   new_unittest("AMReX_test_read_masked_wrong_dims", AMReX_test_read_masked_wrong_dims), &
-                  new_unittest("AMReX_test_ReadWindAMReX_Partial_lookup", AMReX_test_ReadWindAMReX_Partial_lookup) &
+                  new_unittest("AMReX_test_ReadWindAMReX_Partial_lookup", AMReX_test_ReadWindAMReX_Partial_lookup), &
+                  new_unittest("AMReX_test_box_layout", AMReX_test_box_layout), &
+                  new_unittest("AMReX_test_box_layout_wrong_dims", AMReX_test_box_layout_wrong_dims), &
+                  new_unittest("AMReX_test_AMReXBoxLayout_lookup", AMReX_test_AMReXBoxLayout_lookup) &
                   ]
    end subroutine
 
@@ -888,6 +891,66 @@ contains
 
       ! Out-of-range step: same error as ReadWindAMReX
       call ReadWindAMReX_Partial(0, 1, p, dat, mask, ErrStat, ErrMsg)
+      call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error for a step outside the table")
+   end subroutine
+
+   ! Box layout of the tiled test plotfile: 2 x 2 x 2 boxes, X fastest then Y then Z, with the grid's lower corner
+   ! (10, 20, 5) removed. Splits in 0-based grid indices as in gen_subvolxytiled.py.
+   subroutine AMReX_test_box_layout(error)
+      type(error_type), allocatable, intent(out) :: error
+      integer(IntKi), parameter :: xs(2,2) = reshape([0,2, 3,5], [2,2])
+      integer(IntKi), parameter :: ys(2,2) = reshape([0,3, 4,5], [2,2])
+      integer(IntKi), parameter :: zs(2,2) = reshape([0,1, 2,3], [2,2])
+      integer(IntKi), allocatable :: BoxLo(:,:), BoxHi(:,:)
+      integer(IntKi)       :: ErrStat, ib, ix, iy, iz
+      character(ErrMsgLen) :: ErrMsg
+      call amrex_box_layout("data/subvolxytiled_0_00000", [6, 6, 4], BoxLo, BoxHi, ErrStat, ErrMsg)
+      call check(error, ErrStat, ErrID_None, more="amrex_box_layout: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, size(BoxLo, 1), 3, more="BoxLo first dimension"); if (allocated(error)) return
+      call check(error, size(BoxLo, 2), 8, more="number of boxes"); if (allocated(error)) return
+      call check(error, size(BoxHi, 2), 8, more="number of boxes in BoxHi"); if (allocated(error)) return
+      ib = 0
+      do iz = 1, 2
+         do iy = 1, 2
+            do ix = 1, 2
+               ib = ib + 1
+               call check(error, all(BoxLo(:,ib) == [xs(1,ix), ys(1,iy), zs(1,iz)]), .true., &
+                          more="lower corner of box "//trim(Num2LStr(ib-1))); if (allocated(error)) return
+               call check(error, all(BoxHi(:,ib) == [xs(2,ix), ys(2,iy), zs(2,iz)]), .true., &
+                          more="upper corner of box "//trim(Num2LStr(ib-1))); if (allocated(error)) return
+            end do
+         end do
+      end do
+   end subroutine
+
+   ! Grid dimensions that disagree with the plotfile are fatal
+   subroutine AMReX_test_box_layout_wrong_dims(error)
+      type(error_type), allocatable, intent(out) :: error
+      integer(IntKi), allocatable :: BoxLo(:,:), BoxHi(:,:)
+      integer(IntKi)       :: ErrStat
+      character(ErrMsgLen) :: ErrMsg
+      call amrex_box_layout("data/subvolxytiled_0_00000", [6, 6, 5], BoxLo, BoxHi, ErrStat, ErrMsg)
+      call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error"); if (allocated(error)) return
+      call check(error, index(ErrMsg, "do not match") > 0, .true., &
+                 more="message should report the dimension mismatch: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, size(BoxLo, 2), 0, more="no boxes returned on error")
+   end subroutine
+
+   ! AMReXBoxLayout resolves the directory through the index table
+   subroutine AMReX_test_AMReXBoxLayout_lookup(error)
+      type(error_type), allocatable, intent(out) :: error
+      type(AWAE_ParameterType) :: p
+      integer(IntKi), allocatable :: BoxLo(:,:), BoxHi(:,:)
+      integer(IntKi)           :: ErrStat
+      character(ErrMsgLen)     :: ErrMsg
+      p%WindFilePath = "data/subvolxytiled"
+      p%DirIndexLen  = 5
+      allocate(p%DirIndexLow(0:0))
+      p%DirIndexLow = [0]
+      call AMReXBoxLayout(0, 0, p, [6, 6, 4], BoxLo, BoxHi, ErrStat, ErrMsg)
+      call check(error, ErrStat, ErrID_None, more="AMReXBoxLayout: "//trim(ErrMsg)); if (allocated(error)) return
+      call check(error, size(BoxLo, 2), 8, more="number of boxes"); if (allocated(error)) return
+      call AMReXBoxLayout(0, 1, p, [6, 6, 4], BoxLo, BoxHi, ErrStat, ErrMsg)
       call check(error, ErrStat, ErrID_Fatal, more="expected a fatal error for a step outside the table")
    end subroutine
 

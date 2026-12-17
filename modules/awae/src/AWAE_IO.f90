@@ -36,7 +36,7 @@ MODULE AWAE_IO
    character(*),   parameter  :: AWAE_Nickname = 'AWAE'
     
    public :: AWAE_IO_InitGridInfo
-   public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial
+   public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
 
    interface
       subroutine ReadVTK_inflow_info(FileName, Desc, dims, origin, gridSpacing, vecLabel, values, read_values, err_stat, err_msg) BIND(C,name='ReadVTK_inflow_info')     
@@ -204,6 +204,32 @@ subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, ReadMask, ErrStat, ErrMsg, NumB
    call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
    call amrex_read_data_masked(FileName, Vamb, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> This subroutine returns the box layout of the AMReX plotfile of sub-volume `sv` at time step `n`: the lower and upper
+!! corner cells of each box as 0-based grid indices, in the order of Level_0/Cell_H.
+subroutine AMReXBoxLayout(sv, n, p, dims_expected, BoxLo, BoxHi, ErrStat, ErrMsg)
+   use amrex_utils
+
+   integer(IntKi),              intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),              intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType),    intent(in   )  :: p               !< Parameters
+   integer(IntKi),              intent(in   )  :: dims_expected(3) !< Grid dimensions the plotfile must have
+   integer(IntKi), allocatable, intent(  out)  :: BoxLo(:,:)      !< Lower corner of each box, (3, nBoxes)
+   integer(IntKi), allocatable, intent(  out)  :: BoxHi(:,:)      !< Upper corner of each box, (3, nBoxes)
+   integer(IntKi),              intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),                intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
+
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) then
+      allocate(BoxLo(3,0), BoxHi(3,0))
+      return
+   end if
+   call amrex_box_layout(FileName, dims_expected, BoxLo, BoxHi, ErrStat, ErrMsg)
 
 end subroutine
 

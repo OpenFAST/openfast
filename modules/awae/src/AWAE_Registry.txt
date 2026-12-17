@@ -152,6 +152,7 @@ typedef   ^ MiscVarType    ReKi     V_amb_low_disk       {:}{:} - -  "Rotor aver
 typedef   ^ MiscVarType    Logical  PlaneExitWarned      {:} - -  "Flag per turbine: the first wake-plane domain-exit warning has been issued" -
 typedef   ^ MiscVarType    IntKi    ReadMask         {:}{:} - -  "Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1)" -
 typedef   ^ MiscVarType    Logical  ReadFullDomain       - - -  "Read the entire low-res domain from AMReX this step" -
+typedef   ^ MiscVarType    IntKi    LowBoxesReadStep     - -1 -  "Number of low-res AMReX boxes read by the last partial read; -1 after a full read" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesRead         - 0 -  "Number of low-res AMReX boxes read by partial reads so far" -
 typedef   ^ MiscVarType    R8Ki     NumBoxesTotal        - 0 -  "Number of low-res AMReX boxes in the plotfiles read by partial reads so far" -
 typedef   ^ MiscVarType    IntKi    NumPartialReads      - 0 -  "Number of low-res AMReX reads that were partial" -
@@ -243,6 +244,7 @@ typedef  ^  ParameterType  CHARACTER(1024)  OutFileFFvtkWakeNullData - - -   "Nu
 typedef  ^  ParameterType  IntKi            VTK_tWidth         -  - -   "Number of characters for VTK timestamp outputs" -
 typedef  ^  ParameterType  IntKi            VTK_tWidthPlanes   -  0 -   "Number of charactes for the VTK plane numbers" -
 typedef  ^  ParameterType  LOGICAL          WrPlanes           - .false. - "Write plane data out" -
+typedef  ^  ParameterType  Logical          WrAMReXBoxes       - .false. - "Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4)" -
 #typedef  ^  ParameterType  OutParmType      OutParam          {:} - -  "Names and units (and other characteristics) of all requested output parameters"      -
 #wake added turbulence
 typedef  ^  ParameterType  Logical          WAT_Enabled        -  - -   "Switch for turning on and off wake-added turbulence" -
