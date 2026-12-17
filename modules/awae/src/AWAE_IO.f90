@@ -74,7 +74,10 @@ subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
    INTEGER(IntKi)                 :: nt, n_out 
    REAL(ReKi)                     :: t_out
    character(p%VTK_tWidth)        :: Tstr  ! string for current VTK write-out step (padded with zeros)
-   
+
+   errStat = ErrID_None
+   errMsg  = ""
+
    n_out = n/WrDisSkp1
    t_out = n*p%DT_low
 
