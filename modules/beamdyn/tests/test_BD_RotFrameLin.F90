@@ -40,6 +40,7 @@ subroutine test_BD_RotFrameLin_suite(testsuite)
    type(unittest_type), allocatable, intent(out) :: testsuite(:)
    testsuite = [ &
       new_unittest("test_BD_RotFrame_OuterFD", test_BD_RotFrame_OuterFD), &
+      new_unittest("test_BD_NonRotFrame_OuterFD", test_BD_NonRotFrame_OuterFD), &
       new_unittest("test_BD_RotFrame_GateAndNegControl", test_BD_RotFrame_GateAndNegControl) &
    ]
 end subroutine
@@ -490,6 +491,109 @@ contains
    end subroutine
 end subroutine
 
+
+!> Non-circular outermost global-frame evaluator for RotStates=False:
+!! Maps global inertial frame g perturbations into BD frame r0 via pure constant R_glb_0,
+!! calls unmodified BD_CalcOutput and BD_CalcContStateDeriv, and projects dxdt back to g.
+subroutine eval_glb_frame_rhs(Vars, t, u, p, xd, z, OtherState, y, m, R_glb_0, x_G_ary, dx_G_ary, y_ary, &
+                              errstat, errmsg, u_phys_in)
+   type(ModVarsType),            intent(in)    :: Vars
+   real(DbKi),                   intent(in)    :: t
+   type(BD_InputType),           intent(inout) :: u
+   type(BD_ParameterType),       intent(in)    :: p
+   type(BD_DiscreteStateType),   intent(in)    :: xd
+   type(BD_ConstraintStateType), intent(in)    :: z
+   type(BD_OtherStateType),      intent(in)    :: OtherState
+   type(BD_OutputType),          intent(inout) :: y
+   type(BD_MiscVarType),         intent(inout) :: m
+   real(R8Ki),                   intent(in)    :: R_glb_0(3,3)
+   real(R8Ki),                   intent(in)    :: x_G_ary(:)
+   real(R8Ki),                   intent(out)   :: dx_G_ary(:)
+   real(R8Ki),                   intent(out)   :: y_ary(:)
+   integer(IntKi),               intent(out)   :: errstat
+   character(*),                 intent(out)   :: errmsg
+   type(BD_InputType), optional, intent(inout) :: u_phys_in
+
+   type(BD_ContinuousStateType) :: x_bd, dxdt_bd
+   real(R8Ki) :: crv_g(3), R_node_g(3,3), R_rel(3,3), R0T(3,3)
+   integer :: i, j, i1, i2
+   integer(IntKi) :: errstat_d
+   character(ErrMsgLen) :: errmsg_d
+
+   errstat = ErrID_None
+   errmsg = ''
+   R0T = transpose(R_glb_0)
+
+   call BD_CopyContState(m%x_perturb, x_bd, MESH_NEWCOPY, errstat, errmsg)
+   if (errstat >= AbortErrLev) return
+   call BD_CopyContState(m%x_perturb, dxdt_bd, MESH_NEWCOPY, errstat, errmsg)
+   if (errstat >= AbortErrLev) then
+      call BD_DestroyContState(x_bd, errstat_d, errmsg_d)
+      return
+   end if
+
+   do i = 1, size(Vars%x)
+      j = Vars%x(i)%j
+      i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+      if (Vars%x(i)%Field == FieldTransDisp) then
+         x_bd%q(1:3, j) = matmul(R0T, x_G_ary(i1:i2))
+      else if (Vars%x(i)%Field == FieldOrientation) then
+         crv_g = wm_inv(quat_to_wm(x_G_ary(i1:i2)))
+         call BD_CrvMatrixR(crv_g, R_node_g)
+         R_rel = matmul(R0T, R_node_g)
+         call BD_CrvExtractCrv(R_rel, x_bd%q(4:6, j), errstat, errmsg)
+         if (errstat >= AbortErrLev) then
+            call cleanup_temps(); return
+         end if
+      else if (Vars%x(i)%Field == FieldTransVel) then
+         x_bd%dqdt(1:3, j) = matmul(R0T, x_G_ary(i1:i2))
+      else if (Vars%x(i)%Field == FieldAngularVel) then
+         x_bd%dqdt(4:6, j) = matmul(R0T, x_G_ary(i1:i2))
+      end if
+   end do
+
+   if (present(u_phys_in)) then
+      call BD_CalcOutput(t, u_phys_in, p, x_bd, xd, z, OtherState, m%y_lin, m, errstat, errmsg, NeedWriteOutput=.true.)
+      if (errstat >= AbortErrLev) then
+         call cleanup_temps(); return
+      end if
+      call BD_VarsPackOutput(Vars, m%y_lin, y_ary)
+      call BD_CalcContStateDeriv(t, u_phys_in, p, x_bd, xd, z, OtherState, m, dxdt_bd, errstat, errmsg)
+   else
+      call BD_CalcOutput(t, u, p, x_bd, xd, z, OtherState, m%y_lin, m, errstat, errmsg, NeedWriteOutput=.true.)
+      if (errstat >= AbortErrLev) then
+         call cleanup_temps(); return
+      end if
+      call BD_VarsPackOutput(Vars, m%y_lin, y_ary)
+      call BD_CalcContStateDeriv(t, u, p, x_bd, xd, z, OtherState, m, dxdt_bd, errstat, errmsg)
+   end if
+   if (errstat >= AbortErrLev) then
+      call cleanup_temps(); return
+   end if
+
+   dx_G_ary = 0.0_R8Ki
+   do i = 1, size(Vars%x)
+      j = Vars%x(i)%j
+      i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+      if (Vars%x(i)%Field == FieldTransDisp) then
+         dx_G_ary(i1:i2) = matmul(R_glb_0, dxdt_bd%q(1:3, j))
+      else if (Vars%x(i)%Field == FieldOrientation) then
+         dx_G_ary(i1:i2) = matmul(R_glb_0, dxdt_bd%q(4:6, j))
+      else if (Vars%x(i)%Field == FieldTransVel) then
+         dx_G_ary(i1:i2) = matmul(R_glb_0, dxdt_bd%dqdt(1:3, j))
+      else if (Vars%x(i)%Field == FieldAngularVel) then
+         dx_G_ary(i1:i2) = matmul(R_glb_0, dxdt_bd%dqdt(4:6, j))
+      end if
+   end do
+
+   call cleanup_temps()
+contains
+   subroutine cleanup_temps()
+      call BD_DestroyContState(x_bd, errstat_d, errmsg_d)
+      call BD_DestroyContState(dxdt_bd, errstat_d, errmsg_d)
+   end subroutine
+end subroutine
+
 subroutine test_BD_RotFrame_OuterFD(error)
    type(error_type), allocatable, intent(out) :: error
 
@@ -505,20 +609,16 @@ subroutine test_BD_RotFrame_OuterFD(error)
 
    real(R8Ki) :: R_glb_0(3,3)
    real(R8Ki), allocatable :: x_B_op(:), x_B_pos(:), x_B_neg(:), u_B_op(:), u_B_pos(:), u_B_neg(:)
-   real(R8Ki), allocatable :: x_op_an(:), dx_op_an(:), dx_B_op_fd(:)
+   real(R8Ki), allocatable :: dx_B_op_fd(:)
    real(R8Ki), allocatable :: dx_pos(:), dx_neg(:), y_pos(:), y_neg(:), y_op_fd(:), col_y(:)
    real(R8Ki), allocatable :: dXdx_an(:,:), dYdx_an(:,:), dXdx_fd(:,:), dYdx_fd(:,:)
    real(R8Ki), allocatable :: dXdx_raw(:,:), dYdx_raw(:,:), dXdu_an(:,:), dYdu_an(:,:), dXdu_fd(:,:), dYdu_fd(:,:)
    integer(IntKi) :: errstat, errstat_d, i, j, col, nx, ny, nu, nq
    character(ErrMsgLen) :: errmsg, errmsg_d
-   type(BD_ContinuousStateType) :: x_rt
-   real(R8Ki) :: err_xop, err_dxop, err_top, err_p1_abs, err_p1_rel, err_p2t, err_p2r, err_y_rel, dY_delta
+   real(R8Ki) :: err_top, err_p1_abs, err_p1_rel, err_p2t, err_p2r, err_y_rel, dY_delta
    real(R8Ki) :: dX_p1_delta, dX_p2t_delta, dX_p2r_delta, err_xdu_rel, err_ydu_rel, dXdu_load_mag
-   real(R8Ki) :: val_ref, val_err, row_rel, err_inv_0, err_inv_pert
-   real(R8Ki) :: tol_xop, tol_dxop, tol_top, tol_p1_rel, tol_p2t, tol_p2r, tol_y_rel, tol_xdu, tol_ydu
-   real(R8Ki) :: om_L(3), du_test(3), dud_test(3), dthd_test(3)
-   real(R8Ki), allocatable :: x_op_pert(:), dq_exp(:,:)
-   integer :: elem, elem_node
+   real(R8Ki) :: val_ref, val_err, row_rel
+   real(R8Ki) :: tol_top, tol_p1_rel, tol_p2t, tol_p2r, tol_y_rel, tol_xdu, tol_ydu
    logical, allocatable :: mask_q(:), mask_v(:), mask_ivt(:), mask_ivr(:), mask_uload(:)
 
    if (QK_RAW < 0) then
@@ -539,19 +639,11 @@ subroutine test_BD_RotFrame_OuterFD(error)
       call MV_SetFlags(InitOut%Vars%x(i), VF_Linearize)
    end do
 
-   allocate(x_op_an(nx), dx_op_an(nx), dx_B_op_fd(nx), y_op_fd(ny))
+   allocate(dx_B_op_fd(nx), y_op_fd(ny))
    allocate(x_B_pos(nx), x_B_neg(nx), dx_pos(nx), dx_neg(nx), y_pos(ny), y_neg(ny), col_y(ny))
    allocate(dXdx_fd(nx, nx), dYdx_fd(ny, nx), dXdu_fd(nx, nu), dYdu_fd(ny, nu))
    allocate(u_B_op(nu), u_B_pos(nu), u_B_neg(nu))
    allocate(mask_q(nx), mask_v(nx), mask_ivt(nx), mask_ivr(nx), mask_uload(nu))
-
-   call BD_VarsPackContState(InitOut%Vars, x, x_op_an)
-   call BD_TransformOP(InitOut%Vars, u, p, x, OtherState, x_op=x_op_an)
-
-   call BD_CalcContStateDeriv(0.0_DbKi, u, p, x, xd, z, OtherState, m, m%dxdt_lin, errstat, errmsg)
-   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
-   call BD_VarsPackContStateDeriv(InitOut%Vars, m%dxdt_lin, dx_op_an)
-   call BD_TransformOP(InitOut%Vars, u, p, x, OtherState, dx_op=dx_op_an)
 
    call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
                               dYdx=dYdx_an, dXdx=dXdx_an)
@@ -643,8 +735,6 @@ subroutine test_BD_RotFrame_OuterFD(error)
    end do
    mask_v = mask_ivt .or. mask_ivr
 
-   err_xop  = maxval(abs(x_op_an - x_B_op))
-   err_dxop = maxval(abs(dx_op_an - dx_B_op_fd) / max(1.0_R8Ki, abs(dx_B_op_fd)))
    err_top  = maxval(abs(pack(dXdx_an - dXdx_fd, spread(mask_q, 2, nx))))
 
    err_p1_abs = 0.0_R8Ki
@@ -682,8 +772,6 @@ subroutine test_BD_RotFrame_OuterFD(error)
    dXdu_load_mag = maxval(abs(pack(dXdu_an, spread(mask_v, 2, nu) .and. spread(mask_uload, 1, nx))))
 
    if (verbose) then
-      write(output_unit, '(a,es11.4)') '  [RotFrameLin] x_op max_abs_err             = ', err_xop
-      write(output_unit, '(a,es11.4)') '  [RotFrameLin] dx_op max_rel_err            = ', err_dxop
       write(output_unit, '(a,es11.4)') '  [RotFrameLin] dXdx top(q_rows,:) max_abs   = ', err_top
       write(output_unit, '(a,es11.4)') '  [RotFrameLin] dXdx Pass1(q) max_rel_err    = ', err_p1_rel
       write(output_unit, '(a,es11.4)') '  [RotFrameLin] dXdx Pass1(q) max_abs_err    = ', err_p1_abs
@@ -698,8 +786,6 @@ subroutine test_BD_RotFrame_OuterFD(error)
 
    ! Double precision gives ~8.3e-9 floor on dYdx; single-precision ReKi mesh fields (~1.2e-7 eps) round FD near ~1.5e-5
    if (ReKi == R8Ki) then
-      tol_xop    = 1.0e-11_R8Ki
-      tol_dxop   = 1.0e-10_R8Ki
       tol_top    = 1.0e-8_R8Ki
       tol_p1_rel = 1.0e-8_R8Ki
       tol_p2t    = 1.0e-8_R8Ki
@@ -708,8 +794,6 @@ subroutine test_BD_RotFrame_OuterFD(error)
       tol_xdu    = 1.0e-7_R8Ki
       tol_ydu    = 1.0e-7_R8Ki
    else
-      tol_xop    = 1.0e-5_R8Ki
-      tol_dxop   = 1.0e-4_R8Ki
       tol_top    = 1.0e-4_R8Ki
       tol_p1_rel = 5.0e-4_R8Ki
       tol_p2t    = 1.0e-4_R8Ki
@@ -721,8 +805,6 @@ subroutine test_BD_RotFrame_OuterFD(error)
 
    call check(error, count(mask_q) == nq .and. count(mask_v) == nx - nq, 'Unexpected Vars%x partition')
    if (allocated(error)) return
-   call check(error, err_xop       < tol_xop,      'x_op mismatch vs outer rotating frame'); if (allocated(error)) return
-   call check(error, err_dxop      < tol_dxop,     'dx_op mismatch vs outer t0+/-h FD'); if (allocated(error)) return
    call check(error, err_top       < tol_top,      'dXdx kinematic top block mismatch'); if (allocated(error)) return
    call check(error, err_p1_rel    < tol_p1_rel,   'dXdx Pass 1 (q) mismatch vs FD'); if (allocated(error)) return
    call check(error, err_p1_abs    < 1.0e-1_R8Ki,  'dXdx Pass 1 (q) abs mismatch vs FD'); if (allocated(error)) return
@@ -737,56 +819,177 @@ subroutine test_BD_RotFrame_OuterFD(error)
    call check(error, dX_p2r_delta  > 1.0_R8Ki,     'dXdx Pass 2 (vr) change too small'); if (allocated(error)) return
    call check(error, dXdu_load_mag > 1.0e-3_R8Ki,  'dXdu load sensitivity too small'); if (allocated(error)) return
 
-   ! 3. Inverse OP transform verification (re-enable VF_Linearize cleared above for raw Jacobian capture)
-   do i = 1, size(InitOut%Vars%x)
-      call MV_SetFlags(InitOut%Vars%x(i), VF_Linearize)
-   end do
-   call BD_CopyContState(x, x_rt, MESH_NEWCOPY, errstat, errmsg)
-   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
-   call BD_VarsUnpackContState(InitOut%Vars, x_op_an, x_rt)
-   call BD_InvTransformOP(InitOut%Vars, u, p, x_rt, OtherState)
-   err_inv_0 = maxval(abs(x_rt%dqdt - x%dqdt))
+   call BD_DestroyInitOutput(InitOut, errstat, errmsg)
+   call BD_End(u, p, x, xd, z, OtherState, y, m, errstat, errmsg)
+end subroutine
 
-   allocate(x_op_pert(nx), dq_exp(6, p%node_total))
-   x_op_pert = x_op_an
-   du_test   = [0.20_R8Ki, -0.15_R8Ki, 0.08_R8Ki]
-   dud_test  = [-0.30_R8Ki, 0.40_R8Ki, -0.10_R8Ki]
-   dthd_test = [0.25_R8Ki, -0.18_R8Ki, 0.35_R8Ki]
+subroutine test_BD_NonRotFrame_OuterFD(error)
+   type(error_type), allocatable, intent(out) :: error
+
+   type(BD_InitOutputType)      :: InitOut
+   type(BD_InputType)           :: u, u_pert
+   type(BD_ParameterType)       :: p
+   type(BD_ContinuousStateType) :: x
+   type(BD_DiscreteStateType)   :: xd
+   type(BD_ConstraintStateType) :: z
+   type(BD_OtherStateType)      :: OtherState
+   type(BD_OutputType)          :: y
+   type(BD_MiscVarType)         :: m
+
+   real(R8Ki) :: R_glb_0(3,3), R_rel(3,3), R_node_g(3,3), crv_g(3)
+   real(R8Ki), allocatable :: x_B_op(:), x_G_op(:), x_G_pos(:), x_G_neg(:)
+   real(R8Ki), allocatable :: u_G_op(:), u_G_pos(:), u_G_neg(:)
+   real(R8Ki), allocatable :: dx_G_op_fd(:), dx_pos(:), dx_neg(:), y_op_fd(:), y_pos(:), y_neg(:), col_y(:)
+   real(R8Ki), allocatable :: dXdx_an(:,:), dYdx_an(:,:), dXdx_fd(:,:), dYdx_fd(:,:)
+   real(R8Ki), allocatable :: dXdu_an(:,:), dYdu_an(:,:), dXdu_fd(:,:), dYdu_fd(:,:)
+   real(R8Ki), allocatable :: dXdx_raw(:,:), dYdx_raw(:,:), dXdu_raw(:,:), dYdu_raw(:,:)
+   real(R8Ki) :: err_xdx, err_ydx, err_xdu, err_ydu, dx_delta, dy_delta, ddu_delta, tol_rel
+   integer(IntKi) :: errstat, errstat_d, i, j, col, nx, ny, nu, i1, i2, node_id
+   character(ErrMsgLen) :: errmsg, errmsg_d
+
+   call setup_general_3d_bd_state(InitOut, u, p, x, xd, z, OtherState, y, m, R_glb_0, x_B_op, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   nx = m%Jac%Nx; ny = m%Jac%Ny; nu = m%Jac%Nu
+   allocate(x_G_op(nx), x_G_pos(nx), x_G_neg(nx), dx_G_op_fd(nx), dx_pos(nx), dx_neg(nx))
+   allocate(y_op_fd(ny), y_pos(ny), y_neg(ny), col_y(ny))
+   allocate(dXdx_fd(nx, nx), dYdx_fd(ny, nx), dXdu_fd(nx, nu), dYdu_fd(ny, nu))
+   allocate(u_G_op(nu), u_G_pos(nu), u_G_neg(nu))
+
+   ! Pack global-frame continuous state vector x_G_op corresponding to native x in held frame r0
    do i = 1, size(InitOut%Vars%x)
+      node_id = InitOut%Vars%x(i)%j
+      i1 = InitOut%Vars%x(i)%iLoc(1); i2 = InitOut%Vars%x(i)%iLoc(2)
       if (InitOut%Vars%x(i)%Field == FieldTransDisp) then
-         x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) = x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) + du_test
+         x_G_op(i1:i2) = matmul(R_glb_0, x%q(1:3, node_id))
+      else if (InitOut%Vars%x(i)%Field == FieldOrientation) then
+         call BD_CrvMatrixR(x%q(4:6, node_id), R_rel)
+         R_node_g = matmul(R_glb_0, R_rel)
+         call BD_CrvExtractCrv(R_node_g, crv_g, errstat, errmsg)
+         call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+         x_G_op(i1:i2) = wm_to_quat(wm_inv(crv_g))
       else if (InitOut%Vars%x(i)%Field == FieldTransVel) then
-         x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) = x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) + dud_test
+         x_G_op(i1:i2) = matmul(R_glb_0, x%dqdt(1:3, node_id))
       else if (InitOut%Vars%x(i)%Field == FieldAngularVel) then
-         x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) = x_op_pert(InitOut%Vars%x(i)%iLoc(1):InitOut%Vars%x(i)%iLoc(2)) + dthd_test
+         x_G_op(i1:i2) = matmul(R_glb_0, x%dqdt(4:6, node_id))
       end if
    end do
-   call BD_VarsUnpackContState(InitOut%Vars, x_op_pert, x_rt)
-   call BD_InvTransformOP(InitOut%Vars, u, p, x_rt, OtherState)
 
-   om_L = matmul(real(u%RootMotion%RotationVel(:,1), R8Ki), real(OtherState%GlbRot, R8Ki))
-   dq_exp = x%dqdt
-   do elem = 1, p%elem_total
-      do elem_node = 2, p%nodes_per_elem
-         j = (elem - 1) * (p%nodes_per_elem - 1) + elem_node
-         dq_exp(1:3, j) = dq_exp(1:3, j) + dud_test + Cross_Product(om_L, du_test)
-         dq_exp(4:6, j) = dq_exp(4:6, j) + dthd_test
+   ! Enable VF_Linearize and clear VF_RotFrame (RotStates = False system linearization)
+   do i = 1, size(InitOut%Vars%x)
+      call MV_SetFlags(InitOut%Vars%x(i), VF_Linearize)
+      call MV_ClearFlags(InitOut%Vars%x(i), VF_RotFrame)
+      if (InitOut%Vars%x(i)%Field == FieldOrientation) then
+         ! Use a smaller step than default 0.2 deg so rotated-axis FD isolates the tangent derivative from O(h^2) truncation.
+         InitOut%Vars%x(i)%Perturb = InitOut%Vars%x(i)%Perturb * merge(5.0e-3_R8Ki, 5.0e-1_R8Ki, ReKi == R8Ki)
+      end if
+   end do
+
+   call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                              dYdx=dYdx_an, dXdx=dXdx_an)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   call BD_JacobianPInput(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                          dYdu=dYdu_an, dXdu=dXdu_an)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   ! Independent black-box central FD directly in global inertial frame g
+   call eval_glb_frame_rhs(InitOut%Vars, 0.0_DbKi, u, p, xd, z, OtherState, y, m, R_glb_0, &
+                           x_G_op, dx_G_op_fd, y_op_fd, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   do i = 1, size(InitOut%Vars%x)
+      do j = 1, InitOut%Vars%x(i)%Num
+         col = InitOut%Vars%x(i)%iLoc(1) + j - 1
+         call MV_Perturb(InitOut%Vars%x(i), j,  1, x_G_op, x_G_pos)
+         call eval_glb_frame_rhs(InitOut%Vars, 0.0_DbKi, u, p, xd, z, OtherState, y, m, R_glb_0, &
+                                 x_G_pos, dx_pos, y_pos, errstat, errmsg)
+         call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+         call MV_Perturb(InitOut%Vars%x(i), j, -1, x_G_op, x_G_neg)
+         call eval_glb_frame_rhs(InitOut%Vars, 0.0_DbKi, u, p, xd, z, OtherState, y, m, R_glb_0, &
+                                 x_G_neg, dx_neg, y_neg, errstat, errmsg)
+         call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+         dXdx_fd(:, col) = (dx_pos - dx_neg) / (2.0_R8Ki * InitOut%Vars%x(i)%Perturb)
+         call MV_ComputeCentralDiff(InitOut%Vars%y, InitOut%Vars%x(i)%Perturb, y_pos, y_neg, col_y)
+         dYdx_fd(:, col) = col_y
       end do
    end do
-   err_inv_pert = maxval(abs(x_rt%dqdt - dq_exp))
+
+   call BD_VarsPackInput(InitOut%Vars, u, u_G_op)
+   call BD_CopyInput(u, u_pert, MESH_NEWCOPY, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   do i = 1, size(InitOut%Vars%u)
+      do j = 1, InitOut%Vars%u(i)%Num
+         col = InitOut%Vars%u(i)%iLoc(1) + j - 1
+         call MV_Perturb(InitOut%Vars%u(i), j,  1, u_G_op, u_G_pos)
+         call BD_VarsUnpackInput(InitOut%Vars, u_G_pos, u_pert)
+         call eval_glb_frame_rhs(InitOut%Vars, 0.0_DbKi, u, p, xd, z, OtherState, y, m, R_glb_0, &
+                                 x_G_op, dx_pos, y_pos, errstat, errmsg, u_phys_in=u_pert)
+         call check(error, errstat < AbortErrLev, trim(errmsg))
+         if (allocated(error)) then
+            call BD_DestroyInput(u_pert, errstat_d, errmsg_d); return
+         end if
+
+         call MV_Perturb(InitOut%Vars%u(i), j, -1, u_G_op, u_G_neg)
+         call BD_VarsUnpackInput(InitOut%Vars, u_G_neg, u_pert)
+         call eval_glb_frame_rhs(InitOut%Vars, 0.0_DbKi, u, p, xd, z, OtherState, y, m, R_glb_0, &
+                                 x_G_op, dx_neg, y_neg, errstat, errmsg, u_phys_in=u_pert)
+         call check(error, errstat < AbortErrLev, trim(errmsg))
+         if (allocated(error)) then
+            call BD_DestroyInput(u_pert, errstat_d, errmsg_d); return
+         end if
+
+         dXdu_fd(:, col) = (dx_pos - dx_neg) / (2.0_R8Ki * InitOut%Vars%u(i)%Perturb)
+         call MV_ComputeCentralDiff(InitOut%Vars%y, InitOut%Vars%u(i)%Perturb, y_pos, y_neg, col_y)
+         dYdu_fd(:, col) = col_y
+      end do
+   end do
+   call BD_DestroyInput(u_pert, errstat_d, errmsg_d)
+
+   ! Capture untransformed r0 Jacobians to confirm non-trivial global-frame change
+   do i = 1, size(InitOut%Vars%x)
+      call MV_ClearFlags(InitOut%Vars%x(i), VF_Linearize)
+   end do
+   call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                              dYdx=dYdx_raw, dXdx=dXdx_raw)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+   call BD_JacobianPInput(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                          dYdu=dYdu_raw, dXdu=dXdu_raw)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   err_xdx   = maxval(abs(dXdx_an - dXdx_fd) / max(1.0_R8Ki, abs(dXdx_fd)))
+   ! Normalize dYdx by output-row scale so 32-bit ReKi ULP noise on ~1e8 rows does not skew near-zero entries.
+   err_ydx   = 0.0_R8Ki
+   do i = 1, ny
+      err_ydx = max(err_ydx, maxval(abs(dYdx_an(i,:) - dYdx_fd(i,:))) / max(1.0_R8Ki, maxval(abs(dYdx_fd(i,:)))))
+   end do
+   err_xdu   = maxval(abs(dXdu_an - dXdu_fd) / max(1.0_R8Ki, abs(dXdu_fd)))
+   err_ydu   = maxval(abs(dYdu_an - dYdu_fd) / max(1.0_R8Ki, abs(dYdu_fd)))
+   dx_delta  = maxval(abs(dXdx_an - dXdx_raw))
+   dy_delta  = maxval(abs(dYdx_an - dYdx_raw))
+   ddu_delta = maxval(abs(dXdu_an - dXdu_raw))
+
    if (verbose) then
-      write(output_unit, '(a,es11.4)') '  [RotFrameLin] InvTransformOP roundtrip_0   = ', err_inv_0
-      write(output_unit, '(a,es11.4)') '  [RotFrameLin] InvTransformOP perturbed_err = ', err_inv_pert
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   dXdx max_rel_err             = ', err_xdx
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   dYdx max_rel_err             = ', err_ydx
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   dXdu max_rel_err             = ', err_xdu
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   dYdu max_rel_err             = ', err_ydu
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   ||dXdx_an - dXdx_raw||_max   = ', dx_delta
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   ||dYdx_an - dYdx_raw||_max   = ', dy_delta
+      write(output_unit, '(a,es11.4)') '  [NonRotLin]   ||dXdu_an - dXdu_raw||_max   = ', ddu_delta
    end if
-   call check(error, err_inv_0    < 1.0e-12_R8Ki, 'BD_InvTransformOP zero-perturbation round-trip failed')
-   if (allocated(error)) then
-      call BD_DestroyContState(x_rt, errstat_d, errmsg_d); return
-   end if
-   call check(error, err_inv_pert < 1.0e-12_R8Ki, 'BD_InvTransformOP perturbed transport check failed')
-   if (allocated(error)) then
-      call BD_DestroyContState(x_rt, errstat_d, errmsg_d); return
-   end if
-   call BD_DestroyContState(x_rt, errstat_d, errmsg_d)
+
+   tol_rel = merge(1.0e-6_R8Ki, 2.0e-3_R8Ki, ReKi == R8Ki)
+   call check(error, err_xdx   < tol_rel,     'RotStates=F dXdx mismatch vs global FD'); if (allocated(error)) return
+   call check(error, err_ydx   < tol_rel,     'RotStates=F dYdx mismatch vs global FD'); if (allocated(error)) return
+   call check(error, err_xdu   < tol_rel,     'RotStates=F dXdu mismatch vs global FD'); if (allocated(error)) return
+   call check(error, err_ydu   < tol_rel,     'RotStates=F dYdu mismatch vs global FD'); if (allocated(error)) return
+   call check(error, dx_delta  > 1.0_R8Ki,    'RotStates=F dXdx transform delta too small'); if (allocated(error)) return
+   call check(error, dy_delta  > 1.0_R8Ki,    'RotStates=F dYdx transform delta too small'); if (allocated(error)) return
+   call check(error, ddu_delta > 1.0e-3_R8Ki, 'RotStates=F dXdu transform delta too small'); if (allocated(error)) return
 
    call BD_DestroyInitOutput(InitOut, errstat, errmsg)
    call BD_End(u, p, x, xd, z, OtherState, y, m, errstat, errmsg)
@@ -806,9 +1009,9 @@ subroutine test_BD_RotFrame_GateAndNegControl(error)
    type(BD_MiscVarType)         :: m
 
    real(R8Ki) :: R_glb_0(3,3), raw_diff_max
-   real(R8Ki), allocatable :: x_B_op(:), x_op_raw(:), x_op_chk(:), dx_op_raw(:), dx_op_chk(:), dqdt_ref(:,:)
-   real(R8Ki), allocatable :: x_B_pos(:), x_B_neg(:), dx_pos(:), dx_neg(:), y_pos(:), y_neg(:)
-   real(R8Ki), allocatable :: dXdx_raw(:,:), dYdx_raw(:,:), dXdx_chk(:,:), dYdx_chk(:,:), dXdx_fd(:,:)
+   real(R8Ki), allocatable :: x_B_op(:), x_B_pos(:), x_B_neg(:), dx_pos(:), dx_neg(:), y_pos(:), y_neg(:)
+   real(R8Ki), allocatable :: dXdx_raw(:,:), dYdx_raw(:,:), dXdu_raw(:,:), dYdu_raw(:,:)
+   real(R8Ki), allocatable :: dXdx_chk(:,:), dYdx_chk(:,:), dXdu_chk(:,:), dYdu_chk(:,:), dXdx_fd(:,:)
    integer(IntKi) :: errstat, i, j, col, nx, ny
    character(ErrMsgLen) :: errmsg
 
@@ -821,34 +1024,17 @@ subroutine test_BD_RotFrame_GateAndNegControl(error)
    call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
 
    nx = m%Jac%Nx; ny = m%Jac%Ny
-   allocate(x_op_raw(nx), x_op_chk(nx), dx_op_raw(nx), dx_op_chk(nx))
    allocate(x_B_pos(nx), x_B_neg(nx), dx_pos(nx), dx_neg(nx), y_pos(ny), y_neg(ny), dXdx_fd(nx, nx))
 
-   ! Case A: VF_Linearize cleared (tight-coupling solver mode) -> BD_TransformOP is exact no-op
+   ! Case A: VF_Linearize cleared, VF_RotFrame set (tight-coupling solver mode with RotStates=True)
    do i = 1, size(InitOut%Vars%x)
       call MV_ClearFlags(InitOut%Vars%x(i), VF_Linearize)
    end do
-   call BD_VarsPackContState(InitOut%Vars, x, x_op_raw)
-   x_op_chk = x_op_raw
-   call BD_TransformOP(InitOut%Vars, u, p, x, OtherState, x_op=x_op_chk)
-   call check(error, maxval(abs(x_op_chk - x_op_raw)) == 0.0_R8Ki, 'Solver gate leaked x_op')
-   if (allocated(error)) return
-   allocate(dqdt_ref(6, p%node_total))
-   dqdt_ref = x%dqdt
-   call BD_InvTransformOP(InitOut%Vars, u, p, x, OtherState)
-   call check(error, maxval(abs(x%dqdt - dqdt_ref)) == 0.0_R8Ki, 'Solver gate leaked BD_InvTransformOP')
-   if (allocated(error)) return
-
-   call BD_CalcContStateDeriv(0.0_DbKi, u, p, x, xd, z, OtherState, m, m%dxdt_lin, errstat, errmsg)
-   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
-   call BD_VarsPackContStateDeriv(InitOut%Vars, m%dxdt_lin, dx_op_raw)
-   dx_op_chk = dx_op_raw
-   call BD_TransformOP(InitOut%Vars, u, p, x, OtherState, dx_op=dx_op_chk)
-   call check(error, maxval(abs(dx_op_chk - dx_op_raw)) == 0.0_R8Ki, 'Solver gate leaked dx_op')
-   if (allocated(error)) return
-
    call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
                               dYdx=dYdx_raw, dXdx=dXdx_raw)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+   call BD_JacobianPInput(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                          dYdu=dYdu_raw, dXdu=dXdu_raw)
    call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
 
    ! Negative control: raw dXdx MUST fail outer rotating-frame FD by O(|omega|)
@@ -873,29 +1059,21 @@ subroutine test_BD_RotFrame_GateAndNegControl(error)
    call check(error, raw_diff_max > 1.5_R8Ki * norm2(real(u%RootMotion%RotationVel(:,1), R8Ki)), &
               'Negative control failed: raw dXdx matched rotating FD'); if (allocated(error)) return
 
-   ! Case B: VF_Linearize set, VF_RotFrame cleared (RotStates=False mode) -> exact no-op
+   ! Case B: VF_Linearize cleared, VF_RotFrame cleared (tight-coupling solver mode with RotStates=False)
    do i = 1, size(InitOut%Vars%x)
-      call MV_SetFlags(InitOut%Vars%x(i), VF_Linearize)
       call MV_ClearFlags(InitOut%Vars%x(i), VF_RotFrame)
    end do
-   x_op_chk = x_op_raw
-   dx_op_chk = dx_op_raw
-   call BD_TransformOP(InitOut%Vars, u, p, x, OtherState, x_op=x_op_chk, dx_op=dx_op_chk)
-   call check(error, maxval(abs(x_op_chk - x_op_raw)) == 0.0_R8Ki, 'RotStates=F leaked x_op')
-   if (allocated(error)) return
-   call check(error, maxval(abs(dx_op_chk - dx_op_raw)) == 0.0_R8Ki, 'RotStates=F leaked dx_op')
-   if (allocated(error)) return
-   dqdt_ref = x%dqdt
-   call BD_InvTransformOP(InitOut%Vars, u, p, x, OtherState)
-   call check(error, maxval(abs(x%dqdt - dqdt_ref)) == 0.0_R8Ki, 'RotStates=F leaked BD_InvTransformOP')
-   if (allocated(error)) return
-
    call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
                               dYdx=dYdx_chk, dXdx=dXdx_chk)
-   call check(error, maxval(abs(dXdx_chk - dXdx_raw)) == 0.0_R8Ki, 'RotStates=F leaked dXdx')
-   if (allocated(error)) return
-   call check(error, maxval(abs(dYdx_chk - dYdx_raw)) == 0.0_R8Ki, 'RotStates=F leaked dYdx')
-   if (allocated(error)) return
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+   call BD_JacobianPInput(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, &
+                          dYdu=dYdu_chk, dXdu=dXdu_chk)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   call check(error, maxval(abs(dXdx_chk - dXdx_raw)) == 0.0_R8Ki, 'Solver gate leaked dXdx (RotStates=F)'); if (allocated(error)) return
+   call check(error, maxval(abs(dYdx_chk - dYdx_raw)) == 0.0_R8Ki, 'Solver gate leaked dYdx (RotStates=F)'); if (allocated(error)) return
+   call check(error, maxval(abs(dXdu_chk - dXdu_raw)) == 0.0_R8Ki, 'Solver gate leaked dXdu (RotStates=F)'); if (allocated(error)) return
+   call check(error, maxval(abs(dYdu_chk - dYdu_raw)) == 0.0_R8Ki, 'Solver gate leaked dYdu (RotStates=F)'); if (allocated(error)) return
 
    call BD_DestroyInitOutput(InitOut, errstat, errmsg)
    call BD_End(u, p, x, xd, z, OtherState, y, m, errstat, errmsg)
