@@ -27,7 +27,7 @@ module test_awae_readmask
 ! sampling-disk half-width is R = C_ScaleDiam*D_wake. Masks are (0:20, 0:10).
 
 use testdrive, only: new_unittest, unittest_type, error_type, check
-use AWAE, only: ComputeReadMask
+use AWAE, only: ComputeReadMask, OutPtStencil
 use AWAE_Types
 use NWTC_Library
 
@@ -48,7 +48,9 @@ subroutine test_awae_readmask_suite(testsuite)
                new_unittest("active_chunk_plus_margin", test_chunk_only), &
                new_unittest("separate_chunks_skip_the_gap", test_separate_chunks), &
                new_unittest("sampling_disk_beyond_chunks", test_disk_beyond_chunks), &
-               new_unittest("plane_outside_domain_marks_nothing", test_plane_outside) &
+               new_unittest("plane_outside_domain_marks_nothing", test_plane_outside), &
+               new_unittest("output_point_stencil_is_read", test_output_point), &
+               new_unittest("output_point_stencil_clipped_to_grid", test_output_point_stencil) &
                ]
 end subroutine
 
@@ -187,6 +189,39 @@ subroutine test_plane_outside(error)
    u%D_wake(0,1)    = 10.0_ReKi
    call ComputeReadMask(p, u, m)
    call check_mask(error, m, .false., reshape([14,4,20,10], [4,1]))
+end subroutine
+
+! A wind-velocity output point far from the active chunk (2,1): its stencil cells are read as well.
+! Point (173, 82) m on a 10 m grid -> cells X 17-18, Y 8-9.
+subroutine test_output_point(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(AWAE_ParameterType) :: p
+   type(AWAE_InputType)     :: u
+   type(AWAE_MiscVarType)   :: m
+   call setup(p, u, m)
+   m%LowResChunkHasWake(2) = .true.
+   allocate(p%OutPtCellLo(2,1), p%OutPtCellHi(2,1))
+   call OutPtStencil([173.0_ReKi, 82.0_ReKi], p%LowRes%oXYZ(1:2), p%LowRes%dXYZ(1:2), p%LowRes%nXYZ(1:2), &
+                     p%OutPtCellLo(:,1), p%OutPtCellHi(:,1))
+   call ComputeReadMask(p, u, m)
+   call check_mask(error, m, .false., reshape([4,0,11,6, 17,8,18,9], [4,2]))
+end subroutine
+
+! Stencil of a point: the cell holding it and the next one up, clamped to the grid like TrilinearInterpRegGrid
+subroutine test_output_point_stencil(error)
+   type(error_type), allocatable, intent(out) :: error
+   real(ReKi),     parameter :: o(2) = [100.0_ReKi, -50.0_ReKi], d(2) = [10.0_ReKi, 5.0_ReKi]
+   integer(IntKi), parameter :: n(2) = [21, 11]
+   integer(IntKi) :: lo(2), hi(2)
+   ! interior point: X (137-100)/10 = 3.7 -> 3,4;  Y (-38+50)/5 = 2.4 -> 2,3
+   call OutPtStencil([137.0_ReKi, -38.0_ReKi], o, d, n, lo, hi)
+   call check(error, all(lo == [3,2]) .and. all(hi == [4,3]), "interior stencil"); if (allocated(error)) return
+   ! on the last grid line in X, below the grid in Y
+   call OutPtStencil([300.0_ReKi, -80.0_ReKi], o, d, n, lo, hi)
+   call check(error, all(lo == [20,0]) .and. all(hi == [20,1]), "last line / below grid"); if (allocated(error)) return
+   ! beyond the grid in both directions
+   call OutPtStencil([999.0_ReKi, 999.0_ReKi], o, d, n, lo, hi)
+   call check(error, all(lo == [20,10]) .and. all(hi == [20,10]), "beyond grid")
 end subroutine
 
 end module

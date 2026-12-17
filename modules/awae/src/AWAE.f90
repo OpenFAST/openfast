@@ -51,6 +51,7 @@ module AWAE
    public :: AWAE_Init                           ! Initialization routine
    public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
    public :: ComputeReadMask                     ! Low-res cells to read for partial AMReX reads (public for unit testing)
+   public :: OutPtStencil                        ! Low-res cells sampled by a wind-velocity output point (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
@@ -1060,6 +1061,13 @@ subroutine ComputeReadMask(p, u, m)
       end do
    end do
 
+   ! (c) interpolation stencils of the wind-velocity output points (WVAmb*/WVDis* channels of FAST.Farm)
+   if (allocated(p%OutPtCellLo)) then
+      do c = 1, size(p%OutPtCellLo, 2)
+         call MarkCells(p%OutPtCellLo(:,c), p%OutPtCellHi(:,c))
+      end do
+   end if
+
 contains
 
    !> Mark cells lo..hi (0-based), clipped to the domain; nothing if the range lies outside it
@@ -1073,6 +1081,21 @@ contains
    end subroutine
 
 end subroutine ComputeReadMask
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Low-res X-Y cells (0-based) of the trilinear interpolation stencil of a point, as sampled by TrilinearInterpRegGrid in
+!! FAST.Farm: the cell holding the point (clamped to the grid) and its upper neighbor (none on the last grid line).
+pure subroutine OutPtStencil(PtXY, oXY, dXY, nXY, CellLo, CellHi)
+   real(ReKi),     intent(in   ) :: PtXY(2)      !< Global X-Y position of the point
+   real(ReKi),     intent(in   ) :: oXY(2)       !< Low-res grid origin
+   real(ReKi),     intent(in   ) :: dXY(2)       !< Low-res grid spacing
+   integer(IntKi), intent(in   ) :: nXY(2)       !< Low-res grid point counts
+   integer(IntKi), intent(  out) :: CellLo(2)    !< Lowest cell of the stencil
+   integer(IntKi), intent(  out) :: CellHi(2)    !< Highest cell of the stencil
+
+   CellLo = min(max(floor((PtXY - oXY) / dXY), 0), nXY - 1)
+   CellHi = min(CellLo + 1, nXY - 1)
+end subroutine OutPtStencil
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Loop over each point of the high resolution ambient wind to compute:
@@ -1277,6 +1300,7 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
 
    character(1024)                               :: rootDir, baseName, OutFileVTKDir, OutFileVTKwakeDir ! Simulation root dir, basename for outputs
    integer(IntKi)                                :: i,j,nt,c      ! loop counter
+   integer(IntKi)                                :: nOutPts       ! number of wind-velocity output points
    real(ReKi)                                    :: gridLoc       ! Location of requested output slice in grid coordinates [0,sz-1]
    integer(IntKi)                                :: errStat2      ! temporary error status of the operation
    character(ErrMsgLen)                          :: errMsg2       ! temporary error message
@@ -1407,6 +1431,16 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! This will establish certain parameters as well as all of the initialization outputs
    ! Populates p%LowRes and p%HighRes grid information
    call AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat2, errMsg2); if(Failed()) return;
+
+   ! Low-res cells sampled by the FAST.Farm wind-velocity output points (WVAmb*/WVDis* channels). A partial low-res read
+   ! must always include them, wake or no wake, or those channels would be NaN. The cell range is that of the trilinear
+   ! stencil used by Farm_WriteOutput (TrilinearInterpRegGrid): the cell holding the point and its upper neighbor.
+   nOutPts = 0
+   if (allocated(InitInp%WindVelXYZ)) nOutPts = size(InitInp%WindVelXYZ, 2)
+   allocate(p%OutPtCellLo(2,nOutPts), p%OutPtCellHi(2,nOutPts), stat=ErrStat2);  if (Failed0('Could not allocate memory for p%OutPtCellLo/Hi')) return
+   do i = 1, nOutPts
+      call OutPtStencil(InitInp%WindVelXYZ(1:2,i), p%LowRes%oXYZ(1:2), p%LowRes%dXYZ(1:2), p%LowRes%nXYZ(1:2), p%OutPtCellLo(:,i), p%OutPtCellHi(:,i))
+   end do
 
    ! --------------------------------------------------------------------------------
    ! --- Initialize states 

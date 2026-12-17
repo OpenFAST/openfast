@@ -82,6 +82,7 @@ typedef   ^ InitInputType  IntKi              n_high_low       -  - -   "Number 
 typedef   ^ InitInputType  IntKi              NumDT            -  - -   "Number of low-resolution (FAST.Farm driver/glue code) time steps" -
 typedef   ^ InitInputType  IntKi              MaxPlanes        -  - -   "Maximum number of wake planes downwind of the rotor where the wake is propagated [>=2]" -
 typedef  ^  InitInputType  CHARACTER(1024)    OutFileRoot      -  - -   "The root name derived from the primary FAST.Farm input file" -
+typedef  ^  InitInputType  ReKi               WindVelXYZ      {:}{:} - - "Global positions of the FAST.Farm wind-velocity output points (WindVelX/Y/Z), sampled from the low-res grids; dims (3, NWindVel)" m
 #wake added turbulence (WAT)
 typedef  ^            ^    Logical            WAT_Enabled      - .false. - "Is WAT enabled?" -
 typedef  ^  InitInputType  FlowFieldType     *WAT_FlowField    -  - -   "Pointer to the InflowWinds flow field data type" -
@@ -247,6 +248,8 @@ typedef  ^  ParameterType  IntKi            VTK_tWidthPlanes   -  0 -   "Number 
 typedef  ^  ParameterType  LOGICAL          WrPlanes           - .false. - "Write plane data out" -
 typedef  ^  ParameterType  Logical          WrAMReXBoxes       - .false. - "Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4)" -
 typedef  ^  ParameterType  Logical          WrWakeChunks       - .false. - "Write VTK wireframes of the low-res grid chunks in use (kd-tree flags) at each VTK output step" -
+typedef  ^  ParameterType  IntKi            OutPtCellLo       {:}{:} - - "Lowest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel)" -
+typedef  ^  ParameterType  IntKi            OutPtCellHi       {:}{:} - - "Highest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel)" -
 #typedef  ^  ParameterType  OutParmType      OutParam          {:} - -  "Names and units (and other characteristics) of all requested output parameters"      -
 #wake added turbulence
 typedef  ^  ParameterType  Logical          WAT_Enabled        -  - -   "Switch for turning on and off wake-added turbulence" -

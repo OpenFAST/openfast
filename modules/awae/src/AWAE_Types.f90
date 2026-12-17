@@ -102,6 +102,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NumDT = 0_IntKi      !< Number of low-resolution (FAST.Farm driver/glue code) time steps [-]
     INTEGER(IntKi)  :: MaxPlanes = 0_IntKi      !< Maximum number of wake planes downwind of the rotor where the wake is propagated [>=2] [-]
     CHARACTER(1024)  :: OutFileRoot      !< The root name derived from the primary FAST.Farm input file [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: WindVelXYZ      !< Global positions of the FAST.Farm wind-velocity output points (WindVelX/Y/Z), sampled from the low-res grids; dims (3, NWindVel) [m]
     LOGICAL  :: WAT_Enabled = .false.      !< Is WAT enabled? [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_InitInputType
@@ -268,6 +269,8 @@ IMPLICIT NONE
     LOGICAL  :: WrPlanes = .false.      !< Write plane data out [-]
     LOGICAL  :: WrAMReXBoxes = .false.      !< Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4) [-]
     LOGICAL  :: WrWakeChunks = .false.      !< Write VTK wireframes of the low-res grid chunks in use (kd-tree flags) at each VTK output step [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: OutPtCellLo      !< Lowest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel) [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: OutPtCellHi      !< Highest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel) [-]
     LOGICAL  :: WAT_Enabled = .false.      !< Switch for turning on and off wake-added turbulence [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_ParameterType
@@ -727,7 +730,7 @@ subroutine AWAE_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrS
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)                  :: LB(0), UB(0)
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_CopyInitInput'
@@ -740,6 +743,18 @@ subroutine AWAE_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrS
    DstInitInputData%NumDT = SrcInitInputData%NumDT
    DstInitInputData%MaxPlanes = SrcInitInputData%MaxPlanes
    DstInitInputData%OutFileRoot = SrcInitInputData%OutFileRoot
+   if (allocated(SrcInitInputData%WindVelXYZ)) then
+      LB(1:2) = lbound(SrcInitInputData%WindVelXYZ)
+      UB(1:2) = ubound(SrcInitInputData%WindVelXYZ)
+      if (.not. allocated(DstInitInputData%WindVelXYZ)) then
+         allocate(DstInitInputData%WindVelXYZ(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitInputData%WindVelXYZ.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInitInputData%WindVelXYZ = SrcInitInputData%WindVelXYZ
+   end if
    DstInitInputData%WAT_Enabled = SrcInitInputData%WAT_Enabled
    DstInitInputData%WAT_FlowField => SrcInitInputData%WAT_FlowField
 end subroutine
@@ -755,6 +770,9 @@ subroutine AWAE_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
    ErrMsg  = ''
    call AWAE_DestroyInputFileType(InitInputData%InputFileData, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitInputData%WindVelXYZ)) then
+      deallocate(InitInputData%WindVelXYZ)
+   end if
    nullify(InitInputData%WAT_FlowField)
 end subroutine
 
@@ -769,6 +787,7 @@ subroutine AWAE_PackInitInput(RF, Indata)
    call RegPack(RF, InData%NumDT)
    call RegPack(RF, InData%MaxPlanes)
    call RegPack(RF, InData%OutFileRoot)
+   call RegPackAlloc(RF, InData%WindVelXYZ)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -784,7 +803,7 @@ subroutine AWAE_UnPackInitInput(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(AWAE_InitInputType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'AWAE_UnPackInitInput'
-   integer(B4Ki)   :: LB(0), UB(0)
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    integer(B8Ki)   :: PtrIdx
@@ -795,6 +814,7 @@ subroutine AWAE_UnPackInitInput(RF, OutData)
    call RegUnpack(RF, OutData%NumDT); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%MaxPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutFileRoot); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%WindVelXYZ); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
@@ -2079,8 +2099,8 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_CopyParam'
@@ -2274,6 +2294,30 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%WrPlanes = SrcParamData%WrPlanes
    DstParamData%WrAMReXBoxes = SrcParamData%WrAMReXBoxes
    DstParamData%WrWakeChunks = SrcParamData%WrWakeChunks
+   if (allocated(SrcParamData%OutPtCellLo)) then
+      LB(1:2) = lbound(SrcParamData%OutPtCellLo)
+      UB(1:2) = ubound(SrcParamData%OutPtCellLo)
+      if (.not. allocated(DstParamData%OutPtCellLo)) then
+         allocate(DstParamData%OutPtCellLo(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%OutPtCellLo.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%OutPtCellLo = SrcParamData%OutPtCellLo
+   end if
+   if (allocated(SrcParamData%OutPtCellHi)) then
+      LB(1:2) = lbound(SrcParamData%OutPtCellHi)
+      UB(1:2) = ubound(SrcParamData%OutPtCellHi)
+      if (.not. allocated(DstParamData%OutPtCellHi)) then
+         allocate(DstParamData%OutPtCellHi(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%OutPtCellHi.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%OutPtCellHi = SrcParamData%OutPtCellHi
+   end if
    DstParamData%WAT_Enabled = SrcParamData%WAT_Enabled
    DstParamData%WAT_FlowField => SrcParamData%WAT_FlowField
 end subroutine
@@ -2282,8 +2326,8 @@ subroutine AWAE_DestroyParam(ParamData, ErrStat, ErrMsg)
    type(AWAE_ParameterType), intent(inout) :: ParamData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_DestroyParam'
@@ -2339,6 +2383,12 @@ subroutine AWAE_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%OutDisWindYvalid)) then
       deallocate(ParamData%OutDisWindYvalid)
    end if
+   if (allocated(ParamData%OutPtCellLo)) then
+      deallocate(ParamData%OutPtCellLo)
+   end if
+   if (allocated(ParamData%OutPtCellHi)) then
+      deallocate(ParamData%OutPtCellHi)
+   end if
    nullify(ParamData%WAT_FlowField)
 end subroutine
 
@@ -2346,8 +2396,8 @@ subroutine AWAE_PackParam(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(AWAE_ParameterType), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'AWAE_PackParam'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    logical         :: PtrInIndex
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%WindFilePath)
@@ -2412,6 +2462,8 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPack(RF, InData%WrPlanes)
    call RegPack(RF, InData%WrAMReXBoxes)
    call RegPack(RF, InData%WrWakeChunks)
+   call RegPackAlloc(RF, InData%OutPtCellLo)
+   call RegPackAlloc(RF, InData%OutPtCellHi)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -2427,8 +2479,8 @@ subroutine AWAE_UnPackParam(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(AWAE_ParameterType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'AWAE_UnPackParam'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    integer(B8Ki)   :: PtrIdx
@@ -2504,6 +2556,8 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%WrPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrAMReXBoxes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrWakeChunks); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%OutPtCellLo); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%OutPtCellHi); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return

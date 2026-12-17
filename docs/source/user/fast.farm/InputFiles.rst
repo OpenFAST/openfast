@@ -1208,7 +1208,10 @@ for **Mod_AmbWind** = 2 or 3.
 4, FAST.Farm reads only the part of each low-resolution plot file that the
 wakes need at that time step. Before each read, it marks the low-resolution
 grid chunks that a wake plane reaches and the sampling region around each
-wake plane (in *X* and *Y*, plus one grid cell). It then reads only the AMReX
+wake plane (in *X* and *Y*, plus one grid cell). The grid cells around each
+wind-velocity output point (**WindVelX**, **WindVelY**, **WindVelZ**) are
+always marked, so those outputs are available wherever the points are. It then
+reads only the AMReX
 boxes that overlap a marked area, over the full height of the domain; chunks
 without wakes, anywhere in the domain, are skipped. The full domain is read
 only when the wakes reach every chunk (or no chunk). At initialization, the
