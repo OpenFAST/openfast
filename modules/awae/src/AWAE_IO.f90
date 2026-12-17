@@ -37,6 +37,7 @@ MODULE AWAE_IO
     
    public :: AWAE_IO_InitGridInfo
    public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
+   public :: AMReXStartTimesDiffer
 
    interface
       subroutine ReadVTK_inflow_info(FileName, Desc, dims, origin, gridSpacing, vecLabel, values, read_values, err_stat, err_msg) BIND(C,name='ReadVTK_inflow_info')     
@@ -324,6 +325,15 @@ subroutine flatCartGridCoordinates(Origin, n, d, GridP)
       end do
    end do
 end subroutine flatCartGridCoordinates
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Do the starting simulation times of two AMReX sub-volumes differ? Uses the tolerance with which the AMReX reader
+!! matches header times to time steps (amrex_find_subvols): 1e-9 relative, and at least 1e-6 s.
+pure logical function AMReXStartTimesDiffer(TimeRef, Time)
+   real(DbKi), intent(in) :: TimeRef   !< Starting time of the reference (low-resolution) sub-volume (s)
+   real(DbKi), intent(in) :: Time      !< Starting time of the sub-volume to check (s)
+   AMReXStartTimesDiffer = abs(Time - TimeRef) > max(1.0e-6_DbKi, 1.0e-9_DbKi*(abs(TimeRef) + abs(Time)))
+end function AMReXStartTimesDiffer
+
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> Initialize low and high res grid from VTK or InflowWind 
 !! Set grid points, perform sanity checks
@@ -346,6 +356,7 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
    real(ReKi)                                 :: gridSpacing(3)       ! spacing between grid points in each of the 3 directions (dX,dY,dZ)
    real(ReKi)                                 :: gridSpacingWAT(3)    ! 
    real(DbKi)                                 :: Time 
+   real(DbKi)                                 :: TimeLow              ! simulation time of the starting low-res AMReX directory
    character(1024)                            :: FileName             ! Name of output file     
    character(1024)                            :: desc                 ! Line describing the contents of the file
    character(1024)                            :: vecLabel             ! descriptor of the vector data
@@ -405,6 +416,7 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
       FileName = trim(p%WindFilePath)//"_0_"//p%DirStartIndex
       call amrex_read_header(FileName, Time, dims, gridSpacing, origin, ErrStat2, ErrMsg2)
       if (Failed()) return
+      TimeLow = Time    ! reference starting time for the high-resolution sub-volumes
 
       ! Build the time step -> directory index table for the low-resolution sub-volume
       call amrex_find_subvols(p%WindFilePath, 0, p%dt_low, p%NumDT, trim(p%DirStartIndex), &
@@ -608,6 +620,18 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
          FileName = trim(p%WindFilePath)//"_"//trim(Num2LStr(nt))//"_"//p%DirStartIndex
          call amrex_read_header(FileName, Time, dims, gridSpacing, origin, ErrStat2, ErrMsg2)
          if (Failed()) return
+
+         ! Every sub-volume starts from the same directory index, so every starting directory must hold the same
+         ! simulation time as the low-resolution one. The directory tables below are built from times relative to each
+         ! sub-volume's own start, so without this check sub-volumes offset in time by a constant would pass and wind
+         ! from different instants would be combined.
+         if (AMReXStartTimesDiffer(TimeLow, Time)) then
+            call SetErrStat(ErrID_Fatal, "the starting directory of high-resolution AMReX sub-volume "//trim(Num2LStr(nt))// &
+                            " ('"//trim(FileName)//"') is at simulation time "//trim(Num2LStr(Time))// &
+                            " s, but the starting low-resolution directory is at "//trim(Num2LStr(TimeLow))// &
+                            " s. All sub-volumes must be output at the same times.", ErrStat, ErrMsg, RoutineName)
+            return
+         end if
 
          ! Number of high-resolution time slices actually read by AWAE_UpdateStates:
          ! indices n*n_high_low + i_hl for n = 0..NumDT-1 and i_hl = 0..n_high_low, where

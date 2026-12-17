@@ -22,7 +22,7 @@ module test_AMReX_reader
    use NWTC_Library
    use amrex_utils
    use AWAE_Types, only: AWAE_ParameterType
-   use AWAE_IO, only: ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
+   use AWAE_IO, only: ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout, AMReXStartTimesDiffer
  
    implicit none
 
@@ -64,7 +64,8 @@ contains
                   new_unittest("AMReX_test_ReadWindAMReX_Partial_lookup", AMReX_test_ReadWindAMReX_Partial_lookup), &
                   new_unittest("AMReX_test_box_layout", AMReX_test_box_layout), &
                   new_unittest("AMReX_test_box_layout_wrong_dims", AMReX_test_box_layout_wrong_dims), &
-                  new_unittest("AMReX_test_AMReXBoxLayout_lookup", AMReX_test_AMReXBoxLayout_lookup) &
+                  new_unittest("AMReX_test_AMReXBoxLayout_lookup", AMReX_test_AMReXBoxLayout_lookup), &
+                  new_unittest("AMReX_test_start_times_differ", AMReX_test_start_times_differ) &
                   ]
    end subroutine
 
@@ -1020,6 +1021,17 @@ contains
       call check(error, index(ErrMsg, "time step 1") > 0, .true., &
                  more="message should name the missing step: "//trim(ErrMsg)); if (allocated(error)) return
 
+   end subroutine
+
+   ! Starting times of the low- and high-resolution sub-volumes must agree: sub-volumes offset by a constant
+   ! (0 s and 10 s) have matching relative tables and would otherwise be combined
+   subroutine AMReX_test_start_times_differ(error)
+      type(error_type), allocatable, intent(out) :: error
+      call check(error, AMReXStartTimesDiffer(0.0_DbKi, 10.0_DbKi), .true., more="0 s and 10 s"); if (allocated(error)) return
+      call check(error, AMReXStartTimesDiffer(15000.0_DbKi, 15000.1_DbKi), .true., more="0.1 s apart"); if (allocated(error)) return
+      call check(error, AMReXStartTimesDiffer(0.0_DbKi, 0.0_DbKi), .false., more="equal times"); if (allocated(error)) return
+      ! round-off in the plotfile header time is not a difference
+      call check(error, AMReXStartTimesDiffer(15000.0_DbKi, 15000.0_DbKi + 1.0e-7_DbKi), .false., more="round-off")
    end subroutine
 
 end module
