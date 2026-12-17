@@ -4,6 +4,7 @@ use testdrive, only: run_testsuite, new_testsuite, testsuite_type
 use test_awae_planeoutofdomain, only: test_awae_planeoutofdomain_suite
 use test_awae_readmask, only: test_awae_readmask_suite
 use test_awae_amrexboxes, only: test_awae_amrexboxes_suite
+use test_awae_interpplanes, only: test_awae_interpplanes_suite
 use NWTC_Num
 
 implicit none
@@ -18,7 +19,8 @@ call SetConstants()
 testsuites = [ &
              new_testsuite("AWAE_WakePlaneOutOfDomain", test_awae_planeoutofdomain_suite), &
              new_testsuite("AWAE_ComputeReadMask", test_awae_readmask_suite), &
-             new_testsuite("AWAE_AMReXBoxes", test_awae_amrexboxes_suite) &
+             new_testsuite("AWAE_AMReXBoxes", test_awae_amrexboxes_suite), &
+             new_testsuite("AWAE_InterpPlanes2Point", test_awae_interpplanes_suite) &
              ]
 
 do is = 1, size(testsuites)

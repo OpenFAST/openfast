@@ -52,6 +52,7 @@ module AWAE
    public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
    public :: ComputeReadMask                     ! Low-res cells to read for partial AMReX reads (public for unit testing)
    public :: OutPtStencil                        ! Low-res cells sampled by a wind-velocity output point (public for unit testing)
+   public :: interp_planes_2_point               ! Wake volumes of a turbine containing a point (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
@@ -299,8 +300,8 @@ subroutine interp_planes_2_point(u, p, m, GridP, iWT, maxPln, &
          y_tmp_plane =  yHat_plane(1)*r_vec_plane(1) + yHat_plane(2)*r_vec_plane(2) + yHat_plane(3)*r_vec_plane(3)
          z_tmp_plane =  zHat_plane(1)*r_vec_plane(1) + zHat_plane(2)*r_vec_plane(2) + zHat_plane(3)*r_vec_plane(3)
 
-         ! test if the point is within finite-difference grid
-         if ( (abs(y_tmp_plane) <= p%y(p%numRadii-1)).and.(abs(z_tmp_plane) <= p%z(p%numRadii-1)) ) then 
+         ! test if the point is within finite-difference grid (and there is room left to store another wake)
+         if ( (abs(y_tmp_plane) <= p%y(p%numRadii-1)).and.(abs(z_tmp_plane) <= p%z(p%numRadii-1)) .and. iw < size(wk_V,2) ) then 
             ! Increment number of wakes contributing to current grid point
             iw = iw + 1
 
@@ -325,8 +326,11 @@ subroutine interp_planes_2_point(u, p, m, GridP, iWT, maxPln, &
 
          end if  ! if the point is within radial finite-difference grid
 
-         ! Return from function because bounding planes were found
-         return
+         ! Keep searching: wake planes may pass one another (they are no longer merged when one overtakes another inside
+         ! the domain), and a wake may fold back over its own path, so more than one wake volume of this turbine can
+         ! contain the point. Each one that does is stored as a separate wake and combined with the others by
+         ! mergeWakeVel, like overlapping wakes of different turbines. A volume whose endcaps bracket the point but whose
+         ! footprint misses it contributes nothing and must not hide a later volume that does contain the point.
 
       end if  ! if the point is within the endcaps of the wake volume
    end do     ! np = 0, p%NumPlanes-2
