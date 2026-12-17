@@ -363,6 +363,10 @@ CONTAINS
    
       N = Rod%N
 
+      ! The Rod axis that goes with r6, so that the attached lines get the orientation of this call and not the
+      ! one left by the previous call (a zero-length Rod replaces it with its equilibrium orientation below)
+      Rod%q = Rod%r6(4:6)
+
       ! from state values, set positions of end nodes 
       ! end A
       Rod%r(:,0)  = Rod%r6(1:3)  ! positions

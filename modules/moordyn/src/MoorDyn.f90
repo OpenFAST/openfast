@@ -2060,6 +2060,13 @@ CONTAINS
                            return                     
                         endif 
 
+                        ! a line end can be detached only once
+                        if (any(m%FailList(l)%lineIDs(1:il-1) == TempIDnums(il))) then
+                           CALL SetErrStat( ErrID_Fatal, ' Line '//TRIM(Int2LStr(TempIDnums(il)))//' is listed more than once in line failure '//trim(Num2LStr(l))//'.', ErrStat, ErrMsg, RoutineName )
+                           CALL CleanUp()
+                           return
+                        endif
+
                         ! check whether line is attached to fail point at fairlead or anchor and assing line tops
                         if (m%FailList(l)%isRod == 0) then ! point
 
@@ -2148,8 +2155,11 @@ CONTAINS
                   endif
                enddo 
                ! Two failures at the same attachment cannot detach the same line: a line end can be detached only once
+               ! (a failure that is ignored never detaches a line)
                DO l = 1,p%nFails
+                  if (m%FailList(l)%failStatus == 2) cycle
                   DO K = l+1,p%nFails
+                     if (m%FailList(K)%failStatus == 2) cycle
                      if ((m%FailList(l)%attachID == m%FailList(K)%attachID) .AND. (m%FailList(l)%isRod == m%FailList(K)%isRod)) then
                         DO il = 1, m%FailList(l)%nLinesToDetach
                            DO iil = 1, m%FailList(K)%nLinesToDetach
@@ -4110,6 +4120,13 @@ CONTAINS
       END DO
 
 
+      ! give Lines latest state variable values for internal nodes
+      ! (before the kinematics of the other objects are set: a zero-length Rod gets its orientation from the
+      !  end segments of its lines, which must be those of the current states)
+      DO l = 1,p%nLines
+         CALL Line_SetState(m%LineList(l), x%states(m%LineStateIs1(l):m%LineStateIsN(l)), t, m)
+      END DO
+
       ! call ground body to update all the fixed things...
       !GroundBody->updateFairlead( t );                  <<<< manually set anchored point stuff for now here
       r6_in = 0.0_DbKi
@@ -4272,11 +4289,6 @@ CONTAINS
          CALL Point_SetState(m%PointList(m%FreePointIs(l)), x%states(m%PointStateIs1(l):m%PointStateIsN(l)), t, m)
       END DO
       
-      ! give Lines latest state variable values for internal nodes
-      DO l = 1,p%nLines
-         CALL Line_SetState(m%LineList(l), x%states(m%LineStateIs1(l):m%LineStateIsN(l)), t, m)
-      END DO
-
       ! calculate dynamics of free objects (will also calculate forces (doRHS()) from any child/dependent objects)...
          
       ! calculate line dynamics (and calculate line forces and masses attributed to points)
