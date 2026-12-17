@@ -28,10 +28,17 @@ Summary File
 If **SumPrint** = TRUE in the FAST.Farm primary input file, FAST.Farm
 will generate a summary file with the naming convention of
 <*RootName.sum*>. This file summarizes key information about the wind
-farm model, including the wind turbine locations and OpenFAST primary
-input files; wake dynamics finite-difference grid and parameters; time
-steps of the various model components; and the name units and order of
-the outputs that have been selected.
+farm model, including the ambient wind model; the low-resolution domain
+and the high-resolution domain of each turbine (origin, number of grid
+points, spacing, and size); the low-resolution grid chunks and
+high-resolution search volumes used to find which grid points each wake
+affects; the wind turbine locations and OpenFAST primary input files;
+wake dynamics finite-difference grid and parameters; time steps of the
+various model components; and the name units and order of the outputs
+that have been selected. For AMReX precursor data (**Mod_AmbWind** = 4),
+it also lists the start directory index, the number of low- and
+high-resolution time steps with their first and last directory indices,
+and whether partial reading of the low-resolution domain is on.
 
 .. _FF:Output:Vis:
 
@@ -77,6 +84,35 @@ input file. Note that the full high-resolution disturbed wind data
 output files are not output at a frame rate of :math:`1/`\ **DT_High**,
 but are only output every **WrDisDT** seconds.
 
+With AMReX precursor data (**Mod_AmbWind** = 4), FAST.Farm reads only the
+parts of the low-resolution domain that the wakes need (see
+:numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values in parts that
+were not read are written as NaN. Some ParaView readers may not handle NaN values.
+
+At each visualization output step, FAST.Farm also writes
+*<RootName>.Low.AMReXBoxes.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
+together with the ParaView series file *<RootName>.Low.AMReXBoxes.vtk.series*.
+Each file is a wireframe that outlines, at the cell faces, the AMReX boxes of
+the low-resolution plotfile that were read for that step. The cell data
+*BoxIndex* on the outline of each box is the index of the box in
+*Level_0/Cell_H* of the plotfile (counting from zero); the *FabOnDisk* lines of
+*Cell_H*, in the same order, name the *Level_0/Cell_D_** file that holds each
+box. On steps where the full domain is read, all
+boxes are shown. Parts of the low-resolution domain outside the outlined boxes
+are the NaN values described above.
+
+At each visualization output step, FAST.Farm also writes
+*<RootName>.Low.WakeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
+together with the ParaView series file *<RootName>.Low.WakeChunks.vtk.series*,
+for any ambient wind source. FAST.Farm divides the low-resolution domain into
+chunks in X and Y, each spanning the full height, and computes the wake effects
+only in the chunks that a wake plane can reach at that step. Each file is a
+wireframe that outlines, at the cell faces, the chunks in use for that step.
+The cell data *ChunkIndex* is the chunk number (counting from one), and
+*ChunkIX* and *ChunkIY* are the chunk's position in X and Y (counting from one).
+At steps with no chunk in use, the file contains no points. With AMReX
+precursor data, the low-resolution data read always includes the chunks in use.
+
 Each visualization output file follows the same VTK format used for the
 ambient wind data files for the high-fidelity precursor simulations. See
 :numref:`FF:AmbWindIfW` for details on the file format.
@@ -98,6 +134,8 @@ Wake dynamics Plane Files
 
 Setting the option **OutAllPlanes** to true in the main FAST.Farm input file
 will result in the wake planes of the Wake Dynamics module to be written.
+The same option also controls the wake-plane VTK output of the ambient wind and array
+effects module, written to the ``wakes`` subfolder of ``vtk_ff``.
 This option requires intensive writing to disk and will drastically slow down the simulation.
 The wake planes are written in VTK format, in the folder `vtk_ff_planes` at the root
 of the simulation directory.
