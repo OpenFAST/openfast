@@ -151,15 +151,42 @@ Outputs
 -------
 
 The write outputs are:
- -  "ADSpeed":    Actuator disk rotational speed               (rpm)   
- -  "ADTSR":      Actuator disk tip-speed ratio                (-)   
- -  "ADPitch":    Actuator-disk collective blade-pitch angle   (deg)   
+ -  "ADSpeed":    Actuator disk rotational speed               (rpm)
+ -  "ADTSR":      Actuator disk tip-speed ratio                (-)
+ -  "ADPitch":    Actuator-disk collective blade-pitch angle   (deg)
  -  "ADVWindx, ADVWindy, ADVWindz":    Actuator-disk-averaged wind velocity in the local coordinate system  (m/s)
+ -  "ADVWindxi, ADVWindyi, ADVWindzi": Actuator-disk-averaged wind velocity in the global coordinate system  (m/s)
  -  "ADSTVx, ADSTVy, ADSTVz":          Actuator-disk structural translational velocity in the local coordinate system  (m/s)
+ -  "ADSTVxi, ADSTVyi, ADSTVzi":       Actuator-disk structural translational velocity in the global coordinate system  (m/s)
  -  "ADVRel":     Actuator-disk-averaged relative wind speed    (m/s)
  -  "ADSkew":     Actuator-disk inflow-skew angle               (deg)
+ -  "ADYawErr":   Actuator-disk nacelle-yaw error               (deg)
  -  "ADCp, ADCt, ADCq":   Actuator-disk power, thrust, and torque coefficients  (-)
  -  "ADFx, ADFy, ADFz":   Actuator disk aerodynamic force loads in the local coordinate system (N)
+ -  "ADFxi, ADFyi, ADFzi":   Actuator disk aerodynamic force loads in the global coordinate system (N)
  -  "ADMx, ADMy, ADMz":   Actuator disk aerodynamic moment loads in the local coordinate system (N-m)
+ -  "ADMxi, ADMyi, ADMzi":   Actuator disk aerodynamic moment loads in the global coordinate system (N-m)
  -  "ADPower":   Actuator disk power   (W)
+
+The local coordinate system is aligned with the inflow skew, and is the system in which the
+force and moment coefficients of the aerodynamic table are defined:
+
+ -  x is along the rotor axis, pointing downwind.
+ -  y is in the rotor plane, opposite to the in-plane component of the disk-averaged relative
+    wind. ADVWindy - ADSTVy is therefore never positive.
+ -  z completes the right-handed system and is perpendicular to the relative wind, so
+    ADVWindz equals ADSTVz (zero for a stationary hub).
+
+When the relative wind is aligned with the rotor axis, y is horizontal and z is upward in the
+rotor plane. If the rotor axis is also vertical, so that the rotor plane is horizontal, z is
+taken perpendicular to both the rotor axis and the global Y axis, and y completes the system
+(y is then along global Y).
+
+ADYawErr is the angle about the global Z axis from the rotor axis to the disk-averaged relative
+wind, both projected onto the horizontal plane. It is the nacelle-yaw error passed to FAST.Farm.
+It is undefined, and reported as zero, when the rotor axis is vertical or the horizontal
+component of the relative wind is zero.
+
+AeroDisk runs with a vertical rotor axis, but FAST.Farm does not: its wake-deflection
+correction is undefined for a vertical rotor axis and stops with an error.
 
