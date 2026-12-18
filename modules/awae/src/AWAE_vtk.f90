@@ -691,7 +691,7 @@ end subroutine ChunkWireframes
 
 !> Write the low-res grid chunks in use at this step (m%LowResChunkHasWake, from the
 !! kd-tree search in AWAE_CalcOutput) as a wireframe to a VTK polydata file named
-!! .Low.WakeChunks.<Tstr>.vtk. A step with no chunk in use gives a file with no points.
+!! .Low.kdtreeChunks.<Tstr>.vtk. A step with no chunk in use gives a file with no points.
 subroutine Write_WakeChunks(p, m, t, Tstr, ErrStat, ErrMsg)
    type(AWAE_ParameterType), intent(in   ) :: p        !< AWAE parameters
    type(AWAE_MiscVarType),   intent(in   ) :: m        !< AWAE misc variables
@@ -711,7 +711,7 @@ subroutine Write_WakeChunks(p, m, t, Tstr, ErrStat, ErrMsg)
    call ChunkWireframes(p%LowRes%WakeChunks, m%LowResChunkHasWake, p%LowRes%nXYZ(3), p%LowRes%oXYZ, p%LowRes%dXYZ, &
                         Points, Lines, ChunkIndex, ChunkIX, ChunkIY)
 
-   FileName = trim(p%OutFileFFvtkRoot)//".Low.WakeChunks."//trim(Tstr)//".vtk"
+   FileName = trim(p%OutFileFFvtkRoot)//".Low.kdtreeChunks."//trim(Tstr)//".vtk"
    call vtk_misc_init(mvtk)
    if (vtk_new_ascii_file(FileName, "Low-resolution wake chunks in use ("//trim(Num2LStr(count(m%LowResChunkHasWake)))// &
                           " of "//trim(Num2LStr(size(p%LowRes%WakeChunks)))//") at time = "//trim(num2lstr(t))// &
@@ -729,7 +729,7 @@ end subroutine Write_WakeChunks
 
 !> Write a ParaView .vtk.series index file for low-res files written at every VTK
 !! output step and named <OutFileFFvtkRoot>.Low.<label>.<Tstr>.vtk
-!! (label = AMReXBoxes or WakeChunks).
+!! (label = AMReXBoxes or kdtreeChunks).
 subroutine Write_LowRes_Series(p, label)
    type(AWAE_ParameterType), intent(in) :: p          !< AWAE parameters
    character(*),             intent(in) :: label      !< File label, e.g. AMReXBoxes

@@ -1873,7 +1873,7 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
       end do
 
       if (p%WrAMReXBoxes) call Write_LowRes_Series(p, "AMReXBoxes")
-      if (p%WrWakeChunks) call Write_LowRes_Series(p, "WakeChunks")
+      if (p%WrWakeChunks) call Write_LowRes_Series(p, "kdtreeChunks")
 
       if (p%WrPlanes) then
          ! Write final ParaView .vtk.series files for wake planes

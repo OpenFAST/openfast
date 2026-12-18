@@ -102,8 +102,8 @@ boxes are shown. Parts of the low-resolution domain outside the outlined boxes
 are the NaN values described above.
 
 At each visualization output step, FAST.Farm also writes
-*<RootName>.Low.WakeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
-together with the ParaView series file *<RootName>.Low.WakeChunks.vtk.series*,
+*<RootName>.Low.kdtreeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
+together with the ParaView series file *<RootName>.Low.kdtreeChunks.vtk.series*,
 for any ambient wind source. FAST.Farm divides the low-resolution domain into
 chunks in X and Y, each spanning the full height, and computes the wake effects
 only in the chunks that a wake plane can reach at that step. Each file is a
