@@ -20,7 +20,7 @@ on:
       - '.github/scripts/check_tabs.sh'
 
   pull_request:
-    types: [opened, synchronize, edited, reopened]
+    types: [opened, synchronize, reopened]
 
 jobs:
   check-tabs:
