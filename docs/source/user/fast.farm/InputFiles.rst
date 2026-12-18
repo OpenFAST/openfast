@@ -1227,6 +1227,50 @@ low-resolution disturbed wind visualization output (see
 :numref:`FF:Output:Vis`). Whether partial reading is on is reported in the
 summary file.
 
+**Size of the low-resolution chunks and of the AMReX boxes.** Two separate
+partitions of the low-resolution domain in *X* and *Y* are involved, and
+neither is set in the FAST.Farm input file
+(:numref:`FF:AMReXChunks`):
+
+-  The *low-resolution chunks* are made by FAST.Farm at initialization, for
+   every ambient wind model. FAST.Farm computes the wake effects, and with
+   **Mod_AmbWind** = 4 marks the data to read, only in the chunks that a wake
+   plane can reach. The target chunk size in *X* and in *Y* is the largest
+   radius of the wake grid, **dr** (**NumRadii** - 1). In each direction, the
+   target is divided by the low-resolution grid spacing and rounded to a whole
+   number of grid points. The number of chunks is the number of
+   low-resolution grid points divided by that number, rounded up, and the grid
+   points are then shared evenly among the chunks. A chunk is therefore the
+   target size or slightly smaller, and chunks can differ by one grid point.
+   Chunks are not divided in *Z*. The chunks are listed in the summary file
+   (:numref:`FF:Output:Sum`).
+
+-  The *AMReX boxes* are the pieces in which the precursor wrote each plot
+   file (listed in its *Level_0/Cell_H* file). FAST.Farm does not choose
+   or change them: it reads whole boxes, so their size is set when the
+   precursor data is generated. The boxes read at each step can be written
+   for visualization (:numref:`FF:Output:Vis`).
+
+FAST.Farm reads every box that overlaps a marked area, so the boxes set how
+closely the data read can follow the chunks in use. With boxes smaller than
+the chunks, little more than the chunks in use is read. With boxes larger
+than the chunks, as in :numref:`FF:AMReXChunks`, whole boxes are read for a
+few chunks, and less is saved. The computationally best sizes of the chunks
+and of the boxes have not yet been studied.
+
+.. figure:: Pictures/FFarm_AMReXChunks.png
+   :alt: Top view of a low-resolution domain showing the low-resolution chunks and the AMReX boxes
+   :name: FF:AMReXChunks
+   :width: 100.0%
+
+   Top view of the low-resolution domain of a one-turbine example
+   (**dr** = 5 m, **NumRadii** = 40, 10-m grid spacing, 133 by 33 grid
+   points in *X* and *Y*) at one time step. FAST.Farm divided the domain into
+   7 by 2 chunks of 19 by 17 or 16 grid points; the precursor wrote it in
+   boxes of up to 27 by 17 cells, 5 by 2 in *X* and *Y* (in two layers in
+   *Z*). The wake reaches 10 of the 14 chunks, and the boxes at the 8 of 10
+   positions that overlap them are read.
+
 .. note::
 
    AMReX support is only available when compiling with CMake and must be enabled at
