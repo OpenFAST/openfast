@@ -273,6 +273,8 @@ IMPLICIT NONE
     LOGICAL  :: FirstCall = .false.      !< True if this is the first call to update state (used in CalcOutput) [-]
     INTEGER(IntKi)  :: nNW = 0_IntKi      !< Number of active near wake panels [-]
     INTEGER(IntKi)  :: nFW = 0_IntKi      !< Number of active far  wake panels [-]
+    INTEGER(IntKi)  :: nNWPrev = 0_IntKi      !< Number of active near wake panels before the last wake emission (restored if the time step is reevaluated) [-]
+    INTEGER(IntKi)  :: nFWPrev = 0_IntKi      !< Number of active far  wake panels before the last wake emission (restored if the time step is reevaluated) [-]
     INTEGER(IntKi)  :: iStep = 0_IntKi      !< Current step number used for update state [-]
     INTEGER(IntKi)  :: VTKstep = 0_IntKi      !< Current vtk output step number [-]
     REAL(DbKi)  :: VTKlastTime = 0.0_R8Ki      !< Time the last VTK file set was written out [s]
@@ -3010,6 +3012,8 @@ subroutine FVW_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    DstMiscData%FirstCall = SrcMiscData%FirstCall
    DstMiscData%nNW = SrcMiscData%nNW
    DstMiscData%nFW = SrcMiscData%nFW
+   DstMiscData%nNWPrev = SrcMiscData%nNWPrev
+   DstMiscData%nFWPrev = SrcMiscData%nFWPrev
    DstMiscData%iStep = SrcMiscData%iStep
    DstMiscData%VTKstep = SrcMiscData%VTKstep
    DstMiscData%VTKlastTime = SrcMiscData%VTKlastTime
@@ -3162,6 +3166,8 @@ subroutine FVW_PackMisc(RF, Indata)
    call RegPack(RF, InData%FirstCall)
    call RegPack(RF, InData%nNW)
    call RegPack(RF, InData%nFW)
+   call RegPack(RF, InData%nNWPrev)
+   call RegPack(RF, InData%nFWPrev)
    call RegPack(RF, InData%iStep)
    call RegPack(RF, InData%VTKstep)
    call RegPack(RF, InData%VTKlastTime)
@@ -3217,6 +3223,8 @@ subroutine FVW_UnPackMisc(RF, OutData)
    call RegUnpack(RF, OutData%FirstCall); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nNW); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nFW); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%nNWPrev); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%nFWPrev); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%iStep); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTKstep); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTKlastTime); if (RegCheckErr(RF, RoutineName)) return

@@ -17,7 +17,7 @@ on:
       - 'vs-build/**'
 
   pull_request:
-    types: [opened, synchronize, edited, reopened] #labeled, assigned]
+    types: [opened, synchronize, reopened] #labeled, assigned]
     # Pull request event triggers are unrelated to paths
     # paths-ignore:
 

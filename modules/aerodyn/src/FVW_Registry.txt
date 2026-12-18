@@ -234,6 +234,8 @@ typedef  FVW/FVW           MiscVarType          Logical                         
 # Variables at wing extent
 typedef     ^                   ^               IntKi                            nNW           -   -  -  "Number of active near wake panels"      -
 typedef     ^                   ^               IntKi                            nFW           -   -  -  "Number of active far  wake panels"      -
+typedef     ^                   ^               IntKi                            nNWPrev       -   -  -  "Number of active near wake panels before the last wake emission (restored if the time step is reevaluated)"      -
+typedef     ^                   ^               IntKi                            nFWPrev       -   -  -  "Number of active far  wake panels before the last wake emission (restored if the time step is reevaluated)"      -
 typedef     ^                   ^               IntKi                            iStep         -   -  -  "Current step number used for update state"      -
 typedef     ^                   ^               IntKi                            VTKstep       -   -  -  "Current vtk output step number"      -
 typedef     ^                   ^               DbKi                             VTKlastTime   -   -   -  "Time the last VTK file set was written out" s

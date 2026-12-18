@@ -145,9 +145,14 @@ if (USE_LOCAL_STATIC_LAPACK)
   include(ExternalProject)
   ExternalProject_Add(lapack
     URL https://github.com/Reference-LAPACK/lapack/archive/refs/tags/v3.12.1.tar.gz
-    CMAKE_ARGS 
-      -DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_SOURCE_DIR}/install 
+    CMAKE_ARGS
+      -DCMAKE_INSTALL_PREFIX:PATH=${CMAKE_SOURCE_DIR}/install
       -DCMAKE_POSITION_INDEPENDENT_CODE:BOOL=ON
+      # Propagate this project's compilers into the nested LAPACK configure.
+      # Without these the sub-build re-detects compilers from scratch and can
+      # build LAPACK with a different toolchain than OpenFAST itself.
+      -DCMAKE_Fortran_COMPILER:FILEPATH=${CMAKE_Fortran_COMPILER}
+      -DCMAKE_C_COMPILER:FILEPATH=${CMAKE_C_COMPILER}
     PREFIX ${CMAKE_BINARY_DIR}/dependencies
     BUILD_BYPRODUCTS ${BLAS_LIB_PATH} ${LAPACK_LIB_PATH}
   )

@@ -891,8 +891,8 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    ! return if we are not providing outputs
    if (.not. CalcWriteOutput) return
 
-   ! rotation matrix
-!FIXME: make sure this is actually correct and not the transpose of what we want
+   ! Rotation matrix: columns are the local (skew-aligned) x, y, z axes in global coordinates.
+   ! matmul(Rxyz, v_local) gives the global vector; matmul(v_global, Rxyz) gives the local components.
    Rxyz(1:3,1) = real(m%x_hat, ReKi)
    Rxyz(1:3,2) = real(m%y_hat, ReKi)
    Rxyz(1:3,3) = real(m%z_hat, ReKi)
@@ -904,6 +904,7 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    m%AllOuts( ADTSR     ) = real(m%lambda, ReKi)      ! TSR -- tip speed ratio   (-)
    m%AllOuts( ADVRel    ) = real(m%VRel, ReKi)        ! magnitude of VRel vector (m/s)
    m%AllOuts( ADSkew    ) = real(m%Chi * 180.0_ReKi / Pi, ReKi)
+   m%AllOuts( ADYawErr  ) = y%YawErr * 180.0_ReKi / Pi  ! nacelle-yaw error, same as passed to FAST.Farm (deg)
 
    ! Wind in local frame, inertial frame.  DiskAvgVel is inertial, so this is a
    ! projection onto the disk axes: Rxyz holds them as columns, so v is the left

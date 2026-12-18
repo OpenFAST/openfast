@@ -263,22 +263,27 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    ! the data with the FAST_CopyInput routine in FAST_Funcs. The upper bound
    ! is based on the interpolation order which stores order + 1 indices. The
    ! linearization and backup inputs are stored at negative indices with the 
-   ! lower bound calculated as interpolation order + 1 + number of 
+   ! lower bound calculated as interpolation order + 2 + number of
    ! linearization times. For example, to backup all of the input history for
    ! a CFD step, one would copy indices (1,InterpOrder+1) to (-1,-InterpOrder-1).
    ! Index 0 (INPUT_TEMP) is used for temporary data storage and replaces `u` 
    ! in the previous code. Index 1 (INPUT_CURR) holds the current input used
-   ! in the majority of the glue code. When performing linearization, the input
-   ! is copied from INPUT_CURR to the negative of (LinTime index + InterpOrder + 1).
+   ! in the majority of the glue code. Index -(InterpOrder + 2) holds the copy
+   ! of the inputs extrapolated to the next time step, which the solver saves
+   ! at the start of a step so it can restart the step after a convergence
+   ! failure (FAST_InputIndexSaved). When performing linearization, the input
+   ! is copied from INPUT_CURR to the negative of (LinTime index + InterpOrder + 2)
+   ! (FAST_InputIndexLin).
    !
    ! To summarize, the memory layout looks like the following:
-   ! [NLinTime][InterpOrder + 1][0(INPUT_TEMP)][InterpOrder+1(INPUT_CURR, INPUT_PREV, ...)]
+   ! [NLinTime][1(saved)][InterpOrder + 1][0(INPUT_TEMP)][InterpOrder+1(INPUT_CURR, INPUT_PREV, ...)]
 
    ! Input array upper bound is interpolation order plus 1
    InputAryUB = p_FAST%InterpOrder + 1
 
-   ! Input array lower bound is negative (sum of linearization times and upper bound)
-   InputAryLB = -(InputAryUB + max(p_FAST%NLinTimes, 2))
+   ! Input array lower bound is negative (sum of linearization times, upper bound,
+   ! and one for the saved extrapolated inputs)
+   InputAryLB = -(InputAryUB + 1 + max(p_FAST%NLinTimes, 2))
 
    ! Module state data is handled in a similar fashion except linearization
    ! data is stored after the four defined state times: STATE_CURR, STATE_PRED, 
@@ -7710,6 +7715,7 @@ SUBROUTINE FAST_RestoreForVTKModeShape_Tary(t_initial, Turbine, InputFileName, E
 
    CALL FAST_RestoreFromCheckpoint_Tary( t_initial, n_t_global, Turbine, trim(VTK_modes%CheckpointRoot), ErrStat2, ErrMsg2, silent=.true. )
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+      if (ErrStat >= AbortErrLev) return
 
    DO i_turb = 1,NumTurbines
       if (.not. allocated(Turbine(i_turb)%m_FAST%Lin%LinTimes)) then
