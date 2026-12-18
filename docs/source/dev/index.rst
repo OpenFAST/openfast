@@ -82,7 +82,8 @@ of a detailed implementation plan, and a few such plans are available to
 download for reference:
 
 - :download:`Development Plan for the Aerodynamic Linearization of OpenFAST <../../OtherSupporting/AeroDyn/AeroLin_2019-12.pdf>`
-- :download:`FAST.Farm Development Plan <../../OtherSupporting/FAST.Farm_Plan_Rev25.doc>`.
+- :download:`FAST.Farm Development Plan <../../OtherSupporting/FAST.Farm/FAST.Farm_Plan_Rev26.docx>`
+- :download:`FAST.Farm Wake Extent and Buffering Plan <../../OtherSupporting/FAST.Farm/FAST.Farm_Plan_WakeExtentAndBuffering_Rev3.docx>`
 - :download:`Implementation Plan - 2nd-order Forces Within HydroDyn <../../OtherSupporting/HydroDyn/HydroDyn_2ndOrderForces_Plan.pdf>`
 - :download:`Implementation Plan - 2nd-order Wave Kinematics Within HydroDyn <../../OtherSupporting/HydroDyn/WAVE2_document.pdf>`
 
