@@ -82,6 +82,17 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
    ! Generalized alpha damping coefficient
    p%RhoInf = p_FAST%RhoInf
 
+   ! Number of correction passes per time step
+   p%NumCrctn = p_FAST%NumCrctn
+
+   ! A correction pass (NumCrctn > 0) and the restart of a time step after a
+   ! convergence failure (ModCoupling = 3) repeat the time advance of the
+   ! modules within a time step. Check the module time steps that this requires.
+   if (p%NumCrctn > 0 .or. p%ModCoupling == TightCouplingAdaptive) then
+      call CheckStepRepeatDT(p_FAST, GlueModData, Turbine, ErrStat2, ErrMsg2)
+      if (Failed()) return
+   end if
+
    ! Max number of convergence iterations
    p%MaxConvIter = p_FAST%MaxConvIter
 
@@ -929,6 +940,69 @@ contains
    end function
 end subroutine
 
+!> Checks the module time steps that must be a whole multiple of the glue-code
+!! time step when a time step can be repeated. A time step is repeated in a
+!! correction pass (NumCrctn > 0) and when it is restarted after a convergence
+!! failure (ModCoupling = 3): the module states are reset to the start of the
+!! step and the modules are advanced again. OLAF and the Bladed-style DLL
+!! interface of ServoDyn each keep a record of their last call outside of their
+!! states, which is only consistent with a repeated step if they act at most
+!! once per glue-code time step, at the start of the step.
+subroutine CheckStepRepeatDT(p_FAST, GlueModData, Turbine, ErrStat, ErrMsg)
+   type(FAST_ParameterType), intent(in)   :: p_FAST         !< FAST parameters
+   type(ModDataType), intent(in)          :: GlueModData(:) !< Glue module data
+   type(FAST_TurbineType), intent(in)     :: Turbine        !< Turbine type
+   integer(IntKi), intent(out)            :: ErrStat        !< Error status of the operation
+   character(*), intent(out)              :: ErrMsg         !< Error message if ErrStat /= ErrID_None
+
+   character(*), parameter                :: RoutineName = 'CheckStepRepeatDT'
+   character(*), parameter                :: Condition = ' when NumCrctn > 0 or ModCoupling = 3, '// &
+                                             'because a time step may then be repeated.'
+   real(DbKi)                             :: Ratio
+   integer(IntKi)                         :: i
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+
+   do i = 1, size(GlueModData)
+      select case (GlueModData(i)%ID)
+
+      case (Module_AD)
+
+         ! OLAF rolls back its last wake update if its time advance is repeated
+         ! from the time of that update, so the wake must be updated at most
+         ! once per glue-code time step, at the start of the step
+         if (Turbine%AD%p%Wake_Mod == WakeMod_FVW) then
+            Ratio = Turbine%AD%p%FVW%DTfvw/p_FAST%DT
+            if (nint(Ratio) < 1 .or. abs(Ratio - real(nint(Ratio), DbKi)) > 1.0e-6_DbKi) then
+               call SetErrStat(ErrID_Fatal, 'DTfvw in OLAF ('//trim(Num2LStr(Turbine%AD%p%FVW%DTfvw))// &
+                               ' s) must be a whole multiple of the glue-code time step DT ('// &
+                               trim(Num2LStr(p_FAST%DT))//' s)'//Condition, ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end if
+
+      case (Module_SrvD)
+
+         ! The Bladed-style DLL is called once per DLL_DT and its commands are
+         ! reused on any other call, so it must be called at most once per
+         ! glue-code time step. DLL_n is the number of ServoDyn time steps per
+         ! DLL call and SubSteps is the number per glue-code time step.
+         if (Turbine%SrvD%p(GlueModData(i)%Ins)%UseBladedInterface) then
+            if (mod(Turbine%SrvD%p(GlueModData(i)%Ins)%DLL_n, max(GlueModData(i)%SubSteps, 1)) /= 0) then
+               call SetErrStat(ErrID_Fatal, 'DLL_DT in ServoDyn ('// &
+                               trim(Num2LStr(Turbine%SrvD%p(GlueModData(i)%Ins)%DLL_n*GlueModData(i)%DT))// &
+                               ' s) must be a whole multiple of the glue-code time step DT ('// &
+                               trim(Num2LStr(p_FAST%DT))//' s)'//Condition, ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end if
+
+      end select
+   end do
+
+end subroutine
+
 subroutine FAST_SolverStep0(p, m, GlueModData, GlueModMaps, Turbine, ErrStat, ErrMsg)
    type(Glue_TCParam), intent(in)            :: p              !< Parameters
    type(Glue_TCMisc), intent(inout)          :: m              !< Misc variables
@@ -1040,6 +1114,18 @@ subroutine FAST_SolverStep0(p, m, GlueModData, GlueModMaps, Turbine, ErrStat, Er
    ! Post convergence calculations
    !----------------------------------------------------------------------------
 
+   ! Calculate the initial accelerations of the tight coupling modules from the
+   ! continuous state derivatives, now that the inputs at the initial time have
+   ! been solved. Without this the generalized-alpha integrator would start from
+   ! zero acceleration, which is first-order accurate unless the model starts
+   ! in equilibrium.
+   do i = 1, size(p%iModTC)
+      call FAST_GetOP(m%Mod%ModData(i), t_initial, INPUT_CURR, STATE_CURR, Turbine, ErrStat2, ErrMsg2, &
+                      dx_op=m%Mod%ModData(i)%Lin%dx, dx_glue=m%Mod%Lin%dx)
+      if (Failed()) return
+   end do
+   if (p%iJX(1) > 0) m%StatePred%vd = m%Mod%Lin%dx(p%iX2(1):p%iX2(2))
+
    ! Set algorithmic acceleration from actual acceleration
    m%StatePred%a = m%StatePred%vd
 
@@ -1049,6 +1135,15 @@ subroutine FAST_SolverStep0(p, m, GlueModData, GlueModMaps, Turbine, ErrStat, Er
          Turbine%BD%OtherSt(GlueModData(i)%Ins, STATE_CURR)%xcc = &
             Turbine%BD%OtherSt(GlueModData(i)%Ins, STATE_CURR)%acc
       end if
+   end do
+
+   ! Transfer the initial accelerations to tightly coupled BeamDyn instances
+   do i = 1, size(p%iModTC)
+      associate (ModData => m%Mod%ModData(i))
+         if (ModData%ID == Module_BD) then
+            call SetBDAccel(ModData, m%StatePred, Turbine%BD%OtherSt(ModData%Ins, STATE_CURR))
+         end if
+      end associate
    end do
 
    !----------------------------------------------------------------------------
@@ -1238,14 +1333,15 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
    character(ErrMsgLen)       :: ErrMsg2
    logical, parameter         :: IsSolve = .true.
    integer(IntKi)             :: ConvIter, CorrIter, TotalIter
-   integer(IntKi)             :: NumUJac, NumCorrections
+   integer(IntKi)             :: NumUJac
    real(R8Ki)                 :: ConvError, ConvErrorLast
    real(DbKi)                 :: t_global_next     ! next simulation time (m_FAST%t_global + p_FAST%dt)
    integer(IntKi)             :: n_t_global_next   ! n_t_global + 1
    integer(IntKi)             :: i, j, k
    integer(IntKi)             :: iMod
-   integer(IntKi)             :: ConvUJac          ! Jacobian updated for convergence
-   integer(IntKi)             :: MaxConvUJac       ! Max times Jacobian can be updated for convergence
+   logical                    :: JacFresh          ! Jacobian was built at the start of this step
+   integer(IntKi)             :: iInputSaved       ! Index of saved inputs in module input arrays
+   logical                    :: RestartStep       ! Restart step from prediction after convergence failure
    real(R8Ki)                 :: RotDiff(3, 3)
    real(R8Ki)                 :: RelaxFactor
 
@@ -1263,101 +1359,148 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
    ! Decrement number of time steps before updating the Jacobian
    m%UJacStepsRemain = m%UJacStepsRemain - 1
 
-   ! Maximum number of times Jacobian can be updated for convergence.
-   ! Allow more updates on first step
-   MaxConvUJac = 1
-   if (n_t_global == 0) MaxConvUJac = 3
-
-   ! Set Jacobian updated for convergence flag to false
-   ConvUJac = 0
+   ! Flag indicating that the Jacobian in use was built at the start of this
+   ! step, i.e. on the first convergence iteration of the prediction pass.
+   ! Restarting the step would rebuild the same Jacobian at the same point and
+   ! repeat the same iterations, so a restart is only done while this is false.
+   JacFresh = .false.
 
    ! Init counters for number of Jacobian updates and number of convergence iterations
    NumUJac = 0
    TotalIter = 0
 
+   ! Initialize convergence error and step restart flag
+   ConvError = 0.0_R8Ki
+   RestartStep = .false.
+
    !----------------------------------------------------------------------------
-   ! Correction Iterations
+   ! Save inputs extrapolated to next time step
    !----------------------------------------------------------------------------
 
-   ! Loop through correction iterations
+   ! Index in the module input arrays where the inputs are saved
+   iInputSaved = FAST_InputIndexSaved(Turbine%p_FAST%InterpOrder)
+
+   ! If the step can be restarted after a convergence failure, save the inputs
+   ! of all modules, which have been extrapolated to the next time step and not
+   ! yet modified by the solver, so they can be restored on restart.
+   if (p%ModCoupling == TightCouplingAdaptive) then
+      do i = 1, size(GlueModData)
+         call FAST_CopyInput(GlueModData(i), Turbine, INPUT_CURR, iInputSaved, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end do
+   end if
+
+   !----------------------------------------------------------------------------
+   ! Prediction and Correction Iterations
+   !----------------------------------------------------------------------------
+
+   ! The first pass through this loop (CorrIter == 0) is the prediction: the
+   ! states of the tight coupling modules are predicted from the current step,
+   ! the loosely coupled modules are advanced, and the convergence iterations
+   ! solve for the states and inputs at the next step. Each following pass is
+   ! a correction: it keeps the converged states and inputs from the previous
+   ! pass, advances the loosely coupled modules again using those results, and
+   ! continues the convergence iterations from the converged solution.
+   !
+   ! If the convergence iterations fail and the Jacobian can be updated
+   ! (adaptive Jacobian updates), the results of all passes are discarded and
+   ! the step is restarted from the prediction with a new Jacobian. A restart
+   ! is not a correction and does not count towards the number of corrections.
+   ! The step is not restarted if its Jacobian was already built at the start
+   ! of the step, because the restart would repeat the same iterations; this
+   ! also limits a step to one restart.
+
+   ! Loop through prediction and correction iterations
    CorrIter = 0
-   NumCorrections = p%NumCrctn
-   do while (CorrIter <= NumCorrections)
+   do while (CorrIter <= p%NumCrctn)
 
-      ! Reset mapping ready flags
-      call FAST_ResetMappingReady(GlueModMaps)
+      !-------------------------------------------------------------------------
+      ! TC: Predict states (prediction pass only)
+      !-------------------------------------------------------------------------
 
-      ! Copy TC solver states from current to predicted
-      call Glue_CopyTC_State(m%StateCurr, m%StatePred, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
-      if (Failed()) return
+      if (CorrIter == 0) then
 
-      ! Perform additional state manipulation on a per-module basis
-      do i = 1, size(p%iModTC)
-         associate (ModData => m%Mod%ModData(i))
+         ! Reset mapping ready flags so that, during the prediction, inputs are
+         ! only transferred from modules whose outputs have been calculated at
+         ! the next time step. The flags are not reset for a correction pass
+         ! because all outputs were calculated at the next time step by the
+         ! previous pass; resetting them would discard the converged inputs from
+         ! modules that have not yet been calculated in the correction pass.
+         call FAST_ResetMappingReady(GlueModMaps)
 
-            ! Copy state from current to predicted
-            call FAST_CopyStates(ModData, Turbine, STATE_CURR, STATE_PRED, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
-            if (Failed()) return
+         ! Copy TC solver states from current to predicted
+         call Glue_CopyTC_State(m%StateCurr, m%StatePred, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
+         if (Failed()) return
 
-            ! Additional state manipulation per module
-            select case (ModData%ID)
-            case (Module_ED)
+         ! Perform additional state manipulation on a per-module basis
+         do i = 1, size(p%iModTC)
+            associate (ModData => m%Mod%ModData(i))
 
-               ! Update the azimuth angle
-               call ED_UpdateAzimuth(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED), ModData%DT)
-               call ED_UpdateBlPitch(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED)            )
-
-            case (Module_BD)
-
-               ! Transfer acceleration from TC state to BeamDyn
-               call SetBDAccel(ModData, m%StatePred, Turbine%BD%OtherSt(ModData%Ins, STATE_PRED))
-
-               ! Reset BeamDyn states so they are relative to the root node
-               call BD_UpdateGlobalRef(Turbine%BD%Input(INPUT_CURR, ModData%Ins), &
-                                       Turbine%BD%p(ModData%Ins), &
-                                       Turbine%BD%x(ModData%Ins, STATE_PRED), &
-                                       Turbine%BD%OtherSt(ModData%Ins, STATE_PRED), &
-                                       ErrStat2, ErrMsg2)
+               ! Copy state from current to predicted
+               call FAST_CopyStates(ModData, Turbine, STATE_CURR, STATE_PRED, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
                if (Failed()) return
 
-               ! Transfer acceleration from BeamDyn to state
-               call GetBDAccel(ModData, Turbine%BD%OtherSt(ModData%Ins, STATE_PRED), m%StatePred)
+               ! Additional state manipulation per module
+               select case (ModData%ID)
+               case (Module_ED)
 
-            case default
-               cycle
-            end select
+                  ! Update the azimuth angle
+                  call ED_UpdateAzimuth(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED), ModData%DT)
+                  call ED_UpdateBlPitch(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED)            )
 
-            ! Collect updated states
-            call FAST_GetOP(ModData, t_global_next, INPUT_CURR, STATE_PRED, Turbine, ErrStat2, ErrMsg2, &
-                            x_op=ModData%Lin%x, x_glue=m%Mod%Lin%x)
-            if (Failed()) return
+               case (Module_BD)
 
-            ! Transfer current states to linearization array
-            call TransferXtoQ(ModData, m%Mod%Lin%x, m%StatePred)
-         end associate
-      end do
+                  ! Transfer acceleration from TC state to BeamDyn
+                  call SetBDAccel(ModData, m%StatePred, Turbine%BD%OtherSt(ModData%Ins, STATE_PRED))
 
-      ! Update state prediction
-      call PredictNextState(p, m%StatePred, m%Mod%Vars)
+                  ! Reset BeamDyn states so they are relative to the root node
+                  call BD_UpdateGlobalRef(Turbine%BD%Input(INPUT_CURR, ModData%Ins), &
+                                          Turbine%BD%p(ModData%Ins), &
+                                          Turbine%BD%x(ModData%Ins, STATE_PRED), &
+                                          Turbine%BD%OtherSt(ModData%Ins, STATE_PRED), &
+                                          ErrStat2, ErrMsg2)
+                  if (Failed()) return
 
-      ! Loop through tight coupling modules
-      do i = 1, size(p%iModTC)
-         associate (ModData => m%Mod%ModData(i))
+                  ! Transfer acceleration from BeamDyn to state
+                  call GetBDAccel(ModData, Turbine%BD%OtherSt(ModData%Ins, STATE_PRED), m%StatePred)
 
-            ! Transfer current states to linearization array
-            call TransferQtoX(ModData, m%StatePred, m%Mod%Lin%x)
+               case default
+                  cycle
+               end select
 
-            ! Transfer solver states to module
-            call FAST_SetOP(ModData, INPUT_CURR, STATE_PRED, Turbine, ErrStat2, ErrMsg2, &
-                            x_op=ModData%Lin%x, x_glue=m%Mod%Lin%x)
-            if (Failed()) return
+               ! Collect updated states
+               call FAST_GetOP(ModData, t_global_next, INPUT_CURR, STATE_PRED, Turbine, ErrStat2, ErrMsg2, &
+                               x_op=ModData%Lin%x, x_glue=m%Mod%Lin%x)
+               if (Failed()) return
 
-            ! Transfer accelerations to BeamDyn
-            if (ModData%ID == Module_BD) then
-               call SetBDAccel(ModData, m%StatePred, Turbine%BD%OtherSt(ModData%Ins, STATE_CURR))
-            end if
-         end associate
-      end do
+               ! Transfer current states to linearization array
+               call TransferXtoQ(ModData, m%Mod%Lin%x, m%StatePred)
+            end associate
+         end do
+
+         ! Update state prediction
+         call PredictNextState(p, m%StatePred, m%Mod%Vars)
+
+         ! Loop through tight coupling modules
+         do i = 1, size(p%iModTC)
+            associate (ModData => m%Mod%ModData(i))
+
+               ! Transfer current states to linearization array
+               call TransferQtoX(ModData, m%StatePred, m%Mod%Lin%x)
+
+               ! Transfer solver states to module
+               call FAST_SetOP(ModData, INPUT_CURR, STATE_PRED, Turbine, ErrStat2, ErrMsg2, &
+                               x_op=ModData%Lin%x, x_glue=m%Mod%Lin%x)
+               if (Failed()) return
+
+               ! Transfer accelerations to BeamDyn
+               if (ModData%ID == Module_BD) then
+                  call SetBDAccel(ModData, m%StatePred, Turbine%BD%OtherSt(ModData%Ins, STATE_CURR))
+               end if
+            end associate
+         end do
+
+      end if
 
       !-------------------------------------------------------------------------
       ! Option 2: Input Solve, Update States, Calc Output
@@ -1472,23 +1615,25 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
                                ErrStat, ErrMsg, RoutineName)
                return
 
-            ! If the Jacobian has not been updated for convergence
-            else if ((ConvUJac < MaxConvUJac)) then
+            ! If the Jacobian was not built at the start of this step, it may be
+            ! out of date, so restart the step with a new Jacobian. The restart
+            ! builds the Jacobian at the start of the step, which sets JacFresh,
+            ! so the step is restarted at most once.
+            else if (.not. JacFresh) then
 
-               ! Set counter to trigger a Jacobian update on next convergence iteration
+               ! Set counter to trigger a Jacobian update on the first
+               ! convergence iteration after the step is restarted
                m%UJacIterRemain = 0
 
-               ! If at the maximum number of correction iterations,
-               ! increase limit to retry the step after the Jacobian is updated
-               if (CorrIter == NumCorrections) NumCorrections = NumCorrections + 1
-
-               ! Set flag indicating that the jacobian has been updated for convergence
-               ConvUJac = ConvUJac + 1
+               ! Set flag to restart the step from the prediction
+               RestartStep = .true.
 
             else
 
-               ! Otherwise, correction iteration with Jacobian update has been tried,
-               ! display warning that convergence failed and move to next step
+               ! Otherwise, the Jacobian was built at the start of this step (on
+               ! schedule, on the first step, or by a restart) and a restart would
+               ! repeat the same iterations, so display warning that convergence
+               ! failed and move to next step
                call SetErrStat(ErrID_Warn, "Failed to converge in "//trim(Num2LStr(p%MaxConvIter))// &
                                " iterations on step "//trim(Num2LStr(n_t_global_next))// &
                                " (error="//trim(Num2LStr(ConvError))// &
@@ -1497,7 +1642,7 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
                                ErrStat, ErrMsg, RoutineName)
             end if
 
-            ! Exit convergence loop to next correction iteration or next step
+            ! Exit convergence loop to restart the step, next correction iteration, or next step
             exit
          end if
 
@@ -1542,6 +1687,9 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
             NumUJac = NumUJac + 1
             call BuildJacobianTC(p, m, GlueModMaps, t_global_next, STATE_PRED, Turbine, ErrStat2, ErrMsg2)
             if (Failed()) return
+
+            ! Jacobian is up to date if it was built at the start of the step
+            if (CorrIter == 0 .and. ConvIter == 0) JacFresh = .true.
          end if
 
          !----------------------------------------------------------------------
@@ -1570,8 +1718,10 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
          ! Check perturbations for convergence and exit if below tolerance
          !----------------------------------------------------------------------
 
-         ! Calculate average L2 norm of change in states and inputs
-         ConvError = TwoNorm(m%XB(:, 1))/size(m%XB)
+         ! Calculate root-mean-square of change in states and inputs (L2 norm
+         ! divided by the square root of the number of values) so the error
+         ! does not depend on the size of the model
+         ConvError = TwoNorm(m%XB(:, 1))/sqrt(real(size(m%XB), R8Ki))
 
          ! Write step debug info if requested
          if (DebugSolver) call Solver_Step_Debug(p, m, n_t_global_next, CorrIter, ConvIter, ConvError)
@@ -1632,6 +1782,44 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
             end associate
          end do
       end do
+
+      !-------------------------------------------------------------------------
+      ! Restart step after convergence failure
+      !-------------------------------------------------------------------------
+
+      ! If the convergence iterations failed and the Jacobian is to be updated,
+      ! discard the results of this step so far and start over from the prediction.
+      ! The states are reset to the current step by the prediction; the inputs
+      ! must also be restored, because they hold the last iterate of the failed
+      ! convergence iterations, which would be a poor starting point for the
+      ! restarted step and for the new Jacobian.
+      if (RestartStep) then
+
+         ! Clear restart flag
+         RestartStep = .false.
+
+         ! The restarted step builds its Jacobian on the first convergence
+         ! iteration; set the flag here so the step cannot be restarted again
+         JacFresh = .true.
+
+         ! Reset mesh remap
+         call FAST_ResetRemapFlags(GlueModData, GlueModMaps, Turbine, ErrStat2, ErrMsg2)
+         if (Failed()) return
+
+         ! Restore the inputs of all modules to the values extrapolated to the next time step
+         do i = 1, size(GlueModData)
+            call FAST_CopyInput(GlueModData(i), Turbine, iInputSaved, INPUT_CURR, MESH_UPDATECOPY, ErrStat2, ErrMsg2)
+            if (Failed()) return
+         end do
+
+         ! Restart from the prediction
+         CorrIter = 0
+         cycle
+      end if
+
+      !-------------------------------------------------------------------------
+      ! Post convergence
+      !-------------------------------------------------------------------------
 
       ! Increment correction iteration counter
       CorrIter = CorrIter + 1
@@ -1859,8 +2047,10 @@ subroutine FAST_CalcOutputsAndSolveForInputs(p, m, GlueModData, GlueModMaps, Thi
       ! Check perturbations for convergence and exit if below tolerance
       !-------------------------------------------------------------------------
 
-      ! Calculate average L2 norm of change in states and inputs
-      ConvError = TwoNorm(m%IO_X(:, 1))/size(m%IO_X)
+      ! Calculate root-mean-square of change in inputs (L2 norm divided by the
+      ! square root of the number of values) so the error does not depend on
+      ! the size of the model
+      ConvError = TwoNorm(m%IO_X(:, 1))/sqrt(real(size(m%IO_X), R8Ki))
 
       ! If the RHS norm is less than convergence tolerance, set flag and exit convergence loop
       if (ConvError < p%ConvTol) then
@@ -2177,11 +2367,17 @@ pure subroutine PredictNextState(p, State, Vars)
       vd_p = State%vd(i)
       a_p = State%a(i)
 
-      ! Set acceleration to zero
-      State%vd(i) = 0.0_R8Ki
+      ! The initial guess of the acceleration at the next step is the converged
+      ! acceleration of the current step, so State%vd is left unchanged. The
+      ! predicted states are used by the loosely coupled modules before the
+      ! convergence iterations, so a zero acceleration guess would give them
+      ! a velocity which lags by order h and reduce the coupling to first order.
 
-      ! Calculate new algorithmic acceleration
-      State%a(i) = (p%AlphaF*vd_p - p%AlphaM*a_p)/(1.0_R8Ki - p%AlphaM)
+      ! Calculate new algorithmic acceleration from the generalized-alpha recurrence
+      ! (1-AlphaM)*a_n+1 + AlphaM*a_n = (1-AlphaF)*vd_n+1 + AlphaF*vd_n with vd_n+1 = vd_n.
+      ! The convergence iterations add (1-AlphaF)/(1-AlphaM)*delta_vd for each
+      ! change in acceleration, which keeps the recurrence satisfied.
+      State%a(i) = (vd_p - p%AlphaM*a_p)/(1.0_R8Ki - p%AlphaM)
 
       ! Calculate new velocity
       State%v(i) = v_p + p%h*(1.0_R8Ki - p%Gamma)*a_p + p%Gamma*p%h*State%a(i)

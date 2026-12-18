@@ -87,7 +87,10 @@ Time-stepping loop (overview)
 
 Each call to ``FAST_SolverStep`` follows this sequence:
 
-1. **Correction iterations** (outer loop) – at most ``p%MaxConvIter`` iterations.
+1. **Prediction and correction passes** (outer loop) – one prediction pass
+   followed by ``NumCrctn`` correction passes.  The prediction pass predicts
+   the states of the tight-coupling modules from the current step; a
+   correction pass keeps the converged states and inputs of the previous pass.
 2. **Option 2** – input solve + state update + ``CalcOutput`` for loosely coupled modules.
 3. **Option 1** – input solve + state update for semi-implicit modules.
 4. **TC input solve** – gather inputs for the tight-coupling modules.
