@@ -271,7 +271,7 @@ CONTAINS
       v_out = MATMUL( H, v_in(4:6)) + v_in(1:3)  
       
       ! absolute accelerations
-      a_out = MATMUL( H, a_in(4:6)) + a_in(1:3)   ! << should add second order terms!
+      a_out = MATMUL( H, a_in(4:6)) + a_in(1:3) + CROSS_PRODUCT( v_in(4:6), CROSS_PRODUCT(v_in(4:6), rRel) )   ! includes the centripetal acceleration
         
 
    END SUBROUTINE TransformKinematicsA
@@ -439,7 +439,7 @@ CONTAINS
    
    
    
-   ! calculates rotation matrix R to rotate from global axes to a member's local axes
+   ! calculates rotation matrix R to rotate from a member's local axes to global axes (its third column is the member axis in the global frame)
    !-----------------------------------------------------------------------
    FUNCTION CalcOrientation(phi, beta, gamma) result(R)
       

@@ -1569,6 +1569,7 @@ subroutine WD_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
    character(*), parameter                      :: RoutineName = 'WD_CalcOutput'
    real(ReKi)                                   :: correction(3)
    real(ReKi)                                   :: C, S, dvdr, dvdtheta_r, R, r_tmp, ScBuff
+   real(ReKi)                                   :: dx          ! signed plane displacement along xhat_disk at startup
    errStat = ErrID_None
    errMsg  = ""
    
@@ -1580,16 +1581,18 @@ subroutine WD_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
                         
       correction = 0.0_ReKi
       do i = 0, 1
-         y%x_plane(i) = u%Vx_rel_disk*real(i,ReKi)*real(p%DT_low,ReKi)
+         ! as in WD_UpdateStates: the distance is abs(dx); the signed dx gives the yaw correction and plane position
+         dx = u%Vx_rel_disk*real(i,ReKi)*real(p%DT_low,ReKi)
+         y%x_plane(i) = abs(dx)
        
-         correction = correction + GetYawCorrection(u%YawErr, u%xhat_disk, y%x_plane(i), p,  errStat2, errMsg2)
+         correction = correction + GetYawCorrection(u%YawErr, u%xhat_disk, dx, p,  errStat2, errMsg2)
             call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
             if (errStat >= AbortErrLev) then
                ! TEST: E3
                return
             end if
       
-         y%p_plane   (:,i) = u%p_hub(:) + y%x_plane(i)*u%xhat_disk(:) + correction
+         y%p_plane   (:,i) = u%p_hub(:) + dx*u%xhat_disk(:) + correction
          y%xhat_plane(:,i) = u%xhat_disk(:)
          
             ! NOTE: Since we are in firstPass=T, then xd%Vx_wake is already set to zero, so just pass that into WakeDiam
@@ -1850,6 +1853,7 @@ subroutine InitStatesWithInputs(numPlanes, numRadii, u, p, xd, m, errStat, errMs
    integer(intKi)                               :: ErrStat2
    character(ErrMsgLen)                         :: ErrMsg2
    real(ReKi)     :: correction(3)
+   real(ReKi)     :: dx          ! signed plane displacement along xhat_disk
    ! Note, all of these states will have been set to zero in the WD_Init routine
    
      
@@ -1859,12 +1863,14 @@ subroutine InitStatesWithInputs(numPlanes, numRadii, u, p, xd, m, errStat, errMs
    
    correction = 0.0_ReKi
    do i = 0, 1
-      xd%x_plane     (i)   = u%Vx_rel_disk*real(i,ReKi)*real(p%DT_low,ReKi)
+      ! as in WD_UpdateStates: the distance is abs(dx); the signed dx gives the yaw correction and plane position
+      dx = u%Vx_rel_disk*real(i,ReKi)*real(p%DT_low,ReKi)
+      xd%x_plane     (i)   = abs(dx)
       xd%YawErr_filt (i)   = u%YawErr
       xd%psi_skew_filt     = u%psi_skew
       xd%chi_skew_filt     = u%chi_skew
       
-      correction = correction + GetYawCorrection(u%YawErr, u%xhat_disk, xd%x_plane(i), p,  errStat2, errMsg2)
+      correction = correction + GetYawCorrection(u%YawErr, u%xhat_disk, dx, p,  errStat2, errMsg2)
       call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)   
       if (errStat >= AbortErrLev) then
          ! TEST: E3      
@@ -1873,7 +1879,7 @@ subroutine InitStatesWithInputs(numPlanes, numRadii, u, p, xd, m, errStat, errMs
       
       !correction = ( p%C_HWkDfl_x + p%C_HWkDfl_xY*u%YawErr )*xd%x_plane(i) + correctionA
       
-      xd%p_plane   (:,i)      = u%p_hub(:) + xd%x_plane(i)*u%xhat_disk(:) + correction
+      xd%p_plane   (:,i)      = u%p_hub(:) + dx*u%xhat_disk(:) + correction
       xd%xhat_plane(:,i)      = u%xhat_disk(:)
       xd%V_plane_filt(:,i)    = u%V_plane(:,i)
       xd%Vx_wind_disk_filt(i) = u%Vx_wind_disk
