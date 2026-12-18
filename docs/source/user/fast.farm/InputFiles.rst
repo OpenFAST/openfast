@@ -1245,6 +1245,22 @@ neither is set in the FAST.Farm input file
    Chunks are not divided in *Z*. The chunks are listed in the summary file
    (:numref:`FF:Output:Sum`).
 
+   A chunk is in use at a time step when the center of at least one wake
+   plane lies within the chunk's *search radius* of the chunk's center,
+   measured in *X* and *Y* only. The search radius is the chunk radius plus
+   the largest radius of the wake grid, **dr** (**NumRadii** - 1), where the
+   chunk radius is half the diagonal in *X* and *Y* between the chunk's first
+   and last grid points (the *Radius* column of the chunk table in the
+   summary file). The circle therefore reaches **dr** (**NumRadii** - 1)
+   beyond the corners of the chunk and somewhat further beyond its sides, so
+   a chunk can be in use before a wake plane center has reached it; this
+   makes sure that no grid point within reach of a wake is missed. If half
+   the largest distance between two successive wake plane centers is larger
+   than this sum, it is used as the search radius instead. For each chunk in
+   use, the wake calculation uses the wake planes found within the search
+   radius, plus one more plane upstream and one more downstream for each
+   turbine.
+
 -  The *AMReX boxes* are the pieces in which the precursor wrote each plot
    file (listed in its *Level_0/Cell_H* file). FAST.Farm does not choose
    or change them: it reads whole boxes, so their size is set when the
@@ -1269,7 +1285,12 @@ and of the boxes have not yet been studied.
    7 by 2 chunks of 19 by 17 or 16 grid points; the precursor wrote it in
    boxes of up to 27 by 17 cells, 5 by 2 in *X* and *Y* (in two layers in
    *Z*). The wake reaches 10 of the 14 chunks, and the boxes at the 8 of 10
-   positions that overlap them are read.
+   positions that overlap them are read. The green circles are the
+   search circles of two chunks (120-m chunk radius plus 195 m). The
+   furthest downstream wake plane center, at *X* = 1419 m, is inside the
+   solid circle, so that chunk (starting at *X* = 1590 m) is in use, and the
+   AMReX boxes it overlaps (starting at *X* = 1640 m) are read. No wake
+   plane center is inside the dotted circle, so that chunk is not in use.
 
 .. note::
 
