@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
-   use BeamDyn, only: BD_Init
+   use BeamDyn, only: BD_Init, BD_InvTransformLinPerturb
    use ElastoDyn, only: ED_Init
    use ExtLoads, only: ExtLd_Init
    use ExtPtfm_MCKF, only: ExtPtfm_Init
@@ -7632,7 +7632,8 @@ contains
       integer(IntKi)          :: ConvIter
       real(DbKi)              :: ConvError
       logical                 :: IsConverged
-      integer(IntKi)          :: i
+      integer(IntKi)          :: i, j
+      real(R8Ki), allocatable :: Perturb_glue(:), Perturb_mod(:)
 
       ! Restore operating point
       call ModGlue_RestoreOperatingPoint(T%p_Glue, T%m_Glue, iLinTime, T, ErrStat2, ErrMsg2)
@@ -7649,8 +7650,33 @@ contains
          end associate
       end do
 
+      ! Map exported BeamDyn state perturbations back to native BD frame before MV_AddDelta
+      allocate(Perturb_glue(size(Perturb)))
+      Perturb_glue = real(Perturb, R8Ki)
+      do i = 1, size(T%m_Glue%ModGlue%ModData)
+         associate (ModData => T%m_Glue%ModGlue%ModData(i))
+            if (ModData%ID == Module_BD .and. allocated(ModData%Lin%x)) then
+               allocate(Perturb_mod(size(ModData%Lin%x)))
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_mod(V%iLoc(1):V%iLoc(2)) = Perturb_glue(V%iGlu(1):V%iGlu(2))
+                  end associate
+               end do
+               call BD_InvTransformLinPerturb(ModData%Vars, T%BD%Input(INPUT_CURR, ModData%Ins), &
+                                              T%BD%OtherSt(ModData%Ins, STATE_CURR), Perturb_mod)
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_glue(V%iGlu(1):V%iGlu(2)) = Perturb_mod(V%iLoc(1):V%iLoc(2))
+                  end associate
+               end do
+               deallocate(Perturb_mod)
+            end if
+         end associate
+      end do
+
       ! Add state perturbation to collected states
-      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb, T%m_Glue%ModGlue%Lin%x)
+      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb_glue, T%m_Glue%ModGlue%Lin%x)
+      deallocate(Perturb_glue)
 
       ! Replace states with perturbed states
       do i = 1, size(T%m_Glue%ModGlue%ModData)

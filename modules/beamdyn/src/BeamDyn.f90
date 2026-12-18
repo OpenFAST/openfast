@@ -45,6 +45,7 @@ MODULE BeamDyn
    PUBLIC :: BD_JacobianPContState             ! Routine to compute the Jacobians of the output(Y), continuous - (X), discrete -
                                                !   (Xd), and constraint - state(Z) functions all with respect to the continuous
                                                !   states(x)
+   PUBLIC :: BD_InvTransformLinPerturb         ! Transform linearization state perturbations back to native BD frame
    PUBLIC :: BD_JacobianPDiscState             ! Routine to compute the Jacobians of the output(Y), continuous - (X), discrete -
                                                !   (Xd), and constraint - state(Z) functions all with respect to the discrete
                                                !   states(xd)
@@ -6389,9 +6390,9 @@ SUBROUTINE BD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
    character(*), parameter       :: RoutineName = 'BD_JacobianPInput'
    integer(intKi)                :: ErrStat2
    character(ErrMsgLen)          :: ErrMsg2
-   REAL(R8Ki)                    :: RotateStates(3,3)
-   logical                       :: NeedWriteOutput
-   INTEGER(IntKi)                :: i, j, col
+   REAL(R8Ki)                    :: R0(3,3)
+   logical                       :: NeedWriteOutput, IsLin, IsRotFrame
+   INTEGER(IntKi)                :: i, j, col, i1, i2
 
    ErrStat = ErrID_None
    ErrMsg  = ''
@@ -6469,18 +6470,31 @@ SUBROUTINE BD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
             call MV_Perturb(Vars%u(i), j, 1, m%Jac%u, m%Jac%u_perturb)
             call BD_VarsUnpackInput(Vars, m%Jac%u_perturb, m%u_perturb)
             call BD_CalcContStateDeriv(t, m%u_perturb, p, x, xd, z, OtherState, m, m%dxdt_lin, ErrStat2, ErrMsg2); if (Failed()) return
-            call BD_VarsPackContState(Vars, m%dxdt_lin, m%Jac%x_pos)
-
+            call BD_VarsPackContStateDeriv(Vars, m%dxdt_lin, m%Jac%x_pos)
             ! Calculate negative perturbation
             call MV_Perturb(Vars%u(i), j, -1, m%Jac%u, m%Jac%u_perturb)
             call BD_VarsUnpackInput(Vars, m%Jac%u_perturb, m%u_perturb)
             call BD_CalcContStateDeriv(t, m%u_perturb, p, x, xd, z, OtherState, m, m%dxdt_lin, ErrStat2, ErrMsg2); if (Failed()) return
-            call BD_VarsPackContState(Vars, m%dxdt_lin, m%Jac%x_neg)
-
+            call BD_VarsPackContStateDeriv(Vars, m%dxdt_lin, m%Jac%x_neg)
             ! Get partial derivative via central difference and store in full linearization array
             dXdu(:,col) = (m%Jac%x_pos - m%Jac%x_neg) / (2.0_R8Ki * Vars%u(i)%Perturb)
          end do
       end do
+
+      ! For system linearization with RotStates=False, rotate held-root r0 rows into global frame g.
+      IsLin      = .false.
+      IsRotFrame = .false.
+      if (size(Vars%x) > 0) then
+         IsLin      = MV_HasFlagsAll(Vars%x(1), VF_Linearize)
+         IsRotFrame = MV_HasFlagsAll(Vars%x(1), VF_RotFrame)
+      end if
+      if (IsLin .and. (.not. IsRotFrame) .and. ChangeRefFrame) then
+         R0 = real(OtherState%GlbRot, R8Ki)
+         do i = 1, size(Vars%x)
+            i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+            dXdu(i1:i2, :) = matmul(R0, dXdu(i1:i2, :))
+         end do
+      end if
    end if
 
    !----------------------------------------------------------------------------
@@ -6531,10 +6545,9 @@ SUBROUTINE BD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
    CHARACTER(*), PARAMETER       :: RoutineName = 'BD_JacobianPContState'
    INTEGER(IntKi)                :: ErrStat2
    CHARACTER(ErrMsgLen)          :: ErrMsg2
-   REAL(R8Ki)                    :: RotateStates(3,3)
-   REAL(R8Ki)                    :: RotateStatesTranspose(3,3)
-   INTEGER(IntKi)                :: i, j, col
-   logical                       :: NeedWriteOutput
+   REAL(R8Ki)                    :: omega_L(3), alpha_L(3), W(3,3), Wa(3,3), W2(3,3), R0(3,3), R0T(3,3)
+   INTEGER(IntKi)                :: i, j, k, col, nq, i1, i2, it1, it2, ivt1, ivt2, ivr1, ivr2
+   logical                       :: NeedWriteOutput, IsLin, IsRotFrame
 
    ErrStat = ErrID_None
    ErrMsg  = ''
@@ -6638,12 +6651,139 @@ SUBROUTINE BD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
       if (allocated(dZdx)) deallocate(dZdx)
    end if
 
+   !----------------------------------------------------------------------------
+   ! When ChangeRefFrame is active, BD_CalcContStateDeriv and BD_CalcOutput
+   ! evaluate inertial velocities resolved in the instantaneously frozen root
+   ! frame r0 (OtherState%GlbRot). For system linearization (VF_Linearize set):
+   ! - RotStates=True  (VF_RotFrame set): transform (dYdx, dXdx) into rotating
+   !   blade reference frame r states (u_r, theta_r, udot_r, thetadot_r) before MBC3.
+   ! - RotStates=False (VF_RotFrame clear): rotate (dYdx, dXdx) from held-root
+   !   frame r0 into the fixed global inertial frame g via Q = blkdiag(GlbRot, ...).
+   ! Tight-coupling FAST_Solver and AeroMap copy Vars%x before VF_Linearize is set,
+   ! so IsLin is .false. there and both transforms are skipped.
+   !----------------------------------------------------------------------------
+   IsLin      = .false.
+   IsRotFrame = .false.
+   if (size(Vars%x) > 0) then
+      IsLin      = MV_HasFlagsAll(Vars%x(1), VF_Linearize)
+      IsRotFrame = MV_HasFlagsAll(Vars%x(1), VF_RotFrame)
+   end if
+   if (IsLin .and. ChangeRefFrame) then
+      if (IsRotFrame) then
+         omega_L = matmul(u%RootMotion%RotationVel(:,1), OtherState%GlbRot)
+         alpha_L = matmul(u%RootMotion%RotationAcc(:,1), OtherState%GlbRot)
+         W  = SkewSymMat(omega_L)
+         Wa = SkewSymMat(alpha_L)
+         W2 = matmul(W, W)
+         nq = m%Jac%Nx / 2
+
+         if (present(dYdx)) then
+            do i = 1, size(Vars%x)
+               if (Vars%x(i)%Field /= FieldTransDisp) cycle
+               it1 = Vars%x(i)%iLoc(1); it2 = Vars%x(i)%iLoc(2)
+               do k = 1, size(Vars%x)
+                  if (Vars%x(k)%Field == FieldTransVel .and. Vars%x(k)%j == Vars%x(i)%j) then
+                     ivt1 = Vars%x(k)%iLoc(1); ivt2 = Vars%x(k)%iLoc(2)
+                     dYdx(:, it1:it2) = dYdx(:, it1:it2) + matmul(dYdx(:, ivt1:ivt2), W)
+                     exit
+                  end if
+               end do
+            end do
+         end if
+
+         if (present(dXdx)) then
+            ! Pass 1: column transform +A_vv*W (unmodified A_vv) and -W^2 - Wa
+            do i = 1, size(Vars%x)
+               if (Vars%x(i)%Field /= FieldTransDisp) cycle
+               it1 = Vars%x(i)%iLoc(1); it2 = Vars%x(i)%iLoc(2)
+               do k = 1, size(Vars%x)
+                  if (Vars%x(k)%Field == FieldTransVel .and. Vars%x(k)%j == Vars%x(i)%j) then
+                     ivt1 = Vars%x(k)%iLoc(1); ivt2 = Vars%x(k)%iLoc(2)
+                     dXdx(nq+1:2*nq, it1:it2) = dXdx(nq+1:2*nq, it1:it2) + matmul(dXdx(nq+1:2*nq, ivt1:ivt2), W)
+                     dXdx(ivt1:ivt2, it1:it2) = dXdx(ivt1:ivt2, it1:it2) - W2 - Wa
+                     exit
+                  end if
+               end do
+            end do
+            ! Pass 2: velocity Coriolis (-2W trans, -W rot)
+            do k = 1, size(Vars%x)
+               if (Vars%x(k)%Field == FieldTransVel) then
+                  ivt1 = Vars%x(k)%iLoc(1); ivt2 = Vars%x(k)%iLoc(2)
+                  dXdx(ivt1:ivt2, ivt1:ivt2) = dXdx(ivt1:ivt2, ivt1:ivt2) - 2.0_R8Ki * W
+               else if (Vars%x(k)%Field == FieldAngularVel) then
+                  ivr1 = Vars%x(k)%iLoc(1); ivr2 = Vars%x(k)%iLoc(2)
+                  dXdx(ivr1:ivr2, ivr1:ivr2) = dXdx(ivr1:ivr2, ivr1:ivr2) - W
+               end if
+            end do
+         end if
+      else
+         ! RotStates=False: constant orthogonal similarity transform from held r0 to global inertial frame g.
+         R0  = real(OtherState%GlbRot, R8Ki)
+         R0T = transpose(R0)
+         if (present(dYdx)) then
+            do i = 1, size(Vars%x)
+               i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+               dYdx(:, i1:i2) = matmul(dYdx(:, i1:i2), R0T)
+            end do
+         end if
+         if (present(dXdx)) then
+            do i = 1, size(Vars%x)
+               i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+               dXdx(i1:i2, :) = matmul(R0, dXdx(i1:i2, :))
+            end do
+            do i = 1, size(Vars%x)
+               i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+               dXdx(:, i1:i2) = matmul(dXdx(:, i1:i2), R0T)
+            end do
+         end if
+      end if
+   end if
+
 contains
    logical function Failed()
       call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
    end function
 END SUBROUTINE BD_JacobianPContState
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Transform a linearization continuous-state perturbation vector from the exported linearization frame
+!! (blade reference frame r when VF_RotFrame is set, or global inertial frame g when VF_RotFrame is clear)
+!! back into BeamDyn's internal held-root frame r0 before adding to a native operating point.
+SUBROUTINE BD_InvTransformLinPerturb(Vars, u, OtherState, Perturb)
+   TYPE(ModVarsType),       INTENT(IN   ) :: Vars       !< BeamDyn module linearization variables
+   TYPE(BD_InputType),      INTENT(IN   ) :: u          !< Inputs at operating point
+   TYPE(BD_OtherStateType), INTENT(IN   ) :: OtherState !< Other states at operating point
+   REAL(R8Ki),              INTENT(INOUT) :: Perturb(:) !< Linearization continuous-state perturbation vector
+
+   REAL(R8Ki)     :: omega_L(3), W(3,3), R0T(3,3)
+   INTEGER(IntKi) :: i, k, i1, i2, it1, it2, ivt1, ivt2
+   LOGICAL        :: IsRotFrame
+
+   if (.not. ChangeRefFrame .or. size(Vars%x) == 0) return
+
+   IsRotFrame = MV_HasFlagsAll(Vars%x(1), VF_RotFrame)
+   if (IsRotFrame) then
+      omega_L = matmul(u%RootMotion%RotationVel(:,1), OtherState%GlbRot)
+      W = SkewSymMat(omega_L)
+      do i = 1, size(Vars%x)
+         if (Vars%x(i)%Field /= FieldTransDisp) cycle
+         it1 = Vars%x(i)%iLoc(1); it2 = Vars%x(i)%iLoc(2)
+         do k = 1, size(Vars%x)
+            if (Vars%x(k)%Field == FieldTransVel .and. Vars%x(k)%j == Vars%x(i)%j) then
+               ivt1 = Vars%x(k)%iLoc(1); ivt2 = Vars%x(k)%iLoc(2)
+               Perturb(ivt1:ivt2) = Perturb(ivt1:ivt2) + matmul(W, Perturb(it1:it2))
+               exit
+            end if
+         end do
+      end do
+   else
+      R0T = transpose(real(OtherState%GlbRot, R8Ki))
+      do i = 1, size(Vars%x)
+         i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+         Perturb(i1:i2) = matmul(R0T, Perturb(i1:i2))
+      end do
+   end if
+END SUBROUTINE BD_InvTransformLinPerturb
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Routine to compute the Jacobians of the output (Y), continuous- (X), discrete- (Xd), and constraint-state (Z) functions
 !! with respect to the discrete states (xd). The partial derivatives dY/dxd, dX/dxd, dXd/dxd, and DZ/dxd are returned.

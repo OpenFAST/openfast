@@ -29,6 +29,7 @@ program beamdyn_utest
    use test_BD_QuadraturePointData, only: test_BD_QuadraturePointData_suite
    use test_BD_ShapeFuncs, only: test_BD_ShapeFuncs_suite
    use test_BD_TrapezoidalPointWeight, only: test_BD_TrapezoidalPointWeight_suite
+   use test_BD_RotFrameLin, only: test_BD_RotFrameLin_suite
    use NWTC_Num
    
    implicit none
@@ -48,7 +49,8 @@ program beamdyn_utest
                 new_testsuite("Misc", test_BD_Misc_suite), &
                 new_testsuite("QuadraturePointData", test_BD_QuadraturePointData_suite), &
                 new_testsuite("ShapeFuncs", test_BD_ShapeFuncs_suite), &
-                new_testsuite("TrapezoidalPointWeight", test_BD_TrapezoidalPointWeight_suite) &
+                new_testsuite("TrapezoidalPointWeight", test_BD_TrapezoidalPointWeight_suite), &
+                new_testsuite("RotFrameLin", test_BD_RotFrameLin_suite) &
                 ]
    
    do is = 1, size(testsuites)
