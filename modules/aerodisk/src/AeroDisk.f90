@@ -411,6 +411,7 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    character(ErrMsgLen)                            :: ErrMsg2        ! local error message
    character(*), parameter                         :: RoutineName = 'ADsk_CalcOutput'
    logical                                         :: CalcWriteOutput
+   logical                                         :: VerticalAxis   ! rotor axis is vertical (same criterion as WakeDynamics)
 
    ! Initialize ErrStat
    ErrStat = ErrID_None
@@ -434,32 +435,32 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !! | Vector                      | Description                                                                                 | Name      |
    !! | :-------------------------- | :------------------------------------------------------------------------------------------ | :-------- |
    !! | \f$\hat{x}_\textrm{disk}\f$ | normal to disk                                                                              | x_hatDisk |
-   !! | \f$\hat{y}_\textrm{disk}\f$ | perpendicular to \f$\hat{x}_\textrm{disk}\f$ in the \f$x-y\f$ plane                         | y_hatDisk |
+   !! | \f$\hat{y}_\textrm{disk}\f$ | perpendicular to \f$\hat{x}_\textrm{disk}\f$ in the \f$x-y\f$ plane (global Y if \f$\hat{x}_\textrm{disk}\f$ is vertical) | y_hatDisk |
    !! | \f$\hat{z}_\textrm{disk}\f$ | right handed coordinate axis to \f$\hat{x}_\textrm{disk}\f$ and \f$\hat{y}_\textrm{disk}\f$ | z_hatDisk |
-   ! Normal to disk
-   x_hatDisk(1:3) = real(u%HubMotion%Orientation(1:3,1,1), SiKi)
-   ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
-   y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
-   y_hatDisk(2) = real(x_hatDisk(1),SiKi)
-   y_hatDisk(3) = 0.0_SiKi
-   y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
-   ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
-   z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
-   z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
-   z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
+   ! Normal to disk -- hub x-axis in global coordinates (Orientation is the global-to-hub DCM, so the hub axes are its rows)
+   x_hatDisk(1:3) = real(u%HubMotion%Orientation(1,1:3,1), SiKi)
+   ! Vertical-axis test on the horizontal norm in ReKi, as in WakeDynamics GetYawCorrection, so AeroDisk and FAST.Farm agree
+   VerticalAxis = EqualRealNos( TwoNorm( real(u%HubMotion%Orientation(1,1:2,1), ReKi) ), 0.0_ReKi )
 
-
-   !-------------
-   ! Error checks
-   !-------------
-   ! Verify rotor and wind orientation are not pointed vertically
-   if ((EqualRealNos(m%DiskAvgVel(1), 0.0_ReKi) .and. EqualRealNos(m%DiskAvgVel(2), 0.0_ReKi)) .and. (.not. EqualRealNos(m%DiskAvgVel(3), 0.0_ReKi))) then
-      ErrStat2 = ErrID_Fatal;    ErrMsg2 = "AeroDisk cannot calculate aero loads with wind in the vertical direction. Nacelle yaw-error undefined."
-      if (Failed())  return
-   endif
-   if (EqualRealNos(x_hatDisk(1), 0.0_SiKi) .and. EqualRealNos(x_hatDisk(2), 0.0_SiKi)) then
-      ErrStat2 = ErrID_Fatal;    ErrMsg2 = "AeroDisk cannot calculate aero loads with rotor pointed in vertical direction. Nacelle yaw-error undefined."
-      if (Failed())  return
+   if (VerticalAxis) then
+      ! (Nearly) vertical rotor axis: y_hatDisk and z_hatDisk are arbitrary in the disk plane, so base them on global Y.
+      ! z_hatDisk = cross_product(x_hatDisk, Y_global); y_hatDisk = cross_product(z_hatDisk, x_hatDisk), which stays
+      ! perpendicular to x_hatDisk when the axis is only within tolerance of vertical
+      z_hatDisk = (/ -x_hatDisk(3), 0.0_SiKi, x_hatDisk(1) /)
+      z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )
+      y_hatDisk = cross_product( z_hatDisk, x_hatDisk )
+      y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )
+   else
+      ! unit vector of disk normal projected to XY plane (calculate from cross_product(Z_global, x_hatDisk) )
+      y_hatDisk(1) = real(-x_hatDisk(2),SiKi)
+      y_hatDisk(2) = real(x_hatDisk(1),SiKi)
+      y_hatDisk(3) = 0.0_SiKi
+      y_hatDisk = y_hatDisk / TwoNorm( y_hatDisk )     ! normalize
+      ! unit vector normal to x_hatDisk and y_hatDisk -- cross_product(x_hatDisk, y_hatDisk)
+      z_hatDisk(1) = real(-x_hatDisk(1)*x_hatDisk(3),SiKi)
+      z_hatDisk(2) = real(-x_hatDisk(2)*x_hatDisk(3),SiKi)
+      z_hatDisk(3) = real(x_hatDisk(1)*x_hatDisk(1) + x_hatDisk(2)*x_hatDisk(2),SiKi)
+      z_hatDisk = z_hatDisk / TwoNorm( z_hatDisk )     ! normalize (its length is cos(tilt) as built)
    endif
 
    !-------------------------
@@ -472,10 +473,10 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    VRel_vec(1:3) = real(m%DiskAvgVel(1:3) - u%HubMotion%TranslationVel(1:3,1), SiKi)
    ! Magnitude of relative wind velocity
    m%VRel = TwoNorm(VRel_vec)
-   ! relative wind velocity along disk normal
-   m%VRel_xd = abs(dot_product(VRel_vec, x_hatDisk))
-   ! set output
-   y%VRel = m%VRel
+   ! relative wind velocity along disk normal: signed for the output (as AeroDyn's V_dot_x, negative for
+   ! flow through the disk from downwind), magnitude for the table lookup and loads
+   y%VRel    = real(dot_product(VRel_vec, x_hatDisk), ReKi)
+   m%VRel_xd = real(abs(y%VRel), SiKi)
 
    !> calculate Lambda (TSR) and ChiSkew (inflow skew angle)
    !!  - \f$\lambda = \left\{  \begin{matrix}
@@ -495,12 +496,17 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
       ! positive and inside the tabulated range.
       m%lambda = real((p%RotDir * u%RotSpeed * p%RotorRad),SiKi) / abs(m%VRel_xd)
    endif
+   !  The ratios are clamped to [-1,1] against round-off, as in AeroDyn's Calc_Chi0. m%Chi (from the magnitude,
+   !  so at most 90 deg) is the table lookup angle; y%ChiSkew (from the signed projection, as AeroDyn passes to
+   !  FAST.Farm) exceeds 90 deg when the flow passes through the disk from downwind.
    if (EqualRealNos(m%VRel,0.0_SiKi)) then
-      m%Chi = 0.0_SiKi
+      m%Chi     = 0.0_SiKi
+      y%ChiSkew = 0.0_ReKi
    else
-      m%Chi = acos( m%VRel_xd / m%VRel )
+      m%Chi     = acos( min( 1.0_SiKi, m%VRel_xd / m%VRel ) )
+      tmp1      = max( -1.0_SiKi, min( 1.0_SiKi, real(y%VRel,SiKi) / m%VRel ) )
+      y%ChiSkew = real( acos( tmp1 ), ReKi )
    endif
-   y%ChiSkew = m%Chi
 
    !--------------
    !> x,y,z vectors -- convert global coordinates to disk coordinates
@@ -543,7 +549,13 @@ SUBROUTINE ADsk_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg
    !!          \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[1] - \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[2],
    !!          \vec{V}_\textrm{rel}[1] \hat{x}_\textrm{disk}[1] + \vec{V}_\textrm{rel}[2] \hat{x}_\textrm{disk}[2] \right) \f$
    !! - PsiSkew:    \f$ \Psi_\textrm{skew} = \text{ATAN2}\left( \hat{z} \bullet \hat{y}_\textrm{disk}, -\hat{z}\bullet \hat{z}_\textrm{disk} \right) \f$
-   y%YawErr  = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
+   !   YawErr is undefined when the rotor axis is vertical or the horizontal relative wind is zero (calm air,
+   !   vertical wind, or hub motion cancelling the horizontal wind); report 0 then.
+   if ( VerticalAxis .or. (EqualRealNos(VRel_vec(1), 0.0_SiKi) .and. EqualRealNos(VRel_vec(2), 0.0_SiKi)) ) then
+      y%YawErr = 0.0_ReKi
+   else
+      y%YawErr = atan2( VRel_vec(2)*x_hatDisk(1) - VRel_vec(1)*x_hatDisk(2),   VRel_vec(1)*x_hatDisk(1) + VRel_vec(2)*x_hatDisk(2) )
+   endif
    ! MirrorRotor: the skew azimuth is pure inflow/disk geometry, identical for either
    ! rotation sense, so it is taken from the physical skew axis; m%z_hat carries the
    ! mirror for the load basis only (with m%z_hat here, a mirrored rotor would report
@@ -634,10 +646,12 @@ contains
       integer(IntKi) :: i
       integer(IntKi), parameter :: StartNode = 1  ! index to start returning wind info from external flow field (note: this will not work with ExtInflow)
       do i=1,ADsk_NumPtsDiskAvg
-         m%DiskWindPosAbs(:,i) = real(u%HubMotion%Position(1:3,1)+u%HubMotion%TranslationDisp(1:3,1),ReKi) + matmul(real(u%HubMotion%Orientation(1:3,1:3,1),ReKi),p%DiskWindPosRel(:,i))
+         ! rotate points from hub to global coordinates; vector*matrix is the transpose of Orientation (global-to-hub DCM)
+         m%DiskWindPosAbs(:,i) = real(u%HubMotion%Position(1:3,1)+u%HubMotion%TranslationDisp(1:3,1),ReKi) &
+                               + matmul(p%DiskWindPosRel(:,i), real(u%HubMotion%Orientation(1:3,1:3,1),ReKi))
       end do
       call IfW_FlowField_GetVelAcc(p%FlowField, StartNode, t, m%DiskWindPosAbs, m%DiskWindVel, NoAcc, ErrStat3, ErrMsg3)
-      if (ErrStat2 >= AbortErrLev) return
+      if (ErrStat3 >= AbortErrLev) return
       ! calculate average
       m%DiskAvgVel = sum(m%DiskWindVel, dim=2) / REAL(ADsk_NumPtsDiskAvg,SiKi)
    end subroutine CalcDiskAvgVel

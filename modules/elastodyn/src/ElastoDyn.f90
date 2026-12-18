@@ -1611,6 +1611,11 @@ END IF
    y%HubPtMotion%Orientation(2,3,1)    =     m%CoordSys%g2(2)
    y%HubPtMotion%Orientation(3,3,1)    =     m%CoordSys%g3(2)
    
+      ! Translational velocity (of the apex of rotation, point Q):
+   y%HubPtMotion%TranslationVel(1,1)   =     m%RtHS%LinVelEQ(1)
+   y%HubPtMotion%TranslationVel(2,1)   = -1.*m%RtHS%LinVelEQ(3)
+   y%HubPtMotion%TranslationVel(3,1)   =     m%RtHS%LinVelEQ(2)
+
       ! Rotational velocity:
    y%HubPtMotion%RotationVel(1,1)      =     m%RtHS%AngVelEH(1)
    y%HubPtMotion%RotationVel(2,1)      = -1.*m%RtHS%AngVelEH(3)
@@ -8945,6 +8950,7 @@ SUBROUTINE ED_AllocOutput( p, m, u, y, ErrStat, ErrMsg )
                      , IOS      = COMPONENT_OUTPUT        &      
                      , TranslationDisp = .TRUE.           &
                      , Orientation     = .TRUE.           &
+                     , TranslationVel  = .TRUE.           &
                      , RotationVel     = .TRUE.           &
                      ,ErrStat          = ErrStat2         &
                      ,ErrMess          = ErrMsg2          )
@@ -11370,7 +11376,7 @@ subroutine ED_InitVars(u, p, x, y, m, Vars, InputFileData, Linearize, ErrStat, E
                       Mesh=y%TowerLn2Mesh, &
                       Flags=VF_Line)
 
-   call MV_AddMeshVar(Vars%y, 'Hub', [FieldTransDisp, FieldOrientation, FieldAngularVel], &
+   call MV_AddMeshVar(Vars%y, 'Hub', [FieldTransDisp, FieldOrientation, FieldTransVel, FieldAngularVel], &
                       DatLoc(ED_y_HubPtMotion), &
                       Mesh=y%HubPtMotion)
 

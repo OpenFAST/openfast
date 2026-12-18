@@ -217,6 +217,8 @@ subroutine FVW_InitMiscVars( p, m, ErrStat, ErrMsg )
    m%FirstCall = .True.
    m%nNW       = p%iNWStart-1  ! Number of active nearwake panels
    m%nFW       = 0             ! Number of active farwake  panels
+   m%nNWPrev   = m%nNW         ! Number of active nearwake panels before the last wake emission
+   m%nFWPrev   = m%nFW         ! Number of active farwake  panels before the last wake emission
    m%iStep     = 0             ! Current step number
    m%VTKstep   = -1            ! Counter of VTK outputs
    m%VTKlastTime = -HUGE(1.0_DbKi)
@@ -612,6 +614,8 @@ subroutine FVW_UpdateStates( t, n, u, utimes, p, x, xd, z, OtherState, AFInfo, m
 
    ! --- Handling of time step, and time compared to previous call
    m%iStep = n
+   ! The first time step may be evaluated more than once: treat each evaluation as the first call
+   if (n == 0) m%FirstCall = .true.
    ! OverCycling DTfvw> DTaero
    bOverCycling = p%DTfvw > p%DTaero
    ! Reevaluation: two repetitive calls starting from the same time, we will roll back the wake emission
@@ -786,6 +790,9 @@ subroutine FVW_UpdateStates( t, n, u, utimes, p, x, xd, z, OtherState, AFInfo, m
    if (OLAF_PROFILING) call toc()
 contains
    subroutine PrepareNextTimeStep()
+      ! --- Store the wake length, to restore it if this time step is reevaluated
+      m%nNWPrev = m%nNW
+      m%nFWPrev = m%nFW
       ! --- Increase wake length if maximum not reached
       if (m%nNW==p%nNWMax) then ! a far wake exist
          m%nFW=min(m%nFW+1, p%nFWMax)
@@ -794,11 +801,12 @@ contains
    end subroutine PrepareNextTimeStep
 
    subroutine RollBackPreviousTimeStep()
-      ! --- Decrease wake length if maximum not reached
-      if (m%nNW==p%nNWMax) then ! a far wake exist
-         m%nFW=max(m%nFW-1, 0)
-      endif
-      m%nNW=max(m%nNW-1, 0)
+      ! --- Restore the wake length from before the previous wake emission.
+      ! NOTE: the wake length cannot be recovered from the current values alone:
+      !       once the near wake is full, nNW stays at nNWMax when a panel is emitted,
+      !       and once the far wake is full, nFW stays at nFWMax.
+      m%nNW = m%nNWPrev
+      m%nFW = m%nFWPrev
    end subroutine RollBackPreviousTimeStep
 
    subroutine CleanUp()

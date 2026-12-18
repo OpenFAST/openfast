@@ -38,7 +38,9 @@ wake. The time interval must be a multiple of the time step used by
 *AeroDyn*. The blade circulation is updated at each intermediate time
 step based on the intermediate blades positions and wind velocities. The default
 value is :math:`dt_{aero}`, where :math:`dt_{aero}` is the time step used by
-AeroDyn.
+AeroDyn. When used with *OpenFAST*, the time interval must also be a multiple
+of the glue-code time step if a time step can be repeated (see
+:ref:`glue-repeated-time-step`).
 
 **FreeWakeStart** [sec] specifies at what time the wake evolution is classified
 as “free." Before this point is reached, the Lagrangian markers are simply

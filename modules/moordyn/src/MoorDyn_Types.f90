@@ -144,7 +144,7 @@ IMPLICIT NONE
     REAL(DbKi) , DIMENSION(1:6,1:6)  :: M6net = 0.0_R8Ki      !< total mass matrix of Body and any attached objects [-]
     REAL(DbKi) , DIMENSION(1:6,1:6)  :: M = 0.0_R8Ki      !< rotated body 6-dof mass and inertia matrix in global orientation [-]
     REAL(DbKi) , DIMENSION(1:6,1:6)  :: M0 = 0.0_R8Ki      !< body 6-dof mass and inertia matrix in its own frame [-]
-    REAL(DbKi) , DIMENSION(1:3,1:3)  :: OrMat = 0.0_R8Ki      !< DCM for body orientation [-]
+    REAL(DbKi) , DIMENSION(1:3,1:3)  :: OrMat = 0.0_R8Ki      !< orientation matrix of the body: rotates from the body frame to the global frame (the transpose of the DCM used on meshes) [-]
     REAL(DbKi) , DIMENSION(1:3)  :: rCG = 0.0_R8Ki      !< vector in body frame from ref point to CG (before rods etc..) [-]
     REAL(DbKi) , DIMENSION(1:6)  :: FextG = 0.0_R8Ki      !< constant external force and moment in the global earth fixed frame, from the EXTERNAL LOADS section [[N,]
     REAL(DbKi) , DIMENSION(1:3)  :: BlinG = 0.0_R8Ki      !< external linear damping coefficients on the global frame [[N/(m/s)]]
@@ -165,6 +165,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: IdNum = 0_IntKi      !< integer identifier of this point [-]
     CHARACTER(10)  :: type      !< type of point: fix, vessel, point [-]
     INTEGER(IntKi)  :: typeNum = 0_IntKi      !< integer identifying the type.  1=fixed, -1=coupled, 0=free [-]
+    INTEGER(IntKi)  :: failID = 0      !< index of the line failure whose detached line ends this point takes (0 for any other point); the point is inactive until that failure occurs [-]
     INTEGER(IntKi) , DIMENSION(1:MD_MaxPtAtch)  :: Attached = 0_IntKi      !< list of IdNums of lines attached to this point node [-]
     INTEGER(IntKi) , DIMENSION(1:MD_MaxPtAtch)  :: Top = 0_IntKi      !< list of ints specifying whether each line is attached at 1 = top/fairlead(end B), 0 = bottom/anchor(end A) [-]
     INTEGER(IntKi)  :: nAttached = 0_IntKi      !< number of attached lines [-]
@@ -259,7 +260,7 @@ IMPLICIT NONE
     REAL(DbKi) , DIMENSION(1:6)  :: F6net = 0.0_R8Ki      !< total force and moment about end A (excluding inertial loads) that Rod may exert on whatever it's attached to [-]
     REAL(DbKi) , DIMENSION(1:6,1:6)  :: M6net = 0.0_R8Ki      !< total mass matrix about end A of Rod and any attached Points [-]
     REAL(DbKi) , DIMENSION(1:3,1:3)  :: Imat = 0.0_R8Ki      !< inertia about CG in global frame [-]
-    REAL(DbKi) , DIMENSION(1:3,1:3)  :: OrMat = 0.0_R8Ki      !< DCM for body orientation [-]
+    REAL(DbKi) , DIMENSION(1:3,1:3)  :: OrMat = 0.0_R8Ki      !< orientation matrix of the rod: rotates from the rod frame to the global frame; its third column is the rod axis [-]
     INTEGER(IntKi)  :: RodUnOut = 0_IntKi      !< unit number of rod output file [-]
     REAL(DbKi) , DIMENSION(:), ALLOCATABLE  :: RodWrOutput      !< one row of output data for this rod [-]
     REAL(DbKi) , DIMENSION(1:3)  :: FextU = 0.0_R8Ki      !< vector of user-defined external force applied at the rod end A, always in the global earth-fixed frame [[N]]
@@ -385,7 +386,14 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: nLinesToDetach = 0_IntKi      !< how many lines to dettach [-]
     REAL(DbKi)  :: failTime = 0.0_R8Ki      !< time of failure [s]
     REAL(DbKi)  :: failTen = 0.0_R8Ki      !< tension threshold of failure [N]
-    INTEGER(IntKi)  :: failStatus = 0_IntKi      !< 0 not failed yet, 1 failed, 2 invalid [-]
+    INTEGER(IntKi)  :: failStatus = 0_IntKi      !< line attachments currently set in the misc vars: 0 lines on their original attachment, 1 lines detached, 2 invalid failure (0 and 1 follow the FailStatus other state, see MD_UpdateFailures) [-]
+    INTEGER(IntKi)  :: pointID = 0      !< index of the free point that takes the detached line ends, created at initialization (0 for an invalid failure) [-]
+    INTEGER(IntKi)  :: pointStateIs1 = 0      !< index of the first state of that point in the state vector [-]
+    LOGICAL , DIMENSION(1:MD_MaxFailLines)  :: AttachHasEvent = .false.      !< attachment event of each detached line at its original Point (AttachHasEvent of its slot there), restored when the failure is undone [-]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachTime = 0      !< attachment event time of each detached line at its original Point [s]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampTime = 0      !< attachment event ramp duration of each detached line at its original Point [s]
+    INTEGER(IntKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampFcn = 0      !< attachment event ramp function of each detached line at its original Point [-]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampCoef = 0      !< attachment event ramp shape coefficient of each detached line at its original Point [-]
   END TYPE MD_Fail
 ! =======================
 ! =========  MD_SlipSupport  =======
@@ -462,6 +470,7 @@ IMPLICIT NONE
     REAL(SiKi)  :: dummy = 0.0_R4Ki      !< Remove this variable if you have other states [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: slipKSeg      !< contact segment of each slip support at the end of the last state update (search-window center) [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: slipStatus      !< status of each slip support at the end of the last state update (1: engaged, 0: released) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: FailStatus      !< status of each line failure (0: has not occurred, 1: has occurred); the line attachments in the misc vars are derived from it [-]
   END TYPE MD_OtherStateType
 ! =======================
 ! =========  MD_ParameterType  =======
@@ -469,7 +478,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: nLineTypes = 0      !< number of line types []
     INTEGER(IntKi)  :: nRodTypes = 0      !< number of rod types []
     INTEGER(IntKi)  :: nPoints = 0      !< number of Point objects []
-    INTEGER(IntKi)  :: nPointsExtra = 0      !< number of Point objects including space for extra ones that could arise from line failures []
+    INTEGER(IntKi)  :: nPointsExtra = 0      !< size of the Point arrays: number of Point objects including one for each line failure []
     INTEGER(IntKi)  :: nBodies = 0      !< number of Body objects []
     INTEGER(IntKi)  :: nRods = 0      !< number of Rod objects []
     INTEGER(IntKi)  :: nLines = 0      !< number of Line objects []
@@ -593,7 +602,7 @@ IMPLICIT NONE
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BodyStateIs1      !< starting index of each body's states in state vector []
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BodyStateIsN      !< ending index of each body's states in state vector []
     INTEGER(IntKi)  :: Nx = 0_IntKi      !< number of states and size of state vector []
-    INTEGER(IntKi)  :: Nxtra = 0_IntKi      !< number of states and size of state vector including points for potential line failures []
+    INTEGER(IntKi)  :: Nxtra = 0_IntKi      !< size of the state vector (equal to Nx: the points for line failures are created at initialization) []
     INTEGER(IntKi)  :: WaveTi = 0_IntKi      !< current interpolation index for wave time series data []
     TYPE(MD_ContinuousStateType)  :: xTemp      !< contains temporary state vector used in integration (put here so it's only allocated once) [-]
     TYPE(MD_ContinuousStateType)  :: xdTemp      !< contains temporary state derivative vector used in integration (put here so it's only allocated once) [-]
@@ -1251,6 +1260,7 @@ subroutine MD_CopyPoint(SrcPointData, DstPointData, CtrlCode, ErrStat, ErrMsg)
    DstPointData%IdNum = SrcPointData%IdNum
    DstPointData%type = SrcPointData%type
    DstPointData%typeNum = SrcPointData%typeNum
+   DstPointData%failID = SrcPointData%failID
    DstPointData%Attached = SrcPointData%Attached
    DstPointData%Top = SrcPointData%Top
    DstPointData%nAttached = SrcPointData%nAttached
@@ -1344,6 +1354,7 @@ subroutine MD_PackPoint(RF, Indata)
    call RegPack(RF, InData%IdNum)
    call RegPack(RF, InData%type)
    call RegPack(RF, InData%typeNum)
+   call RegPack(RF, InData%failID)
    call RegPack(RF, InData%Attached)
    call RegPack(RF, InData%Top)
    call RegPack(RF, InData%nAttached)
@@ -1390,6 +1401,7 @@ subroutine MD_UnPackPoint(RF, OutData)
    call RegUnpack(RF, OutData%IdNum); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%type); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%typeNum); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%failID); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Attached); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Top); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nAttached); if (RegCheckErr(RF, RoutineName)) return
@@ -2936,6 +2948,13 @@ subroutine MD_CopyFail(SrcFailData, DstFailData, CtrlCode, ErrStat, ErrMsg)
    DstFailData%failTime = SrcFailData%failTime
    DstFailData%failTen = SrcFailData%failTen
    DstFailData%failStatus = SrcFailData%failStatus
+   DstFailData%pointID = SrcFailData%pointID
+   DstFailData%pointStateIs1 = SrcFailData%pointStateIs1
+   DstFailData%AttachHasEvent = SrcFailData%AttachHasEvent
+   DstFailData%AttachTime = SrcFailData%AttachTime
+   DstFailData%AttachRampTime = SrcFailData%AttachRampTime
+   DstFailData%AttachRampFcn = SrcFailData%AttachRampFcn
+   DstFailData%AttachRampCoef = SrcFailData%AttachRampCoef
 end subroutine
 
 subroutine MD_DestroyFail(FailData, ErrStat, ErrMsg)
@@ -2961,6 +2980,13 @@ subroutine MD_PackFail(RF, Indata)
    call RegPack(RF, InData%failTime)
    call RegPack(RF, InData%failTen)
    call RegPack(RF, InData%failStatus)
+   call RegPack(RF, InData%pointID)
+   call RegPack(RF, InData%pointStateIs1)
+   call RegPack(RF, InData%AttachHasEvent)
+   call RegPack(RF, InData%AttachTime)
+   call RegPack(RF, InData%AttachRampTime)
+   call RegPack(RF, InData%AttachRampFcn)
+   call RegPack(RF, InData%AttachRampCoef)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2978,6 +3004,13 @@ subroutine MD_UnPackFail(RF, OutData)
    call RegUnpack(RF, OutData%failTime); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%failTen); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%failStatus); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%pointID); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%pointStateIs1); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachHasEvent); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampFcn); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampCoef); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine MD_CopySlipSupport(SrcSlipSupportData, DstSlipSupportData, CtrlCode, ErrStat, ErrMsg)
@@ -3480,6 +3513,18 @@ subroutine MD_CopyOtherState(SrcOtherStateData, DstOtherStateData, CtrlCode, Err
       end if
       DstOtherStateData%slipStatus = SrcOtherStateData%slipStatus
    end if
+   if (allocated(SrcOtherStateData%FailStatus)) then
+      LB(1:1) = lbound(SrcOtherStateData%FailStatus)
+      UB(1:1) = ubound(SrcOtherStateData%FailStatus)
+      if (.not. allocated(DstOtherStateData%FailStatus)) then
+         allocate(DstOtherStateData%FailStatus(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstOtherStateData%FailStatus.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstOtherStateData%FailStatus = SrcOtherStateData%FailStatus
+   end if
 end subroutine
 
 subroutine MD_DestroyOtherState(OtherStateData, ErrStat, ErrMsg)
@@ -3495,6 +3540,9 @@ subroutine MD_DestroyOtherState(OtherStateData, ErrStat, ErrMsg)
    if (allocated(OtherStateData%slipStatus)) then
       deallocate(OtherStateData%slipStatus)
    end if
+   if (allocated(OtherStateData%FailStatus)) then
+      deallocate(OtherStateData%FailStatus)
+   end if
 end subroutine
 
 subroutine MD_PackOtherState(RF, Indata)
@@ -3505,6 +3553,7 @@ subroutine MD_PackOtherState(RF, Indata)
    call RegPack(RF, InData%dummy)
    call RegPackAlloc(RF, InData%slipKSeg)
    call RegPackAlloc(RF, InData%slipStatus)
+   call RegPackAlloc(RF, InData%FailStatus)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -3519,6 +3568,7 @@ subroutine MD_UnPackOtherState(RF, OutData)
    call RegUnpack(RF, OutData%dummy); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%slipKSeg); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%slipStatus); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%FailStatus); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine MD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
