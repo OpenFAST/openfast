@@ -2375,12 +2375,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(XYSlice, p%OutDisWindZ(k), p%LowRes%oXYZ(3), p%LowRes%nXYZ(3), p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), p%LowRes%dXYZ(3), m%Vdist_low_full, m%outVizXYPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisXY<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXY"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XY Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2 );   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXY"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XY Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), 1_IntKi], &
                                  [p%LowRes%oXYZ(1), p%LowRes%oXYZ(2), p%OutDisWindZ(k)], &
-                                 p%LowRes%dXYZ, m%outVizXYPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizXYPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
 
@@ -2392,12 +2392,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(YZSlice, p%OutDisWindX(k), p%LowRes%oXYZ(1), p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), p%LowRes%nXYZ(3), p%LowRes%dXYZ(1), m%Vdist_low_full, m%outVizYZPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisYZ<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisYZ"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of YZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2 );   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisYZ"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of YZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [1, p%LowRes%nXYZ(2), p%LowRes%nXYZ(3)], &
                                  [p%OutDisWindX(k),p%LowRes%oXYZ(2),p%LowRes%oXYZ(3)], &
-                                 p%LowRes%dXYZ, m%outVizYZPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizYZPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
 
@@ -2409,12 +2409,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(XZSlice, p%OutDisWindY(k), p%LowRes%oXYZ(2), p%LowRes%nXYZ(2), p%LowRes%nXYZ(1), p%LowRes%nXYZ(3), p%LowRes%dXYZ(2), m%Vdist_low_full, m%outVizXZPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisXZ<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXZ"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2);   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXZ"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [p%LowRes%nXYZ(1), 1, p%LowRes%nXYZ(3)], &
                                  [p%LowRes%oXYZ(1), p%OutDisWindY(k), p%LowRes%oXYZ(3)], &
-                                 p%LowRes%dXYZ, m%outVizXZPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizXZPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
 

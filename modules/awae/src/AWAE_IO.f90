@@ -38,6 +38,7 @@ MODULE AWAE_IO
    public :: AWAE_IO_InitGridInfo
    public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
    public :: AMReXStartTimesDiffer
+   public :: DisWindVTKBinary, DisWindVTKExt
 
    interface
       subroutine ReadVTK_inflow_info(FileName, Desc, dims, origin, gridSpacing, vecLabel, values, read_values, err_stat, err_msg) BIND(C,name='ReadVTK_inflow_info')     
@@ -58,6 +59,29 @@ MODULE AWAE_IO
    
    contains
 
+!> Are the disturbed-wind VTK files of this run written as legacy BINARY files?
+!! With partial reading of the low-resolution AMReX domain, cells that were not read are NaN. The legacy ASCII parser of
+!! VTK (and so ParaView) cannot read the text "NaN" and loses the rest of the file; a BINARY file carries NaN as a bit
+!! pattern and loads correctly. All disturbed-wind files of such a run (low-res volume and slices, and high-res volumes)
+!! are binary, so a run has one format. Runs without partial reading keep the ASCII files.
+pure logical function DisWindVTKBinary(p)
+   type(AWAE_ParameterType), intent(in) :: p   !< Parameters
+   DisWindVTKBinary = p%PartialLowRead
+end function DisWindVTKBinary
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> File-name ending of the disturbed-wind VTK files: ".bin.vtk" when they are binary (see DisWindVTKBinary), else ".vtk"
+pure function DisWindVTKExt(p) result(Ext)
+   type(AWAE_ParameterType), intent(in) :: p   !< Parameters
+   character(:), allocatable            :: Ext
+   if (DisWindVTKBinary(p)) then
+      Ext = ".bin.vtk"
+   else
+      Ext = ".vtk"
+   end if
+end function DisWindVTKExt
+
+!----------------------------------------------------------------------------------------------------------------------------------
 subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
    integer(IntKi),             intent(in   ) :: n            !< Low-resolution time step increment
    integer(IntKi),             intent(in   ) :: WrDisSkp1    !< Number of low resolution time step increments per one output increment
@@ -85,11 +109,11 @@ subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
    ! TimeStamp
    write(Tstr, '(i' // trim(Num2LStr(p%VTK_tWidth)) //'.'// trim(Num2LStr(p%VTK_tWidth)) // ')') n_out ! TODO use n instead..
 
-   FileName = trim(p%OutFileFFvtkRoot)//".Low.Dis."//trim(Tstr)//".vtk"
-   call WrVTK_SP_header( FileName, "Low resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2 )
+   FileName = trim(p%OutFileFFvtkRoot)//".Low.Dis."//trim(Tstr)//DisWindVTKExt(p)
+   call WrVTK_SP_header( FileName, "Low resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
       call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
       if (ErrStat >= AbortErrLev) return
-   call WrVTK_SP_vectors3D( Un, "Velocity", p%LowRes%nXYZ, p%LowRes%oXYZ, p%LowRes%dXYZ, m%Vdist_low, errStat2, errMsg2 )
+   call WrVTK_SP_vectors3D( Un, "Velocity", p%LowRes%nXYZ, p%LowRes%oXYZ, p%LowRes%dXYZ, m%Vdist_low, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
       call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
       if (ErrStat >= AbortErrLev) return
     
@@ -97,12 +121,12 @@ subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
       ! We are only writing out the first of the high res data for a given low res time step
       ! NOTE: y%Vdist_high(nt)%data(:,:,:,:,1) is at T=t_low, and index 0 is at T=t_low-DT_high
       
-      FileName = trim(p%OutFileFFvtkRoot)//".HighT"//trim(num2lstr(nt))//".Dis."//trim(Tstr)//".vtk"
-      call WrVTK_SP_header( FileName, "High resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2 )
+      FileName = trim(p%OutFileFFvtkRoot)//".HighT"//trim(num2lstr(nt))//".Dis."//trim(Tstr)//DisWindVTKExt(p)
+      call WrVTK_SP_header( FileName, "High resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
          call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
 
-      call WrVTK_SP_vectors3D( Un, "Velocity", p%HighRes(nt)%nXYZ, p%HighRes(nt)%oXYZ, p%HighRes(nt)%dXYZ, y%Vdist_high(nt)%data(:,:,:,:,1), errStat2, errMsg2 )
+      call WrVTK_SP_vectors3D( Un, "Velocity", p%HighRes(nt)%nXYZ, p%HighRes(nt)%oXYZ, p%HighRes(nt)%dXYZ, y%Vdist_high(nt)%data(:,:,:,:,1), errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
          call SetErrStat(ErrStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
        

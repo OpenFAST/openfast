@@ -24,7 +24,7 @@ module AWAE_vtk
    use NWTC_Library
    use AWAE_Types
    use VTK
-   use AWAE_IO, only: AMReXBoxLayout
+   use AWAE_IO, only: AMReXBoxLayout, DisWindVTKExt
 
 #ifdef _OPENMP
    use OMP_LIB
@@ -505,7 +505,7 @@ subroutine Write_DisWind_Series(p, sliceLabel, iSlice)
       write(TstrOut, '(i'//trim(Num2LStr(p%VTK_tWidth))//'.'// &
             trim(Num2LStr(p%VTK_tWidth))//')') out_idx
 
-      EntryName = trim(baseName)//".Low."//trim(sliceLabel)//PlaneNumStr//"."//trim(TstrOut)//".vtk"
+      EntryName = trim(baseName)//".Low."//trim(sliceLabel)//PlaneNumStr//"."//trim(TstrOut)//DisWindVTKExt(p)
 
       write(TimeStr, '(F14.5)') t_out
       if (firstEntry) then

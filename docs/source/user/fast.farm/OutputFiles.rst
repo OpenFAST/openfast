@@ -87,7 +87,20 @@ but are only output every **WrDisDT** seconds.
 With AMReX precursor data (**Mod_AmbWind** = 4), FAST.Farm reads only the
 parts of the low-resolution domain that the wakes need (see
 :numref:`FF:AmbWindAMReX`). Low-resolution disturbed wind values in parts that
-were not read are written as NaN. Some ParaView readers may not handle NaN values.
+were not read are written as NaN.
+
+In these simulations (**Mod_AmbWind** = 4), all of the disturbed wind files
+described above (the low- and high-resolution volumes and the 2D slices) are
+written as legacy VTK *binary* files, and their names end in *.bin.vtk*
+instead of *.vtk* (for example,
+*<RootName>.Low.DisXY<n*\ :sub:`Out`\ *>.<n*\ :sub:`low`\ *>.bin.vtk*). ParaView
+and other VTK-based readers cannot read NaN from a legacy VTK text file, but
+read it correctly from a binary one. The grid and the data layout are the same
+as in the text files; the values are stored as 32-bit floats with full single
+precision. The ParaView series files of the slices keep their names and list
+the *.bin.vtk* files. FAST.Farm cannot read these binary files back in as
+ambient wind. For all other values of **Mod_AmbWind**, the files are text
+files named as described above.
 
 At each visualization output step, FAST.Farm also writes
 *<RootName>.Low.AMReXBoxes.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
