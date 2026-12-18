@@ -4312,6 +4312,8 @@ CONTAINS
 
       INTEGER(IntKi)                                  :: k           ! index of the line in the failure
       INTEGER(IntKi)                                  :: top         ! which end of the line was attached
+      INTEGER(IntKi)                                  :: s           ! slot of the line in the attachment list of a Point
+      INTEGER(IntKi)                                  :: n           ! number of lines attached to a Point
       REAL(DbKi)                                      :: tLine       ! time held by a line
       INTEGER(IntKi)                                  :: ErrStat2
       CHARACTER(ErrMsgLen)                            :: ErrMsg2
@@ -4334,7 +4336,22 @@ CONTAINS
             elseif (Fail%isRod == 2) then   ! Rod end B
                CALL Rod_RemoveLine(m%RodList(Fail%attachID), Fail%lineIDs(k), top, 1, endState(4:6), endState(1:3))
             else                            ! Point
-               CALL Point_RemoveLine(m%PointList(Fail%attachID), Fail%lineIDs(k), top, endState(4:6), endState(1:3))
+               ! Save the attachment event of the line at this Point (held per slot of the attachment list, and
+               ! dropped by Point_RemoveLine) so that it is restored if the failure is undone.
+               ASSOCIATE (Point => m%PointList(Fail%attachID))
+               Fail%AttachHasEvent(k) = .false.
+               DO s = 1,Point%nAttached
+                  if (Point%Attached(s) == Fail%lineIDs(k)) then
+                     Fail%AttachHasEvent(k) = Point%AttachHasEvent(s)
+                     Fail%AttachTime(k)     = Point%AttachTime(s)
+                     Fail%AttachRampTime(k) = Point%AttachRampTime(s)
+                     Fail%AttachRampFcn(k)  = Point%AttachRampFcn(s)
+                     Fail%AttachRampCoef(k) = Point%AttachRampCoef(s)
+                     exit
+                  end if
+               END DO
+               CALL Point_RemoveLine(Point, Fail%lineIDs(k), top, endState(4:6), endState(1:3))
+               END ASSOCIATE
             endif
          ENDDO
 
@@ -4384,7 +4401,20 @@ CONTAINS
                CALL Point_AddLine(Point, Fail%lineIDs(k), Fail%lineTops(k), ErrStat2, ErrMsg2)
                CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_DetachLines')
                IF (ErrStat >= AbortErrLev) RETURN
-               CALL SortLastAttached(Point%Attached, Point%Top, Point%nAttached)
+               n = Point%nAttached
+               CALL SortLastAttached(Point%Attached, Point%Top, n, s)
+               ! The line moved from slot n to slot s, and the lines in slots s to n-1 each moved up one slot.
+               ! Move their attachment events with them and restore the one of this line.
+               Point%AttachHasEvent(s+1:n) = Point%AttachHasEvent(s:n-1)
+               Point%AttachTime(    s+1:n) = Point%AttachTime(    s:n-1)
+               Point%AttachRampTime(s+1:n) = Point%AttachRampTime(s:n-1)
+               Point%AttachRampFcn( s+1:n) = Point%AttachRampFcn( s:n-1)
+               Point%AttachRampCoef(s+1:n) = Point%AttachRampCoef(s:n-1)
+               Point%AttachHasEvent(s) = Fail%AttachHasEvent(k)
+               Point%AttachTime(    s) = Fail%AttachTime(k)
+               Point%AttachRampTime(s) = Fail%AttachRampTime(k)
+               Point%AttachRampFcn( s) = Fail%AttachRampFcn(k)
+               Point%AttachRampCoef(s) = Fail%AttachRampCoef(k)
                CALL Line_SetEndKinematics(Line, Point%r, Point%rd, tLine, Fail%lineTops(k))
                END ASSOCIATE
             endif
@@ -4399,10 +4429,12 @@ CONTAINS
 
       !> Moves the last entry of an attachment list forward to keep the list ordered by line number
       !! (and then by line end), which is the order in which lines are attached at initialization.
-      SUBROUTINE SortLastAttached(Attached, Top, nAttached)
+      !! The entries from the new position of that entry onward each move one place back.
+      SUBROUTINE SortLastAttached(Attached, Top, nAttached, iNew)
          INTEGER(IntKi), INTENT(INOUT) :: Attached(:)   ! lines attached
          INTEGER(IntKi), INTENT(INOUT) :: Top(:)        ! which end of each line is attached
          INTEGER(IntKi), INTENT(IN   ) :: nAttached     ! number of lines attached
+         INTEGER(IntKi), OPTIONAL, INTENT(  OUT) :: iNew ! new position of the last entry
          INTEGER(IntKi)                :: i, iTmp
 
          i = nAttached
@@ -4413,6 +4445,7 @@ CONTAINS
             iTmp = Top(i-1);       Top(i-1)      = Top(i);       Top(i)      = iTmp
             i = i - 1
          END DO
+         if (present(iNew)) iNew = i
       END SUBROUTINE SortLastAttached
 
    END SUBROUTINE MD_DetachLines

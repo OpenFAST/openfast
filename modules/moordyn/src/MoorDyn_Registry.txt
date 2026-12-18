@@ -366,6 +366,11 @@ typedef  ^            ^                DbKi               failTen         -     
 typedef  ^            ^                IntKi              failStatus      -        -  -   "line attachments currently set in the misc vars: 0 lines on their original attachment, 1 lines detached, 2 invalid failure (0 and 1 follow the FailStatus other state, see MD_UpdateFailures)" "-"
 typedef  ^            ^                IntKi              pointID         -        0  -   "index of the free point that takes the detached line ends, created at initialization (0 for an invalid failure)" "-"
 typedef  ^            ^                IntKi              pointStateIs1   -        0  -   "index of the first state of that point in the state vector" "-"
+typedef  ^            ^                LOGICAL            AttachHasEvent  {MD_MaxFailLines} .false. - "attachment event of each detached line at its original Point (AttachHasEvent of its slot there), restored when the failure is undone" "-"
+typedef  ^            ^                DbKi               AttachTime      {MD_MaxFailLines} 0 - "attachment event time of each detached line at its original Point" "s"
+typedef  ^            ^                DbKi               AttachRampTime  {MD_MaxFailLines} 0 - "attachment event ramp duration of each detached line at its original Point" "s"
+typedef  ^            ^                IntKi              AttachRampFcn   {MD_MaxFailLines} 0 - "attachment event ramp function of each detached line at its original Point" "-"
+typedef  ^            ^                DbKi               AttachRampCoef  {MD_MaxFailLines} 0 - "attachment event ramp shape coefficient of each detached line at its original Point" "-"
 
 # this is the slip support type: a line threaded through a hoop on a Point
 typedef  ^            MD_SlipSupport   IntKi              IdNum           -        -  -   "integer identifier of this slip support" "-"

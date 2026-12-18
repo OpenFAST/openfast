@@ -389,6 +389,11 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: failStatus = 0_IntKi      !< line attachments currently set in the misc vars: 0 lines on their original attachment, 1 lines detached, 2 invalid failure (0 and 1 follow the FailStatus other state, see MD_UpdateFailures) [-]
     INTEGER(IntKi)  :: pointID = 0      !< index of the free point that takes the detached line ends, created at initialization (0 for an invalid failure) [-]
     INTEGER(IntKi)  :: pointStateIs1 = 0      !< index of the first state of that point in the state vector [-]
+    LOGICAL , DIMENSION(1:MD_MaxFailLines)  :: AttachHasEvent = .false.      !< attachment event of each detached line at its original Point (AttachHasEvent of its slot there), restored when the failure is undone [-]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachTime = 0      !< attachment event time of each detached line at its original Point [s]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampTime = 0      !< attachment event ramp duration of each detached line at its original Point [s]
+    INTEGER(IntKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampFcn = 0      !< attachment event ramp function of each detached line at its original Point [-]
+    REAL(DbKi) , DIMENSION(1:MD_MaxFailLines)  :: AttachRampCoef = 0      !< attachment event ramp shape coefficient of each detached line at its original Point [-]
   END TYPE MD_Fail
 ! =======================
 ! =========  MD_SlipSupport  =======
@@ -2945,6 +2950,11 @@ subroutine MD_CopyFail(SrcFailData, DstFailData, CtrlCode, ErrStat, ErrMsg)
    DstFailData%failStatus = SrcFailData%failStatus
    DstFailData%pointID = SrcFailData%pointID
    DstFailData%pointStateIs1 = SrcFailData%pointStateIs1
+   DstFailData%AttachHasEvent = SrcFailData%AttachHasEvent
+   DstFailData%AttachTime = SrcFailData%AttachTime
+   DstFailData%AttachRampTime = SrcFailData%AttachRampTime
+   DstFailData%AttachRampFcn = SrcFailData%AttachRampFcn
+   DstFailData%AttachRampCoef = SrcFailData%AttachRampCoef
 end subroutine
 
 subroutine MD_DestroyFail(FailData, ErrStat, ErrMsg)
@@ -2972,6 +2982,11 @@ subroutine MD_PackFail(RF, Indata)
    call RegPack(RF, InData%failStatus)
    call RegPack(RF, InData%pointID)
    call RegPack(RF, InData%pointStateIs1)
+   call RegPack(RF, InData%AttachHasEvent)
+   call RegPack(RF, InData%AttachTime)
+   call RegPack(RF, InData%AttachRampTime)
+   call RegPack(RF, InData%AttachRampFcn)
+   call RegPack(RF, InData%AttachRampCoef)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2991,6 +3006,11 @@ subroutine MD_UnPackFail(RF, OutData)
    call RegUnpack(RF, OutData%failStatus); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%pointID); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%pointStateIs1); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachHasEvent); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampFcn); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%AttachRampCoef); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine MD_CopySlipSupport(SrcSlipSupportData, DstSlipSupportData, CtrlCode, ErrStat, ErrMsg)
