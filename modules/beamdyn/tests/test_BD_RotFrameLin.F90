@@ -41,6 +41,7 @@ subroutine test_BD_RotFrameLin_suite(testsuite)
    testsuite = [ &
       new_unittest("test_BD_RotFrame_OuterFD", test_BD_RotFrame_OuterFD), &
       new_unittest("test_BD_NonRotFrame_OuterFD", test_BD_NonRotFrame_OuterFD), &
+      new_unittest("test_BD_InvTransformLinPerturb", test_BD_InvTransformLinPerturb), &
       new_unittest("test_BD_RotFrame_GateAndNegControl", test_BD_RotFrame_GateAndNegControl) &
    ]
 end subroutine
@@ -1077,6 +1078,171 @@ subroutine test_BD_RotFrame_GateAndNegControl(error)
 
    call BD_DestroyInitOutput(InitOut, errstat, errmsg)
    call BD_End(u, p, x, xd, z, OtherState, y, m, errstat, errmsg)
+end subroutine
+
+subroutine test_BD_InvTransformLinPerturb(error)
+   type(error_type), allocatable, intent(out) :: error
+
+   type(BD_InitOutputType)      :: InitOut
+   type(BD_InputType)           :: u
+   type(BD_ParameterType)       :: p
+   type(BD_ContinuousStateType) :: x, x_pert
+   type(BD_DiscreteStateType)   :: xd
+   type(BD_ConstraintStateType) :: z
+   type(BD_OtherStateType)      :: OtherState
+   type(BD_OutputType)          :: y, y_pert
+   type(BD_MiscVarType)         :: m
+
+   real(R8Ki) :: R_glb_0(3,3), eps, tol_rel, err_rot, err_glb, err_raw_rot, err_raw_glb
+   real(R8Ki), allocatable :: x_B_op(:), x_op(:), x_pos(:), x_neg(:), y_pos(:), y_neg(:)
+   real(R8Ki), allocatable :: delta_lin(:), delta_bd(:), dy_an(:), dy_fd(:), dy_raw(:), dYdx_lin(:,:)
+   integer(IntKi) :: errstat, errstat_d, i, i1, i2, nx, ny, mode_idx
+   character(ErrMsgLen) :: errmsg, errmsg_d
+
+   if (QK_RAW < 0) then
+      call skip_test(error, 'Quad precision (selected_real_kind(33)) not available on this platform')
+      return
+   end if
+
+   call setup_general_3d_bd_state(InitOut, u, p, x, xd, z, OtherState, y, m, R_glb_0, x_B_op, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+
+   nx = m%Jac%Nx; ny = m%Jac%Ny
+   allocate(x_op(nx), x_pos(nx), x_neg(nx), y_pos(ny), y_neg(ny))
+   allocate(delta_lin(nx), delta_bd(nx), dy_an(ny), dy_fd(ny), dy_raw(ny))
+
+   call BD_CopyContState(x, x_pert, MESH_NEWCOPY, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg)); if (allocated(error)) return
+   call BD_CopyOutput(y, y_pert, MESH_NEWCOPY, errstat, errmsg)
+   call check(error, errstat < AbortErrLev, trim(errmsg))
+   if (allocated(error)) then
+      call BD_DestroyContState(x_pert, errstat_d, errmsg_d)
+      return
+   end if
+
+   ! Native BD continuous-state operating point (as returned by FAST_GetOP in CalcOutputModeShapeVTK)
+   call BD_VarsPackContState(InitOut%Vars, x, x_op)
+
+   ! Arbitrary unit-scale eigenvector perturbation across all four continuous-state fields
+   do i = 1, size(InitOut%Vars%x)
+      i1 = InitOut%Vars%x(i)%iLoc(1); i2 = InitOut%Vars%x(i)%iLoc(2)
+      select case (InitOut%Vars%x(i)%Field)
+      case (FieldTransDisp)
+         delta_lin(i1:i2) = [ 0.31_R8Ki, -0.24_R8Ki,  0.19_R8Ki] * real(InitOut%Vars%x(i)%j, R8Ki)
+      case (FieldOrientation)
+         delta_lin(i1:i2) = [-0.14_R8Ki,  0.27_R8Ki, -0.21_R8Ki] * real(InitOut%Vars%x(i)%j, R8Ki)
+      case (FieldTransVel)
+         delta_lin(i1:i2) = [ 0.55_R8Ki, -0.43_R8Ki,  0.37_R8Ki] * real(InitOut%Vars%x(i)%j, R8Ki)
+      case (FieldAngularVel)
+         delta_lin(i1:i2) = [-0.18_R8Ki,  0.29_R8Ki, -0.33_R8Ki] * real(InitOut%Vars%x(i)%j, R8Ki)
+      end select
+   end do
+
+   eps     = merge(1.0e-5_R8Ki, 1.0e-2_R8Ki, ReKi == R8Ki)
+   tol_rel = merge(1.0e-6_R8Ki, 2.0e-3_R8Ki, ReKi == R8Ki)
+
+   do i = 1, size(InitOut%Vars%x)
+      if (InitOut%Vars%x(i)%Field == FieldOrientation) then
+         InitOut%Vars%x(i)%Perturb = InitOut%Vars%x(i)%Perturb * merge(5.0e-3_R8Ki, 5.0e-1_R8Ki, ReKi == R8Ki)
+      end if
+   end do
+
+   ! Test mode_idx=1: RotStates=True (VF_RotFrame set); mode_idx=2: RotStates=False (VF_RotFrame cleared)
+   do mode_idx = 1, 2
+      do i = 1, size(InitOut%Vars%x)
+         call MV_SetFlags(InitOut%Vars%x(i), VF_Linearize)
+         if (mode_idx == 1) then
+            call MV_SetFlags(InitOut%Vars%x(i), VF_RotFrame)
+         else
+            call MV_ClearFlags(InitOut%Vars%x(i), VF_RotFrame)
+         end if
+      end do
+
+      call BD_JacobianPContState(InitOut%Vars, 0.0_DbKi, u, p, x, xd, z, OtherState, y, m, errstat, errmsg, dYdx=dYdx_lin)
+      call check(error, errstat < AbortErrLev, trim(errmsg))
+      if (allocated(error)) exit
+
+      dy_an = matmul(dYdx_lin, delta_lin)
+
+      ! Replay CalcOutputModeShapeVTK with BD_InvTransformLinPerturb
+      delta_bd = delta_lin
+      call BD_InvTransformLinPerturb(InitOut%Vars, u, OtherState, delta_bd)
+      call eval_replay_dir(delta_bd, dy_fd, errstat, errmsg)
+      call check(error, errstat < AbortErrLev, trim(errmsg))
+      if (allocated(error)) exit
+
+      ! Negative control: replay raw delta_lin directly without BD_InvTransformLinPerturb
+      call eval_replay_dir(delta_lin, dy_raw, errstat, errmsg)
+      call check(error, errstat < AbortErrLev, trim(errmsg))
+      if (allocated(error)) exit
+
+      if (mode_idx == 1) then
+         err_rot     = max_row_norm_err(dy_fd,  dy_an, dYdx_lin, delta_lin)
+         err_raw_rot = max_row_norm_err(dy_raw, dy_an, dYdx_lin, delta_lin)
+      else
+         err_glb     = max_row_norm_err(dy_fd,  dy_an, dYdx_lin, delta_lin)
+         err_raw_glb = max_row_norm_err(dy_raw, dy_an, dYdx_lin, delta_lin)
+      end if
+   end do
+
+   call BD_DestroyContState(x_pert, errstat_d, errmsg_d)
+   call BD_DestroyOutput(y_pert, errstat_d, errmsg_d)
+   if (allocated(error)) return
+
+   if (verbose) then
+      write(output_unit, '(a,es11.4)') '  [InvPerturb]  RotStates=T replay rel_err  = ', err_rot
+      write(output_unit, '(a,es11.4)') '  [InvPerturb]  RotStates=T raw neg_ctrl    = ', err_raw_rot
+      write(output_unit, '(a,es11.4)') '  [InvPerturb]  RotStates=F replay rel_err  = ', err_glb
+      write(output_unit, '(a,es11.4)') '  [InvPerturb]  RotStates=F raw neg_ctrl    = ', err_raw_glb
+   end if
+
+   call check(error, err_rot     < tol_rel,    'RotStates=T BD_InvTransformLinPerturb replay mismatch')
+   if (allocated(error)) return
+   call check(error, err_glb     < tol_rel,    'RotStates=F BD_InvTransformLinPerturb replay mismatch')
+   if (allocated(error)) return
+   call check(error, err_raw_rot > 1.0e-3_R8Ki, 'RotStates=T negative control failed: raw replay unexpectedly matched')
+   if (allocated(error)) return
+   call check(error, err_raw_glb > 1.0e-2_R8Ki, 'RotStates=F negative control failed: raw replay unexpectedly matched')
+   if (allocated(error)) return
+
+   call BD_DestroyInitOutput(InitOut, errstat, errmsg)
+   call BD_End(u, p, x, xd, z, OtherState, y, m, errstat, errmsg)
+
+contains
+   subroutine eval_replay_dir(delta_vec, dy_out, estat, emsg)
+      real(R8Ki),     intent(in)  :: delta_vec(:)
+      real(R8Ki),     intent(out) :: dy_out(:)
+      integer(IntKi), intent(out) :: estat
+      character(*),   intent(out) :: emsg
+
+      x_pos = x_op
+      call MV_AddDelta(InitOut%Vars%x,  eps * delta_vec, x_pos)
+      call BD_VarsUnpackContState(InitOut%Vars, x_pos, x_pert)
+      call BD_CalcOutput(0.0_DbKi, u, p, x_pert, xd, z, OtherState, y_pert, m, estat, emsg, NeedWriteOutput=.true.)
+      if (estat >= AbortErrLev) return
+      call BD_VarsPackOutput(InitOut%Vars, y_pert, y_pos)
+
+      x_neg = x_op
+      call MV_AddDelta(InitOut%Vars%x, -eps * delta_vec, x_neg)
+      call BD_VarsUnpackContState(InitOut%Vars, x_neg, x_pert)
+      call BD_CalcOutput(0.0_DbKi, u, p, x_pert, xd, z, OtherState, y_pert, m, estat, emsg, NeedWriteOutput=.true.)
+      if (estat >= AbortErrLev) return
+      call BD_VarsPackOutput(InitOut%Vars, y_pert, y_neg)
+
+      call MV_ComputeCentralDiff(InitOut%Vars%y, eps, y_pos, y_neg, dy_out)
+   end subroutine
+
+   real(R8Ki) function max_row_norm_err(v_fd, v_an, mat_row, vec)
+      real(R8Ki), intent(in) :: v_fd(:), v_an(:), mat_row(:,:), vec(:)
+      integer(IntKi) :: r
+      real(R8Ki) :: vec_norm, denom
+      vec_norm = norm2(vec)
+      max_row_norm_err = 0.0_R8Ki
+      do r = 1, size(v_fd)
+         denom = max(1.0_R8Ki, maxval(abs(mat_row(r,:))) * vec_norm)
+         max_row_norm_err = max(max_row_norm_err, abs(v_fd(r) - v_an(r)) / denom)
+      end do
+   end function
 end subroutine
 
 end module test_BD_RotFrameLin

@@ -45,6 +45,7 @@ MODULE BeamDyn
    PUBLIC :: BD_JacobianPContState             ! Routine to compute the Jacobians of the output(Y), continuous - (X), discrete -
                                                !   (Xd), and constraint - state(Z) functions all with respect to the continuous
                                                !   states(x)
+   PUBLIC :: BD_InvTransformLinPerturb         ! Transform linearization state perturbations back to native BD frame
    PUBLIC :: BD_JacobianPDiscState             ! Routine to compute the Jacobians of the output(Y), continuous - (X), discrete -
                                                !   (Xd), and constraint - state(Z) functions all with respect to the discrete
                                                !   states(xd)
@@ -6744,6 +6745,45 @@ contains
       Failed = ErrStat >= AbortErrLev
    end function
 END SUBROUTINE BD_JacobianPContState
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Transform a linearization continuous-state perturbation vector from the exported linearization frame
+!! (blade reference frame r when VF_RotFrame is set, or global inertial frame g when VF_RotFrame is clear)
+!! back into BeamDyn's internal held-root frame r0 before adding to a native operating point.
+SUBROUTINE BD_InvTransformLinPerturb(Vars, u, OtherState, Perturb)
+   TYPE(ModVarsType),       INTENT(IN   ) :: Vars       !< BeamDyn module linearization variables
+   TYPE(BD_InputType),      INTENT(IN   ) :: u          !< Inputs at operating point
+   TYPE(BD_OtherStateType), INTENT(IN   ) :: OtherState !< Other states at operating point
+   REAL(R8Ki),              INTENT(INOUT) :: Perturb(:) !< Linearization continuous-state perturbation vector
+
+   REAL(R8Ki)     :: omega_L(3), W(3,3), R0T(3,3)
+   INTEGER(IntKi) :: i, k, i1, i2, it1, it2, ivt1, ivt2
+   LOGICAL        :: IsRotFrame
+
+   if (.not. ChangeRefFrame .or. size(Vars%x) == 0) return
+
+   IsRotFrame = MV_HasFlagsAll(Vars%x(1), VF_RotFrame)
+   if (IsRotFrame) then
+      omega_L = matmul(u%RootMotion%RotationVel(:,1), OtherState%GlbRot)
+      W = SkewSymMat(omega_L)
+      do i = 1, size(Vars%x)
+         if (Vars%x(i)%Field /= FieldTransDisp) cycle
+         it1 = Vars%x(i)%iLoc(1); it2 = Vars%x(i)%iLoc(2)
+         do k = 1, size(Vars%x)
+            if (Vars%x(k)%Field == FieldTransVel .and. Vars%x(k)%j == Vars%x(i)%j) then
+               ivt1 = Vars%x(k)%iLoc(1); ivt2 = Vars%x(k)%iLoc(2)
+               Perturb(ivt1:ivt2) = Perturb(ivt1:ivt2) + matmul(W, Perturb(it1:it2))
+               exit
+            end if
+         end do
+      end do
+   else
+      R0T = transpose(real(OtherState%GlbRot, R8Ki))
+      do i = 1, size(Vars%x)
+         i1 = Vars%x(i)%iLoc(1); i2 = Vars%x(i)%iLoc(2)
+         Perturb(i1:i2) = matmul(R0T, Perturb(i1:i2))
+      end do
+   end if
+END SUBROUTINE BD_InvTransformLinPerturb
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Routine to compute the Jacobians of the output (Y), continuous- (X), discrete- (Xd), and constraint-state (Z) functions
 !! with respect to the discrete states (xd). The partial derivatives dY/dxd, dX/dxd, dXd/dxd, and DZ/dxd are returned.
