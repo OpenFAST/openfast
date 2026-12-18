@@ -399,7 +399,10 @@ and never calls that update, so the projection is triggered through a
 dedicated call from the solver, in the same way as ElastoDyn's rotor-azimuth
 wrapping and BeamDyn's reference-frame update. It is applied at the start of
 the next step, to the converged state of the previous one, before the state
-prediction. It is not applied between the correction iterations, and the
+prediction. It is not applied between the convergence iterations or in a
+correction pass. If the solver restarts a step after a convergence failure, the
+projection is repeated from the same converged state, which gives the same
+result as a single projection. The
 state derivatives RigidDyn returns to the solver never include it; within a
 step, the Baumgarte terms keep the constraint error small. Because the
 projection happens only between steps, the loads that HydroDyn, MoorDyn, and
