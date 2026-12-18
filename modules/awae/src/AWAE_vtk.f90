@@ -49,7 +49,7 @@ module AWAE_vtk
    public :: Write_AMReX_Boxes
    public :: ChunkWireframes
    public :: Write_WakeChunks
-   public :: Write_LowRes_Series
+   public :: Write_Step_Series
 
 contains
 
@@ -727,12 +727,14 @@ subroutine Write_WakeChunks(p, m, t, Tstr, ErrStat, ErrMsg)
 end subroutine Write_WakeChunks
 
 
-!> Write a ParaView .vtk.series index file for low-res files written at every VTK
-!! output step and named <OutFileFFvtkRoot>.Low.<label>.<Tstr>.vtk
-!! (label = AMReXBoxes or kdtreeChunks).
-subroutine Write_LowRes_Series(p, label)
+!> Write a ParaView .vtk.series index file for files written at every VTK
+!! output step and named <OutFileFFvtkRoot>.<label>.<Tstr><ext>
+!! (label = Low.AMReXBoxes, Low.kdtreeChunks, Low.Dis or HighT<n>.Dis).
+!! The series file is <OutFileFFvtkRoot>.<label>.vtk.series.
+subroutine Write_Step_Series(p, label, ext)
    type(AWAE_ParameterType), intent(in) :: p          !< AWAE parameters
-   character(*),             intent(in) :: label      !< File label, e.g. AMReXBoxes
+   character(*),             intent(in) :: label      !< File label, e.g. Low.AMReXBoxes
+   character(*),             intent(in) :: ext        !< Extension of the listed files: ".vtk" or ".bin.vtk"
 
    integer(IntKi)              :: n_out
    integer(IntKi)              :: UnSer, out_idx, SerErrStat
@@ -747,7 +749,7 @@ subroutine Write_LowRes_Series(p, label)
    n_out = (p%NumDT - 1) / p%WrDisSkp1
 
    call GetPath(p%OutFileFFvtkRoot, EntryName, baseName)
-   SeriesFile = trim(p%OutFileFFvtkRoot)//".Low."//trim(label)//".vtk.series"
+   SeriesFile = trim(p%OutFileFFvtkRoot)//"."//trim(label)//".vtk.series"
 
    !$OMP critical(fileopen_critical)
    call GetNewUnit(UnSer, SerErrStat, SerErrMsg)
@@ -765,7 +767,7 @@ subroutine Write_LowRes_Series(p, label)
       write(TstrOut, '(i'//trim(Num2LStr(p%VTK_tWidth))//'.'// &
             trim(Num2LStr(p%VTK_tWidth))//')') out_idx
 
-      EntryName = trim(baseName)//".Low."//trim(label)//"."//trim(TstrOut)//".vtk"
+      EntryName = trim(baseName)//"."//trim(label)//"."//trim(TstrOut)//ext
 
       write(TimeStr, '(F14.5)') t_out
       if (firstEntry) then
@@ -784,6 +786,6 @@ subroutine Write_LowRes_Series(p, label)
    !$OMP critical(fileopen_critical)
    close(UnSer)
    !$OMP end critical(fileopen_critical)
-end subroutine Write_LowRes_Series
+end subroutine Write_Step_Series
 
 end module AWAE_vtk

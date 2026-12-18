@@ -1872,8 +1872,16 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
          call Write_DisWind_Series(p, "DisXZ", nt)
       end do
 
-      if (p%WrAMReXBoxes) call Write_LowRes_Series(p, "AMReXBoxes")
-      if (p%WrWakeChunks) call Write_LowRes_Series(p, "kdtreeChunks")
+      ! Write .vtk.series files for the disturbed-wind volumes: the low-res grid and one high-res grid per turbine
+      if (p%WrDisWind) then
+         call Write_Step_Series(p, "Low.Dis", DisWindVTKExt(p))
+         do nt = 1, p%NumTurbines
+            call Write_Step_Series(p, "HighT"//trim(Num2LStr(nt))//".Dis", DisWindVTKExt(p))
+         end do
+      end if
+
+      if (p%WrAMReXBoxes) call Write_Step_Series(p, "Low.AMReXBoxes",   ".vtk")
+      if (p%WrWakeChunks) call Write_Step_Series(p, "Low.kdtreeChunks", ".vtk")
 
       if (p%WrPlanes) then
          ! Write final ParaView .vtk.series files for wake planes

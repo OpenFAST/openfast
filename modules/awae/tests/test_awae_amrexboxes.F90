@@ -26,7 +26,8 @@ module test_awae_amrexboxes
 ! Box b = ix + 2*iy + 4*iz (0-based). Masks are (0:5, 0:5).
 
 use testdrive, only: new_unittest, unittest_type, error_type, check
-use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe, ChunkWireframes, Write_WakePlane_Series, WakePlaneWritten
+use AWAE_vtk, only: AMReXBoxReadFlags, BoxWireframe, ChunkWireframes, Write_WakePlane_Series, WakePlaneWritten, &
+                    Write_Step_Series
 use AWAE_Types, only: LRGChunkType, AWAE_ParameterType, AWAE_MiscVarType
 use NWTC_Library
 
@@ -40,6 +41,7 @@ subroutine test_awae_amrexboxes_suite(testsuite)
    type(unittest_type), allocatable, intent(out) :: testsuite(:)
    testsuite = [ &
                new_unittest("wakeplane_series_names_only_files_written", test_wakeplane_series), &
+               new_unittest("step_series_lists_every_output_step", test_step_series), &
                new_unittest("boxflags_one_cell_all_heights", test_flags_one_cell), &
                new_unittest("boxflags_cell_on_box_edge", test_flags_edge), &
                new_unittest("boxflags_empty_mask", test_flags_empty), &
@@ -280,6 +282,46 @@ subroutine test_wakeplane_series(error)
    ! slot 3 was never written: no series file
    inquire(file=Root//".T1.WakePlane_03.vtk.series", exist=Exists)
    call check(error, .not. Exists, "no series file for a slot never written")
+end subroutine
+
+! Series file of files written at every output step: the high-res disturbed wind of turbine 2, as binary files.
+! Seven low-res steps with output every second step give output steps 0..3 at 0, 4, 8 and 12 s.
+subroutine test_step_series(error)
+   type(error_type), allocatable, intent(out) :: error
+   type(AWAE_ParameterType) :: p
+   character(1024)          :: line
+   character(*), parameter  :: Root = "utest_stepseries"
+   character(*), parameter  :: SeriesFile = Root//".HighT2.Dis.vtk.series"
+   integer(IntKi)           :: Un, ios, k, i
+   real(DbKi)               :: t
+
+   p%NumDT            = 7
+   p%WrDisSkp1        = 2
+   p%dt_low           = 2.0_DbKi
+   p%VTK_tWidth       = 3
+   p%OutFileFFvtkRoot = Root
+   call Write_Step_Series(p, "HighT2.Dis", ".bin.vtk")
+
+   call GetNewUnit(Un)
+   open(Un, file=SeriesFile, status="old", action="read", iostat=ios)
+   call check(error, ios, 0, "series file exists"); if (allocated(error)) return
+   k = -1
+   do
+      read(Un, '(A)', iostat=ios) line
+      if (ios /= 0) exit
+      if (index(line, '"name"') == 0) cycle
+      k = k + 1
+      call check(error, index(line, '"'//Root//".HighT2.Dis.00"//trim(Num2LStr(k))//'.bin.vtk"') > 0, &
+                 "entry name of step "//trim(Num2LStr(k))//": "//trim(line))
+      if (allocated(error)) exit
+      i = index(line, '"time" :')
+      read(line(i+8:index(line, '}')-1), *) t
+      call check(error, t, 4.0_DbKi*k, "time of step "//trim(Num2LStr(k)))
+      if (allocated(error)) exit
+   end do
+   close(Un, status="delete")
+   if (allocated(error)) return
+   call check(error, k, 3, "four entries")
 end subroutine
 
 end module

@@ -59,7 +59,11 @@ naming conventions of these output files are
 the low- and high-resolution disturbed wind data files, respectively,
 where *<n*\ :sub:`t`\ *>*, *<n*\ :sub:`low`\ *>*, and
 *<n*\ :sub:`high` are as defined in
-:numref:`FF:AmbWindVTK`, but with leading zeros.
+:numref:`FF:AmbWindVTK`, but with leading zeros. At the end of the
+simulation, FAST.Farm also writes the ParaView series files
+*<RootName>.Low.Dis.vtk.series* and, for each turbine,
+*<RootName>.HighT<n*\ :sub:`t`\ *>.Dis.vtk.series*, which list these
+files with their times so that ParaView loads each set as one time series.
 
 - Likewise, if **NOutDisWindXY**, **NOutDisWindYZ**, or
   **NOutDisWindXZ** are set to be greater than zero in the FAST.Farm
@@ -97,7 +101,7 @@ instead of *.vtk* (for example,
 and other VTK-based readers cannot read NaN from a legacy VTK text file, but
 read it correctly from a binary one. The grid and the data layout are the same
 as in the text files; the values are stored as 32-bit floats with full single
-precision. The ParaView series files of the slices keep their names and list
+precision. The ParaView series files keep their names and list
 the *.bin.vtk* files. FAST.Farm cannot read these binary files back in as
 ambient wind. For all other values of **Mod_AmbWind**, the files are text
 files named as described above.
