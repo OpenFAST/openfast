@@ -93,6 +93,8 @@ subroutine FAST_InputMeshPointer(ModData, Turbine, MeshLoc, Mesh, iInput, ErrSta
       Mesh => ED_InputMeshPointer(Turbine%ED%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_SED)
       Mesh => SED_InputMeshPointer(Turbine%SED%Input(iInput), MeshLoc)
+   case (Module_RD)
+      Mesh => RD_InputMeshPointer(Turbine%RD%Input(iInput), MeshLoc)
    case (Module_ExtInfw)
       ! ExtInfw doesn't have the typical input structure, using u
       Mesh => ExtInfw_InputMeshPointer(Turbine%ExtInfw%u, MeshLoc)
@@ -166,6 +168,8 @@ subroutine FAST_OutputMeshPointer(ModData, Turbine, MeshLoc, Mesh, ErrStat, ErrM
       Mesh => ED_OutputMeshPointer(Turbine%ED%y(ModData%Ins), MeshLoc)
    case (Module_SED)
       Mesh => SED_OutputMeshPointer(Turbine%SED%y, MeshLoc)
+   case (Module_RD)
+      Mesh => RD_OutputMeshPointer(Turbine%RD%y, MeshLoc)
    case (Module_ExtInfw)
       Mesh => ExtInfw_OutputMeshPointer(Turbine%ExtInfw%y, MeshLoc)
    case (Module_ExtLd)
@@ -244,6 +248,8 @@ function FAST_InputFieldName(ModData, DL) result(Name)
       end select
    case (Module_SED)
       Name = trim(ModData%Abbr)//"%"//SED_InputFieldName(DL)
+   case (Module_RD)
+      Name = trim(ModData%Abbr)//"%"//RD_InputFieldName(DL)
    case (Module_ExtInfw)
       Name = trim(ModData%Abbr)//"%"//ExtInfw_InputFieldName(DL)
    case (Module_ExtLd)
@@ -318,6 +324,8 @@ function FAST_OutputFieldName(ModData, DL) result(Name)
       Name = trim(ModData%Abbr)//"("//trim(Num2LStr(ModData%Ins))//")%"//ED_OutputFieldName(DL)
    case (Module_SED)
       Name = trim(ModData%Abbr)//"%"//SED_OutputFieldName(DL)
+   case (Module_RD)
+      Name = trim(ModData%Abbr)//"%"//RD_OutputFieldName(DL)
    case (Module_ExtInfw)
       Name = trim(ModData%Abbr)//"%"//ExtInfw_OutputFieldName(DL)
    case (Module_ExtLd)
@@ -469,6 +477,8 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
             call InitMappings_ED(MappingsTmp, Mods(iModSrc), Mods(iModDst), Turbine, ErrStat2, ErrMsg2)
          case (Module_SED)
             call InitMappings_SED(MappingsTmp, Mods(iModSrc), Mods(iModDst), Turbine, ErrStat2, ErrMsg2)
+         case (Module_RD)
+            call InitMappings_RD(MappingsTmp, Mods(iModSrc), Mods(iModDst), Turbine, ErrStat2, ErrMsg2)
          case (Module_ExtInfw)
             call InitMappings_ExtInfw(MappingsTmp, Mods(iModSrc), Mods(iModDst), Turbine, ErrStat2, ErrMsg2)
          case (Module_ExtLd)
@@ -1303,6 +1313,58 @@ contains
    end function
 end subroutine
 
+subroutine InitMappings_RD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
+   type(MappingType), allocatable      :: Mappings(:)
+   type(ModDataType), intent(inout)       :: SrcMod, DstMod
+   type(FAST_TurbineType), intent(inout)  :: Turbine
+   integer(IntKi), intent(out)            :: ErrStat
+   character(*), intent(out)              :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'InitMappings_RD'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+
+   ! Meshes that RigidDyn did not commit (no bodies or markers coupled to a module) are skipped by the mapping routines
+
+   select case (SrcMod%ID)
+
+   case (Module_HD)
+
+      call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                       SrcDL=DatLoc(HydroDyn_y_Morison_Mesh), &        ! HD%y%Morison%Mesh
+                       SrcDispDL=DatLoc(HydroDyn_u_Morison_Mesh), &    ! HD%u%Morison%Mesh
+                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_HD), &       ! RD%u%CplLoads(RD_Cpl_HD)
+                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &  ! RD%y%CplMotion(RD_Cpl_HD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+
+      call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                       SrcDL=DatLoc(HydroDyn_y_WAMITMesh), &           ! HD%y%WAMITMesh
+                       SrcDispDL=DatLoc(HydroDyn_u_WAMITMesh), &       ! HD%u%WAMITMesh
+                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_HD), &       ! RD%u%CplLoads(RD_Cpl_HD)
+                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &  ! RD%y%CplMotion(RD_Cpl_HD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+
+   case (Module_MD)
+
+      call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                       SrcDL=DatLoc(MD_y_CoupledLoads, 1), &           ! MD%y%CoupledLoads(1)
+                       SrcDispDL=DatLoc(MD_u_CoupledKinematics, 1), &  ! MD%u%CoupledKinematics(1)
+                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_MD), &       ! RD%u%CplLoads(RD_Cpl_MD)
+                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &  ! RD%y%CplMotion(RD_Cpl_MD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+
+   end select
+
+contains
+   logical function Failed()
+      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      Failed = ErrStat >= AbortErrLev
+   end function
+end subroutine
+
 subroutine InitMappings_SED(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
    type(MappingType), allocatable      :: Mappings(:)
    type(ModDataType), intent(inout)       :: SrcMod, DstMod
@@ -1665,6 +1727,23 @@ subroutine InitMappings_HD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
                          Active=Turbine%p_FAST%CompSub == Module_None); if(Failed()) return
 
+   case (Module_RD)
+
+      call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                         SrcDL=DatLoc(RD_y_HDPRPMotion), &             ! RD%y%HDPRPMotion
+                         DstDL=DatLoc(HydroDyn_u_PRPMesh), &           ! HD%u%PRPMesh
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+
+      call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &    ! RD%y%CplMotion(RD_Cpl_HD)
+                         DstDL=DatLoc(HydroDyn_u_Morison_Mesh), &      ! HD%u%Morison%Mesh
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+
+      call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &    ! RD%y%CplMotion(RD_Cpl_HD)
+                         DstDL=DatLoc(HydroDyn_u_WAMITMesh), &         ! HD%u%WAMITMesh
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+
    case (Module_SeaSt)
 
       call MapVariable(Mappings, &
@@ -1914,6 +1993,13 @@ subroutine InitMappings_MD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                          SrcDL=DatLoc(SD_y_Y3Mesh), &                  ! SD%y%y3Mesh
+                         DstDL=DatLoc(MD_u_CoupledKinematics, 1), &    ! MD%u%CoupledKinematics(1)
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+
+   case (Module_RD)
+
+      call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &    ! RD%y%CplMotion(RD_Cpl_MD)
                          DstDL=DatLoc(MD_u_CoupledKinematics, 1), &    ! MD%u%CoupledKinematics(1)
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
 
@@ -2998,6 +3084,8 @@ subroutine VarUnpackInput(ModData, Var, ValAry, T, iInput, ErrStat, ErrMsg)
       call ED_VarUnpackInput(Var, ValAry, T%ED%Input(iInput, ModData%Ins))
    case (Module_SED)
       call SED_VarUnpackInput(Var, ValAry, T%SED%Input(iInput))
+   case (Module_RD)
+      call RD_VarUnpackInput(Var, ValAry, T%RD%Input(iInput))
    case (Module_ExtLd)
       call ExtLd_VarUnpackInput(Var, ValAry, T%ExtLd%u)
    case (Module_ExtInfw)
@@ -3051,6 +3139,8 @@ subroutine VarPackOutput(ModData, Var, ValAry, T, ErrStat, ErrMsg)
       call ED_VarPackOutput(Var, T%ED%y(ModData%Ins), ValAry)
    case (Module_SED)
       call SED_VarPackOutput(Var, T%SED%y, ValAry)
+   case (Module_RD)
+      call RD_VarPackOutput(Var, T%RD%y, ValAry)
    case (Module_ExtLd)
       call ExtLd_VarPackOutput(Var, T%ExtLd%y, ValAry)
    case (Module_ExtInfw)

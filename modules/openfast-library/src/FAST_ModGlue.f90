@@ -472,6 +472,7 @@ subroutine ModGlue_Init(p, m, y, p_FAST, m_FAST, Turbine, ErrStat, ErrMsg)
                  pack(modIdx, ModIDs == Module_SeaSt), &
                  pack(modIdx, ModIDs == Module_SrvD), &
                  pack(modIdx, ModIDs == Module_ED), &
+                 pack(modIdx, ModIDs == Module_RD), &
                  pack(modIdx, ModIDs == Module_BD), &
                  pack(modIdx, ModIDs == Module_AD), &
                  pack(modIdx, ModIDs == Module_HD), &
@@ -948,7 +949,11 @@ subroutine ModGlue_Linearize_OP(p, m, y, p_FAST, m_FAST, y_FAST, t_global, Turbi
    ! Write message to screen
    BlankLine = ""
    call WrOver(BlankLine)  ! BlankLine contains MaxWrScrLen spaces
-   SimStr = '(RotSpeed='//trim(Num2LStr(Turbine%ED%y(iED)%RotSpeed*RPS2RPM, Fmt))//' rpm, BldPitch1='//trim(Num2LStr(Turbine%ED%y(iED)%BlPitch(1)*R2D, Fmt))//' deg)'
+   if (allocated(Turbine%ED%y)) then
+      SimStr = '(RotSpeed='//trim(Num2LStr(Turbine%ED%y(iED)%RotSpeed*RPS2RPM, Fmt))//' rpm, BldPitch1='//trim(Num2LStr(Turbine%ED%y(iED)%BlPitch(1)*R2D, Fmt))//' deg)'
+   else
+      SimStr = ''
+   end if
    call WrOver(' Performing linearization '//trim(Num2LStr(m%Lin%TimeIndex))//' at simulation time '//TRIM(Num2LStr(t_global))//' s. '//trim(SimStr))
    call WrScr('')
 
@@ -967,8 +972,13 @@ subroutine ModGlue_Linearize_OP(p, m, y, p_FAST, m_FAST, y_FAST, t_global, Turbi
    !----------------------------------------------------------------------------
 
    ! Get parameters
-   y_FAST%Lin%RotSpeed = Turbine%ED%y(iED)%RotSpeed
-   y_FAST%Lin%Azimuth = Turbine%ED%y(iED)%LSSTipPxa
+   if (allocated(Turbine%ED%y)) then
+      y_FAST%Lin%RotSpeed = Turbine%ED%y(iED)%RotSpeed
+      y_FAST%Lin%Azimuth = Turbine%ED%y(iED)%LSSTipPxa
+   else
+      y_FAST%Lin%RotSpeed = 0.0_ReKi
+      y_FAST%Lin%Azimuth = 0.0_ReKi
+   end if
 
    ! Assemble linearization root file name
    LinRootName = trim(p_FAST%OutFileRoot)//'.'//trim(Num2LStr(m%Lin%TimeIndex))

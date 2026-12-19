@@ -1,0 +1,16 @@
+------- RIGIDDYN DRIVER INPUT FILE -------
+rd_driven_joint: free base with a speed-driven rotor (REVOLUTE drive); speed-driven cart (PRISMATIC drive + spring-damper) with a pendulum
+------- INPUT CONFIGURATION -------
+"rd_primary.dat"   RDInputFile  - RigidDyn primary input file (relative to this file)
+"rd_driver"        OutRootName  - Root name of the output files (relative to this file)
+9.80665        Gravity      - Gravitational acceleration (m/s^2)
+------- SIMULATION -------
+5.0         TMax         - Simulation length (s)
+0.002      DT           - Time step (s); the RigidDyn input file DT must be "default" or equal to it
+20         OutDec       - Write every OutDec-th step (-)
+------- LOADS (constant, at body RefPos, global axes) -------
+0          NLoads
+BodyID  Fx  Fy  Fz  Mx  My  Mz
+(-)     (N) (N) (N) (N-m) (N-m) (N-m)
+------- CHECKS -------
+False      JacCheck     - Compare analytical and finite-difference input Jacobians at t = 0, write <root>.jac (flag)

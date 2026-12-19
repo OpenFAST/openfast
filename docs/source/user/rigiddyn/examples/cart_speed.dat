@@ -1,0 +1,8 @@
+Cart speed along the slide (joint 2): piecewise linear in time, held outside the table
+Time    Speed
+(s)     (m/s)
+0.0     0.0
+0.5     1.0
+1.5     1.0
+2.0    -0.5
+3.0     0.0

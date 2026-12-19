@@ -109,7 +109,12 @@ MATRIX_KEYS = ['A','B','C','D','dUdu','dUdy']
 # --- Tolerances for frequencies 
 # Low frequencies are hard to match, so we use a high atol
 rtol_f=1e-2
-atol_f=1e-2 
+atol_f=1e-2
+# Eigenvalues with |Im| below this fraction of |lambda| are real roots that round-off
+# has split into a near-real complex pair (e.g. the repeated, critically damped
+# constraint-stabilization roots of RigidDyn). Whether such a pair comes out complex or
+# as two real roots depends on the platform, so they are not compared as frequencies.
+relImTol_f=1e-5
 
 # --- Tolerances for damping
 # damping ratio is in [%] so we relax the atol
@@ -231,11 +236,11 @@ def compareLin(f,file_freq_ref,file_freq_new):
             print(msg)
         Errors.append(msg)
 
-    def ApplyHighPass(freq,zeta):
+    def ApplyHighPass(freq,zeta,freq_d):
         freqL=np.array([])
         zetaL=np.array([])
         for i in range(len(freq)):
-            if freq[i]>highpass:
+            if freq[i]>highpass and freq_d[i]>relImTol_f*freq[i]:
                 freqL = np.append(freqL,freq[i])
                 zetaL = np.append(zetaL,zeta[i])
         return freqL,zetaL
@@ -274,11 +279,11 @@ def compareLin(f,file_freq_ref,file_freq_new):
         Abas = fbas['A']
         Aloc = floc['A']
         # Note: we could potentially reorder states like MBC does, but no need for freq/damping
-        _, zeta_bas, _, freq_bas = eigA(Abas, nq=None, nq1=None, sort=True, fullEV=True)
-        _, zeta_loc, _, freq_loc = eigA(Aloc, nq=None, nq1=None, sort=True, fullEV=True)
+        fd_bas, zeta_bas, _, freq_bas = eigA(Abas, nq=None, nq1=None, sort=True, fullEV=True)
+        fd_loc, zeta_loc, _, freq_loc = eigA(Aloc, nq=None, nq1=None, sort=True, fullEV=True)
 
-        freq_bas, zeta_bas = ApplyHighPass( freq_bas, zeta_bas )
-        freq_loc, zeta_loc = ApplyHighPass( freq_loc, zeta_loc )
+        freq_bas, zeta_bas = ApplyHighPass( freq_bas, zeta_bas, fd_bas )
+        freq_loc, zeta_loc = ApplyHighPass( freq_loc, zeta_loc, fd_loc )
 
         if len(freq_bas)==0:
             # We use complex eigenvalues instead of frequencies/damping
