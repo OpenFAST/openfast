@@ -101,6 +101,9 @@ typedef   ^                            ^                             Conv_Rdtn_M
 typedef   ^                            ^                             Conv_Rdtn_InputType      Conv_Rdtn_u                     -              -         -         ""   -
 typedef   ^                            ^                             Conv_Rdtn_OutputType     Conv_Rdtn_y                     -              -         -         ""   -
 typedef   ^                            ^                             GridInterp_MiscVarType   WaveField_m                     -              -         -         "misc var information from the Grid Interpolation module"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgR                   -              .TRUE.    -         "First warning about a large roll angle (later ones are suppressed)"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgP                   -              .TRUE.    -         "First warning about a large pitch angle (later ones are suppressed)"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgY                   -              .TRUE.    -         "First warning about a large yaw angle relative to PtfmRefY (later ones are suppressed)"   -
 
 # ..... Parameters ................................................................................................................
 # Define parameters here:
