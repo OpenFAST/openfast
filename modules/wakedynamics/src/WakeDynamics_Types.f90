@@ -37,16 +37,20 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: WakeDiamMod_Velocity             = 2      ! Wake diameter calculation model: velocity-based [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: WakeDiamMod_MassFlux             = 3      ! Wake diameter calculation model: mass-flux based [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: WakeDiamMod_MtmFlux              = 4      ! Wake diameter calculation model: momentum-flux based [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: Mod_Wake_Polar                   = 1      ! Wake model [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: Mod_Wake_Curl                    = 2      ! Wake model [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: Mod_Wake_Cartesian               = 3      ! Wake model [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: NumScheme_FE                     = 1      ! Numerical scheme forward Euler [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: NumScheme_FD                     = 2      ! Numerical scheme finite differences [-]
 ! =========  WD_InputFileType  =======
   TYPE, PUBLIC :: WD_InputFileType
     REAL(ReKi)  :: dr = 0.0_ReKi      !< Radial increment of radial finite-difference grid [>0.0] [m]
     INTEGER(IntKi)  :: NumRadii = 0_IntKi      !< Number of radii in the radial finite-difference grid [>=2] [-]
     REAL(ReKi)  :: NumDFull = 0.0_ReKi      !< Distance of full wake propagation as a multiple of RotorDiamRef [-]
     REAL(ReKi)  :: NumDBuff = 0.0_ReKi      !< Length of wake propagation buffer region as a multiple of RotorDiamRef [-]
-    INTEGER(IntKi)  :: Mod_Wake = 0_IntKi      !< Switch between wake formulations 1=Polar, 2=Cartesian, 3=Curl [-]
+    INTEGER(IntKi)  :: NumScheme = 0_IntKi      !< Finite Difference (1) or Forward-Euler (2) [-]
+    LOGICAL  :: Cartesian = .false.      !< Cartesian or polar formulation [-]
+    LOGICAL  :: Swirl = .false.      !< Switch to add swirl (only for cartesian formulation) [-]
+    LOGICAL  :: Curl = .false.      !< Switch to add curl (only for cartesian formulation) [-]
+    LOGICAL  :: Continuity = .false.      !< Solve for continuity or not [-]
+    LOGICAL  :: ShearVeer = .false.      !< Account for Shear/Vear correction [-]
     REAL(ReKi)  :: f_c = 0.0_ReKi      !< Cut-off frequency of the low-pass time-filter for the wake advection, deflection, and meandering model [>0.0] [Hz]
     REAL(ReKi)  :: C_HWkDfl_O = 0.0_ReKi      !< Calibrated parameter in the correction for wake deflection defining the horizontal offset at the rotor [m]
     REAL(ReKi)  :: C_HWkDfl_OY = 0.0_ReKi      !< Calibrated parameter in the correction for wake deflection defining the horizontal offset at the rotor scaled with yaw error [m/rad]
@@ -65,7 +69,6 @@ IMPLICIT NONE
     REAL(ReKi)  :: C_vShr_Exp = 0.0_ReKi      !< Calibrated parameter in the eddy viscosity filter function for the shear layer defining the exponent in the exponential region [> 0.0] [-]
     INTEGER(IntKi)  :: Mod_WakeDiam = 0_IntKi      !< Wake diameter calculation model {1: rotor diameter, 2: velocity-based, 3: mass-flux based, 4: momentum-flux based} [DEFAULT=1] [-]
     REAL(ReKi)  :: C_WakeDiam = 0.0_ReKi      !< Calibrated parameter for wake diameter calculation [>0.0 and <1.0] [unused for Mod_WakeDiam=1] [-]
-    LOGICAL  :: Swirl = .false.      !< Switch to add swirl [only used if Mod_Wake=2 or 2] [-]
     REAL(ReKi)  :: k_VortexDecay = 0.0_ReKi      !< Vortex decay constant for curl [-]
     REAL(ReKi)  :: sigma_D = 0.0_ReKi      !< The width of the Gaussian vortices used for the curled wake model divided by diameter [-]
     INTEGER(IntKi)  :: NumVortices = 0_IntKi      !< The number of vortices used for the curled wake model [-]
@@ -152,6 +155,8 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: dvx_dz      !< Cartesian velocity gradient dVx/dz [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: nu_dvx_dy      !< Product of total eddy viscosity and gradient [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: nu_dvx_dz      !< Product of total eddy viscosity and gradient [-]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: dnu_dy      !< eddy viscosity gradient dnu/dy [-]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: dnu_dz      !< eddy viscosity gradient dnu/dz [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: dnuvx_dy      !< Gradient of nu_dvx_dy wrt y [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: dnuvx_dz      !< Gradient of nu_dvx_dz wrt z [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: a      !<  [-]
@@ -164,6 +169,19 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Vt_wake      !< Vr as function of r for Cartesian implementation [-]
     REAL(ReKi)  :: GammaCurl = 0.0_ReKi      !< Circulation used in Curled wake model [-]
     REAL(ReKi)  :: Ct_avg = 0.0_ReKi      !< Circulation used in Curled wake model [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_a      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_b      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_c      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_d      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_e      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_f      !< Value in diagonal matrix when solving for Vx [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_AA      !< A matrix in the linear system [-]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: SV_RHS      !< Right hand side in the linear system [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_dVxdx      !< Source term in the Poisson equation [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_dVxdx_fft      !< Source term in the Poisson equation after fft applied [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_phi      !< Velocity potential in the Poisson equation [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_phi_ext      !< Velocity potential in the extended domain [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_phi_fft      !< Velocity potential after fft is applied [-]
   END TYPE WD_MiscVarType
 ! =======================
 ! =========  WD_ParameterType  =======
@@ -178,8 +196,12 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: r      !< Discretization of radial finite-difference grid [m]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: y      !< Horizontal discretization of each wake plane (size ny=2nr-1) [m]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: z      !< Nomically-vertical discretization of each wake plane (size nz=2nr-1) [m]
-    INTEGER(IntKi)  :: Mod_Wake = 0_IntKi      !< Switch between wake formulations 1=Polar, 2=Curl, 3=Cartesian [-]
-    LOGICAL  :: Swirl = .false.      !< Switch to add swirl [only used if Mod_Wake=2 or 2] [-]
+    INTEGER(IntKi)  :: NumScheme = 0_IntKi      !< Finite Difference (1) or Forward-Euler (2) [-]
+    LOGICAL  :: Cartesian = .false.      !< Cartesian or polar formulation [-]
+    LOGICAL  :: Swirl = .false.      !< Switch to add swirl (only for cartesian formulation) [-]
+    LOGICAL  :: Curl = .false.      !< Switch to add curl (only for cartesian formulation) [-]
+    LOGICAL  :: Continuity = .false.      !< Solve for continuity or not [-]
+    LOGICAL  :: ShearVeer = .false.      !< Account for Shear/Vear correction [-]
     REAL(ReKi)  :: k_VortexDecay = 0.0_ReKi      !< Vortex decay constant for curl [-]
     REAL(ReKi)  :: sigma_D = 0.0_ReKi      !< The width of the Gaussian vortices used for the curled wake model divided by diameter [-]
     INTEGER(IntKi)  :: NumVortices = 0_IntKi      !< The number of vortices used for the curled wake model [-]
@@ -219,6 +241,9 @@ IMPLICIT NONE
     REAL(ReKi)  :: WAT_k_Grad_DMin = 0.0_ReKi      !< Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the transitional diameter fraction between the minimum and exponential regions [>=0.0] or DEFAULT [DEFAULT=0.0] [-]
     REAL(ReKi)  :: WAT_k_Grad_DMax = 0.0_ReKi      !< Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the transitional diameter fraction between the exponential and maximum regions [> WAT_k_Grad_DMin] or DEFAULT [DEFAULT=12.0] [-]
     REAL(ReKi)  :: WAT_k_Grad_Exp = 0.0_ReKi      !< Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the exponent in the exponential region [> 0.0] or DEFAULT [DEFAULT=0.65] [-]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: SV_y_ext      !< y-coordinate scaled to the padded domain size [m]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: SV_z_ext      !< z-cooddinate scaled to the padded doamin size [m]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_G_fft      !< Discretized Green's function after FFT is applied [-]
   END TYPE WD_ParameterType
 ! =======================
 ! =========  WD_InputType  =======
@@ -235,6 +260,7 @@ IMPLICIT NONE
     REAL(ReKi)  :: Vx_rel_disk = 0.0_ReKi      !< Rotor-disk-averaged relative wind speed (ambient + deficits + motion), normal to disk [m/s]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Ct_azavg      !< Azimuthally averaged thrust force coefficient (normal to disk), distributed radially [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Cq_azavg      !< Azimuthally averaged torque coefficient (normal to disk), distributed radially [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: SV_Slopes      !< Slopes of U,V,W wrt y and z, dimension (np x 6) for each wake plane [1/s]
   END TYPE WD_InputType
 ! =======================
 ! =========  WD_OutputType  =======
@@ -265,17 +291,18 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: WD_u_Vx_rel_disk                 =  11 ! WD%Vx_rel_disk
    integer(IntKi), public, parameter :: WD_u_Ct_azavg                    =  12 ! WD%Ct_azavg
    integer(IntKi), public, parameter :: WD_u_Cq_azavg                    =  13 ! WD%Cq_azavg
-   integer(IntKi), public, parameter :: WD_y_NumPlanes                   =  14 ! WD%NumPlanes
-   integer(IntKi), public, parameter :: WD_y_xhat_plane                  =  15 ! WD%xhat_plane
-   integer(IntKi), public, parameter :: WD_y_p_plane                     =  16 ! WD%p_plane
-   integer(IntKi), public, parameter :: WD_y_Vx_wake                     =  17 ! WD%Vx_wake
-   integer(IntKi), public, parameter :: WD_y_Vr_wake                     =  18 ! WD%Vr_wake
-   integer(IntKi), public, parameter :: WD_y_Vx_wake2                    =  19 ! WD%Vx_wake2
-   integer(IntKi), public, parameter :: WD_y_Vy_wake2                    =  20 ! WD%Vy_wake2
-   integer(IntKi), public, parameter :: WD_y_Vz_wake2                    =  21 ! WD%Vz_wake2
-   integer(IntKi), public, parameter :: WD_y_D_wake                      =  22 ! WD%D_wake
-   integer(IntKi), public, parameter :: WD_y_x_plane                     =  23 ! WD%x_plane
-   integer(IntKi), public, parameter :: WD_y_WAT_k                       =  24 ! WD%WAT_k
+   integer(IntKi), public, parameter :: WD_u_SV_Slopes                   =  14 ! WD%SV_Slopes
+   integer(IntKi), public, parameter :: WD_y_NumPlanes                   =  15 ! WD%NumPlanes
+   integer(IntKi), public, parameter :: WD_y_xhat_plane                  =  16 ! WD%xhat_plane
+   integer(IntKi), public, parameter :: WD_y_p_plane                     =  17 ! WD%p_plane
+   integer(IntKi), public, parameter :: WD_y_Vx_wake                     =  18 ! WD%Vx_wake
+   integer(IntKi), public, parameter :: WD_y_Vr_wake                     =  19 ! WD%Vr_wake
+   integer(IntKi), public, parameter :: WD_y_Vx_wake2                    =  20 ! WD%Vx_wake2
+   integer(IntKi), public, parameter :: WD_y_Vy_wake2                    =  21 ! WD%Vy_wake2
+   integer(IntKi), public, parameter :: WD_y_Vz_wake2                    =  22 ! WD%Vz_wake2
+   integer(IntKi), public, parameter :: WD_y_D_wake                      =  23 ! WD%D_wake
+   integer(IntKi), public, parameter :: WD_y_x_plane                     =  24 ! WD%x_plane
+   integer(IntKi), public, parameter :: WD_y_WAT_k                       =  25 ! WD%WAT_k
 
 contains
 
@@ -292,7 +319,12 @@ subroutine WD_CopyInputFileType(SrcInputFileTypeData, DstInputFileTypeData, Ctrl
    DstInputFileTypeData%NumRadii = SrcInputFileTypeData%NumRadii
    DstInputFileTypeData%NumDFull = SrcInputFileTypeData%NumDFull
    DstInputFileTypeData%NumDBuff = SrcInputFileTypeData%NumDBuff
-   DstInputFileTypeData%Mod_Wake = SrcInputFileTypeData%Mod_Wake
+   DstInputFileTypeData%NumScheme = SrcInputFileTypeData%NumScheme
+   DstInputFileTypeData%Cartesian = SrcInputFileTypeData%Cartesian
+   DstInputFileTypeData%Swirl = SrcInputFileTypeData%Swirl
+   DstInputFileTypeData%Curl = SrcInputFileTypeData%Curl
+   DstInputFileTypeData%Continuity = SrcInputFileTypeData%Continuity
+   DstInputFileTypeData%ShearVeer = SrcInputFileTypeData%ShearVeer
    DstInputFileTypeData%f_c = SrcInputFileTypeData%f_c
    DstInputFileTypeData%C_HWkDfl_O = SrcInputFileTypeData%C_HWkDfl_O
    DstInputFileTypeData%C_HWkDfl_OY = SrcInputFileTypeData%C_HWkDfl_OY
@@ -311,7 +343,6 @@ subroutine WD_CopyInputFileType(SrcInputFileTypeData, DstInputFileTypeData, Ctrl
    DstInputFileTypeData%C_vShr_Exp = SrcInputFileTypeData%C_vShr_Exp
    DstInputFileTypeData%Mod_WakeDiam = SrcInputFileTypeData%Mod_WakeDiam
    DstInputFileTypeData%C_WakeDiam = SrcInputFileTypeData%C_WakeDiam
-   DstInputFileTypeData%Swirl = SrcInputFileTypeData%Swirl
    DstInputFileTypeData%k_VortexDecay = SrcInputFileTypeData%k_VortexDecay
    DstInputFileTypeData%sigma_D = SrcInputFileTypeData%sigma_D
    DstInputFileTypeData%NumVortices = SrcInputFileTypeData%NumVortices
@@ -350,7 +381,12 @@ subroutine WD_PackInputFileType(RF, Indata)
    call RegPack(RF, InData%NumRadii)
    call RegPack(RF, InData%NumDFull)
    call RegPack(RF, InData%NumDBuff)
-   call RegPack(RF, InData%Mod_Wake)
+   call RegPack(RF, InData%NumScheme)
+   call RegPack(RF, InData%Cartesian)
+   call RegPack(RF, InData%Swirl)
+   call RegPack(RF, InData%Curl)
+   call RegPack(RF, InData%Continuity)
+   call RegPack(RF, InData%ShearVeer)
    call RegPack(RF, InData%f_c)
    call RegPack(RF, InData%C_HWkDfl_O)
    call RegPack(RF, InData%C_HWkDfl_OY)
@@ -369,7 +405,6 @@ subroutine WD_PackInputFileType(RF, Indata)
    call RegPack(RF, InData%C_vShr_Exp)
    call RegPack(RF, InData%Mod_WakeDiam)
    call RegPack(RF, InData%C_WakeDiam)
-   call RegPack(RF, InData%Swirl)
    call RegPack(RF, InData%k_VortexDecay)
    call RegPack(RF, InData%sigma_D)
    call RegPack(RF, InData%NumVortices)
@@ -400,7 +435,12 @@ subroutine WD_UnPackInputFileType(RF, OutData)
    call RegUnpack(RF, OutData%NumRadii); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumDFull); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumDBuff); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%Mod_Wake); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumScheme); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Cartesian); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Swirl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Curl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Continuity); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ShearVeer); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%f_c); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%C_HWkDfl_O); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%C_HWkDfl_OY); if (RegCheckErr(RF, RoutineName)) return
@@ -419,7 +459,6 @@ subroutine WD_UnPackInputFileType(RF, OutData)
    call RegUnpack(RF, OutData%C_vShr_Exp); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Mod_WakeDiam); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%C_WakeDiam); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%Swirl); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%k_VortexDecay); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%sigma_D); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumVortices); if (RegCheckErr(RF, RoutineName)) return
@@ -1143,6 +1182,30 @@ subroutine WD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%nu_dvx_dz = SrcMiscData%nu_dvx_dz
    end if
+   if (allocated(SrcMiscData%dnu_dy)) then
+      LB(1:3) = lbound(SrcMiscData%dnu_dy)
+      UB(1:3) = ubound(SrcMiscData%dnu_dy)
+      if (.not. allocated(DstMiscData%dnu_dy)) then
+         allocate(DstMiscData%dnu_dy(LB(1):UB(1),LB(2):UB(2),LB(3):UB(3)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%dnu_dy.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%dnu_dy = SrcMiscData%dnu_dy
+   end if
+   if (allocated(SrcMiscData%dnu_dz)) then
+      LB(1:3) = lbound(SrcMiscData%dnu_dz)
+      UB(1:3) = ubound(SrcMiscData%dnu_dz)
+      if (.not. allocated(DstMiscData%dnu_dz)) then
+         allocate(DstMiscData%dnu_dz(LB(1):UB(1),LB(2):UB(2),LB(3):UB(3)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%dnu_dz.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%dnu_dz = SrcMiscData%dnu_dz
+   end if
    if (allocated(SrcMiscData%dnuvx_dy)) then
       LB(1:2) = lbound(SrcMiscData%dnuvx_dy)
       UB(1:2) = ubound(SrcMiscData%dnuvx_dy)
@@ -1265,6 +1328,162 @@ subroutine WD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    end if
    DstMiscData%GammaCurl = SrcMiscData%GammaCurl
    DstMiscData%Ct_avg = SrcMiscData%Ct_avg
+   if (allocated(SrcMiscData%SV_a)) then
+      LB(1:2) = lbound(SrcMiscData%SV_a)
+      UB(1:2) = ubound(SrcMiscData%SV_a)
+      if (.not. allocated(DstMiscData%SV_a)) then
+         allocate(DstMiscData%SV_a(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_a.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_a = SrcMiscData%SV_a
+   end if
+   if (allocated(SrcMiscData%SV_b)) then
+      LB(1:2) = lbound(SrcMiscData%SV_b)
+      UB(1:2) = ubound(SrcMiscData%SV_b)
+      if (.not. allocated(DstMiscData%SV_b)) then
+         allocate(DstMiscData%SV_b(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_b.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_b = SrcMiscData%SV_b
+   end if
+   if (allocated(SrcMiscData%SV_c)) then
+      LB(1:2) = lbound(SrcMiscData%SV_c)
+      UB(1:2) = ubound(SrcMiscData%SV_c)
+      if (.not. allocated(DstMiscData%SV_c)) then
+         allocate(DstMiscData%SV_c(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_c.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_c = SrcMiscData%SV_c
+   end if
+   if (allocated(SrcMiscData%SV_d)) then
+      LB(1:2) = lbound(SrcMiscData%SV_d)
+      UB(1:2) = ubound(SrcMiscData%SV_d)
+      if (.not. allocated(DstMiscData%SV_d)) then
+         allocate(DstMiscData%SV_d(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_d.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_d = SrcMiscData%SV_d
+   end if
+   if (allocated(SrcMiscData%SV_e)) then
+      LB(1:2) = lbound(SrcMiscData%SV_e)
+      UB(1:2) = ubound(SrcMiscData%SV_e)
+      if (.not. allocated(DstMiscData%SV_e)) then
+         allocate(DstMiscData%SV_e(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_e.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_e = SrcMiscData%SV_e
+   end if
+   if (allocated(SrcMiscData%SV_f)) then
+      LB(1:2) = lbound(SrcMiscData%SV_f)
+      UB(1:2) = ubound(SrcMiscData%SV_f)
+      if (.not. allocated(DstMiscData%SV_f)) then
+         allocate(DstMiscData%SV_f(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_f.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_f = SrcMiscData%SV_f
+   end if
+   if (allocated(SrcMiscData%SV_AA)) then
+      LB(1:2) = lbound(SrcMiscData%SV_AA)
+      UB(1:2) = ubound(SrcMiscData%SV_AA)
+      if (.not. allocated(DstMiscData%SV_AA)) then
+         allocate(DstMiscData%SV_AA(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_AA.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_AA = SrcMiscData%SV_AA
+   end if
+   if (allocated(SrcMiscData%SV_RHS)) then
+      LB(1:1) = lbound(SrcMiscData%SV_RHS)
+      UB(1:1) = ubound(SrcMiscData%SV_RHS)
+      if (.not. allocated(DstMiscData%SV_RHS)) then
+         allocate(DstMiscData%SV_RHS(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_RHS.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_RHS = SrcMiscData%SV_RHS
+   end if
+   if (allocated(SrcMiscData%SV_dVxdx)) then
+      LB(1:2) = lbound(SrcMiscData%SV_dVxdx)
+      UB(1:2) = ubound(SrcMiscData%SV_dVxdx)
+      if (.not. allocated(DstMiscData%SV_dVxdx)) then
+         allocate(DstMiscData%SV_dVxdx(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_dVxdx.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_dVxdx = SrcMiscData%SV_dVxdx
+   end if
+   if (allocated(SrcMiscData%SV_dVxdx_fft)) then
+      LB(1:2) = lbound(SrcMiscData%SV_dVxdx_fft)
+      UB(1:2) = ubound(SrcMiscData%SV_dVxdx_fft)
+      if (.not. allocated(DstMiscData%SV_dVxdx_fft)) then
+         allocate(DstMiscData%SV_dVxdx_fft(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_dVxdx_fft.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_dVxdx_fft = SrcMiscData%SV_dVxdx_fft
+   end if
+   if (allocated(SrcMiscData%SV_phi)) then
+      LB(1:2) = lbound(SrcMiscData%SV_phi)
+      UB(1:2) = ubound(SrcMiscData%SV_phi)
+      if (.not. allocated(DstMiscData%SV_phi)) then
+         allocate(DstMiscData%SV_phi(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_phi.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_phi = SrcMiscData%SV_phi
+   end if
+   if (allocated(SrcMiscData%SV_phi_ext)) then
+      LB(1:2) = lbound(SrcMiscData%SV_phi_ext)
+      UB(1:2) = ubound(SrcMiscData%SV_phi_ext)
+      if (.not. allocated(DstMiscData%SV_phi_ext)) then
+         allocate(DstMiscData%SV_phi_ext(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_phi_ext.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_phi_ext = SrcMiscData%SV_phi_ext
+   end if
+   if (allocated(SrcMiscData%SV_phi_fft)) then
+      LB(1:2) = lbound(SrcMiscData%SV_phi_fft)
+      UB(1:2) = ubound(SrcMiscData%SV_phi_fft)
+      if (.not. allocated(DstMiscData%SV_phi_fft)) then
+         allocate(DstMiscData%SV_phi_fft(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%SV_phi_fft.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%SV_phi_fft = SrcMiscData%SV_phi_fft
+   end if
 end subroutine
 
 subroutine WD_DestroyMisc(MiscData, ErrStat, ErrMsg)
@@ -1307,6 +1526,12 @@ subroutine WD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%nu_dvx_dz)) then
       deallocate(MiscData%nu_dvx_dz)
    end if
+   if (allocated(MiscData%dnu_dy)) then
+      deallocate(MiscData%dnu_dy)
+   end if
+   if (allocated(MiscData%dnu_dz)) then
+      deallocate(MiscData%dnu_dz)
+   end if
    if (allocated(MiscData%dnuvx_dy)) then
       deallocate(MiscData%dnuvx_dy)
    end if
@@ -1337,6 +1562,45 @@ subroutine WD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%Vt_wake)) then
       deallocate(MiscData%Vt_wake)
    end if
+   if (allocated(MiscData%SV_a)) then
+      deallocate(MiscData%SV_a)
+   end if
+   if (allocated(MiscData%SV_b)) then
+      deallocate(MiscData%SV_b)
+   end if
+   if (allocated(MiscData%SV_c)) then
+      deallocate(MiscData%SV_c)
+   end if
+   if (allocated(MiscData%SV_d)) then
+      deallocate(MiscData%SV_d)
+   end if
+   if (allocated(MiscData%SV_e)) then
+      deallocate(MiscData%SV_e)
+   end if
+   if (allocated(MiscData%SV_f)) then
+      deallocate(MiscData%SV_f)
+   end if
+   if (allocated(MiscData%SV_AA)) then
+      deallocate(MiscData%SV_AA)
+   end if
+   if (allocated(MiscData%SV_RHS)) then
+      deallocate(MiscData%SV_RHS)
+   end if
+   if (allocated(MiscData%SV_dVxdx)) then
+      deallocate(MiscData%SV_dVxdx)
+   end if
+   if (allocated(MiscData%SV_dVxdx_fft)) then
+      deallocate(MiscData%SV_dVxdx_fft)
+   end if
+   if (allocated(MiscData%SV_phi)) then
+      deallocate(MiscData%SV_phi)
+   end if
+   if (allocated(MiscData%SV_phi_ext)) then
+      deallocate(MiscData%SV_phi_ext)
+   end if
+   if (allocated(MiscData%SV_phi_fft)) then
+      deallocate(MiscData%SV_phi_fft)
+   end if
 end subroutine
 
 subroutine WD_PackMisc(RF, Indata)
@@ -1355,6 +1619,8 @@ subroutine WD_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%dvx_dz)
    call RegPackAlloc(RF, InData%nu_dvx_dy)
    call RegPackAlloc(RF, InData%nu_dvx_dz)
+   call RegPackAlloc(RF, InData%dnu_dy)
+   call RegPackAlloc(RF, InData%dnu_dz)
    call RegPackAlloc(RF, InData%dnuvx_dy)
    call RegPackAlloc(RF, InData%dnuvx_dz)
    call RegPackAlloc(RF, InData%a)
@@ -1367,6 +1633,19 @@ subroutine WD_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%Vt_wake)
    call RegPack(RF, InData%GammaCurl)
    call RegPack(RF, InData%Ct_avg)
+   call RegPackAlloc(RF, InData%SV_a)
+   call RegPackAlloc(RF, InData%SV_b)
+   call RegPackAlloc(RF, InData%SV_c)
+   call RegPackAlloc(RF, InData%SV_d)
+   call RegPackAlloc(RF, InData%SV_e)
+   call RegPackAlloc(RF, InData%SV_f)
+   call RegPackAlloc(RF, InData%SV_AA)
+   call RegPackAlloc(RF, InData%SV_RHS)
+   call RegPackAlloc(RF, InData%SV_dVxdx)
+   call RegPackAlloc(RF, InData%SV_dVxdx_fft)
+   call RegPackAlloc(RF, InData%SV_phi)
+   call RegPackAlloc(RF, InData%SV_phi_ext)
+   call RegPackAlloc(RF, InData%SV_phi_fft)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1389,6 +1668,8 @@ subroutine WD_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%dvx_dz); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%nu_dvx_dy); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%nu_dvx_dz); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%dnu_dy); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%dnu_dz); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%dnuvx_dy); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%dnuvx_dz); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%a); if (RegCheckErr(RF, RoutineName)) return
@@ -1401,6 +1682,19 @@ subroutine WD_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%Vt_wake); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%GammaCurl); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Ct_avg); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_a); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_b); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_c); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_d); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_e); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_f); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_AA); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_RHS); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_dVxdx); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_dVxdx_fft); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_phi); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_phi_ext); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_phi_fft); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine WD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
@@ -1409,7 +1703,7 @@ subroutine WD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(*), parameter        :: RoutineName = 'WD_CopyParam'
    ErrStat = ErrID_None
@@ -1457,8 +1751,12 @@ subroutine WD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstParamData%z = SrcParamData%z
    end if
-   DstParamData%Mod_Wake = SrcParamData%Mod_Wake
+   DstParamData%NumScheme = SrcParamData%NumScheme
+   DstParamData%Cartesian = SrcParamData%Cartesian
    DstParamData%Swirl = SrcParamData%Swirl
+   DstParamData%Curl = SrcParamData%Curl
+   DstParamData%Continuity = SrcParamData%Continuity
+   DstParamData%ShearVeer = SrcParamData%ShearVeer
    DstParamData%k_VortexDecay = SrcParamData%k_VortexDecay
    DstParamData%sigma_D = SrcParamData%sigma_D
    DstParamData%NumVortices = SrcParamData%NumVortices
@@ -1498,6 +1796,42 @@ subroutine WD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%WAT_k_Grad_DMin = SrcParamData%WAT_k_Grad_DMin
    DstParamData%WAT_k_Grad_DMax = SrcParamData%WAT_k_Grad_DMax
    DstParamData%WAT_k_Grad_Exp = SrcParamData%WAT_k_Grad_Exp
+   if (allocated(SrcParamData%SV_y_ext)) then
+      LB(1:1) = lbound(SrcParamData%SV_y_ext)
+      UB(1:1) = ubound(SrcParamData%SV_y_ext)
+      if (.not. allocated(DstParamData%SV_y_ext)) then
+         allocate(DstParamData%SV_y_ext(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%SV_y_ext.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%SV_y_ext = SrcParamData%SV_y_ext
+   end if
+   if (allocated(SrcParamData%SV_z_ext)) then
+      LB(1:1) = lbound(SrcParamData%SV_z_ext)
+      UB(1:1) = ubound(SrcParamData%SV_z_ext)
+      if (.not. allocated(DstParamData%SV_z_ext)) then
+         allocate(DstParamData%SV_z_ext(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%SV_z_ext.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%SV_z_ext = SrcParamData%SV_z_ext
+   end if
+   if (allocated(SrcParamData%SV_G_fft)) then
+      LB(1:2) = lbound(SrcParamData%SV_G_fft)
+      UB(1:2) = ubound(SrcParamData%SV_G_fft)
+      if (.not. allocated(DstParamData%SV_G_fft)) then
+         allocate(DstParamData%SV_G_fft(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%SV_G_fft.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%SV_G_fft = SrcParamData%SV_G_fft
+   end if
 end subroutine
 
 subroutine WD_DestroyParam(ParamData, ErrStat, ErrMsg)
@@ -1516,6 +1850,15 @@ subroutine WD_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%z)) then
       deallocate(ParamData%z)
    end if
+   if (allocated(ParamData%SV_y_ext)) then
+      deallocate(ParamData%SV_y_ext)
+   end if
+   if (allocated(ParamData%SV_z_ext)) then
+      deallocate(ParamData%SV_z_ext)
+   end if
+   if (allocated(ParamData%SV_G_fft)) then
+      deallocate(ParamData%SV_G_fft)
+   end if
 end subroutine
 
 subroutine WD_PackParam(RF, Indata)
@@ -1533,8 +1876,12 @@ subroutine WD_PackParam(RF, Indata)
    call RegPackAlloc(RF, InData%r)
    call RegPackAlloc(RF, InData%y)
    call RegPackAlloc(RF, InData%z)
-   call RegPack(RF, InData%Mod_Wake)
+   call RegPack(RF, InData%NumScheme)
+   call RegPack(RF, InData%Cartesian)
    call RegPack(RF, InData%Swirl)
+   call RegPack(RF, InData%Curl)
+   call RegPack(RF, InData%Continuity)
+   call RegPack(RF, InData%ShearVeer)
    call RegPack(RF, InData%k_VortexDecay)
    call RegPack(RF, InData%sigma_D)
    call RegPack(RF, InData%NumVortices)
@@ -1574,6 +1921,9 @@ subroutine WD_PackParam(RF, Indata)
    call RegPack(RF, InData%WAT_k_Grad_DMin)
    call RegPack(RF, InData%WAT_k_Grad_DMax)
    call RegPack(RF, InData%WAT_k_Grad_Exp)
+   call RegPackAlloc(RF, InData%SV_y_ext)
+   call RegPackAlloc(RF, InData%SV_z_ext)
+   call RegPackAlloc(RF, InData%SV_G_fft)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1581,7 +1931,7 @@ subroutine WD_UnPackParam(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(WD_ParameterType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'WD_UnPackParam'
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
@@ -1595,8 +1945,12 @@ subroutine WD_UnPackParam(RF, OutData)
    call RegUnpackAlloc(RF, OutData%r); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%y); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%z); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%Mod_Wake); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumScheme); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Cartesian); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Swirl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Curl); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Continuity); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ShearVeer); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%k_VortexDecay); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%sigma_D); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumVortices); if (RegCheckErr(RF, RoutineName)) return
@@ -1636,6 +1990,9 @@ subroutine WD_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%WAT_k_Grad_DMin); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_k_Grad_DMax); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_k_Grad_Exp); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_y_ext); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_z_ext); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_G_fft); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine WD_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
@@ -1694,6 +2051,18 @@ subroutine WD_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstInputData%Cq_azavg = SrcInputData%Cq_azavg
    end if
+   if (allocated(SrcInputData%SV_Slopes)) then
+      LB(1:2) = lbound(SrcInputData%SV_Slopes)
+      UB(1:2) = ubound(SrcInputData%SV_Slopes)
+      if (.not. allocated(DstInputData%SV_Slopes)) then
+         allocate(DstInputData%SV_Slopes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputData%SV_Slopes.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInputData%SV_Slopes = SrcInputData%SV_Slopes
+   end if
 end subroutine
 
 subroutine WD_DestroyInput(InputData, ErrStat, ErrMsg)
@@ -1711,6 +2080,9 @@ subroutine WD_DestroyInput(InputData, ErrStat, ErrMsg)
    end if
    if (allocated(InputData%Cq_azavg)) then
       deallocate(InputData%Cq_azavg)
+   end if
+   if (allocated(InputData%SV_Slopes)) then
+      deallocate(InputData%SV_Slopes)
    end if
 end subroutine
 
@@ -1731,6 +2103,7 @@ subroutine WD_PackInput(RF, Indata)
    call RegPack(RF, InData%Vx_rel_disk)
    call RegPackAlloc(RF, InData%Ct_azavg)
    call RegPackAlloc(RF, InData%Cq_azavg)
+   call RegPackAlloc(RF, InData%SV_Slopes)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1754,6 +2127,7 @@ subroutine WD_UnPackInput(RF, OutData)
    call RegUnpack(RF, OutData%Vx_rel_disk); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Ct_azavg); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Cq_azavg); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%SV_Slopes); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine WD_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrMsg)
@@ -2108,6 +2482,8 @@ subroutine WD_VarPackInput(V, u, ValAry)
          VarVals = u%Ct_azavg(V%iLB:V%iUB)                                    ! Rank 1 Array
       case (WD_u_Cq_azavg)
          VarVals = u%Cq_azavg(V%iLB:V%iUB)                                    ! Rank 1 Array
+      case (WD_u_SV_Slopes)
+         VarVals = u%SV_Slopes(V%iLB:V%iUB,V%j)                               ! Rank 2 Array
       case default
          VarVals = 0.0_R8Ki
       end select
@@ -2154,6 +2530,8 @@ subroutine WD_VarUnpackInput(V, ValAry, u)
          u%Ct_azavg(V%iLB:V%iUB) = VarVals                                    ! Rank 1 Array
       case (WD_u_Cq_azavg)
          u%Cq_azavg(V%iLB:V%iUB) = VarVals                                    ! Rank 1 Array
+      case (WD_u_SV_Slopes)
+         u%SV_Slopes(V%iLB:V%iUB, V%j) = VarVals                              ! Rank 2 Array
       end select
    end associate
 end subroutine
@@ -2186,6 +2564,8 @@ function WD_InputFieldName(DL) result(Name)
        Name = "u%Ct_azavg"
    case (WD_u_Cq_azavg)
        Name = "u%Cq_azavg"
+   case (WD_u_SV_Slopes)
+       Name = "u%SV_Slopes"
    case default
        Name = "Unknown Field"
    end select

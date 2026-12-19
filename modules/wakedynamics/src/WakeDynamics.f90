@@ -28,7 +28,8 @@ module WakeDynamics
    use NWTC_Library
    use VTK
    use WakeDynamics_Types
-     
+   use NWTC_FFTPACK
+
    implicit none
 
    private
@@ -377,6 +378,150 @@ subroutine ThomasAlgorithm(nr, a, b, c, d, x, errStat, errMsg)
 
 end subroutine ThomasAlgorithm
 
+!----------------------------------------------------------------------------------------------------------------------------------
+!> This subroutine solves the pentadiagonal linear system for x() using the PTRANS-I algorithm
+subroutine PentadiagonalSolver(nr, a, b, c, d, e, f, x, errStat, errMsg)
+
+   integer(IntKi),      intent(in   ) :: nr                 !< Number of points in the finite-difference grid
+   real(ReKi),          intent(in   ) :: a(0:)              !< Second subdiagonal
+   real(ReKi),          intent(in   ) :: b(0:)              !< First subdiagonal
+   real(ReKi),          intent(in   ) :: c(0:)              !< Main diagonal
+   real(ReKi),          intent(in   ) :: d(0:)              !< First superdiagonal
+   real(ReKi),          intent(in   ) :: e(0:)              !< Second superdiagonal
+   real(ReKi),          intent(in   ) :: f(0:)              !< Right-hand side
+   real(ReKi),          intent(  out) :: x(0:)              !< Solution of the linear solve
+   integer(IntKi),      intent(  out) :: errStat            !< Error status of the operation
+   character(*),        intent(  out) :: errMsg             !< Error message if errStat /= ErrID_None
+
+   real(ReKi)                         :: alpha(0:nr-1)
+   real(ReKi)                         :: beta(0:nr-1)
+   real(ReKi)                         :: gamma(0:nr-1)
+   real(ReKi)                         :: mu(0:nr-1)
+   real(ReKi)                         :: z(0:nr-1)
+   real(ReKi)                         :: scale
+   real(ReKi)                         :: pivotTol
+   integer(IntKi)                     :: i
+   character(*), parameter            :: RoutineName = 'PentadiagonalSolver'
+
+   errStat = ErrID_None
+   errMsg  = ''
+
+   ! Assumes all arrays contain at least nr entries, indexed from 0 to nr-1.
+   !
+   ! The system is defined as:
+   !
+   !   a(i)*x(i-2) + b(i)*x(i-1) + c(i)*x(i)
+   !                 + d(i)*x(i+1) + e(i)*x(i+2) = f(i)
+   !
+   ! Coefficients outside the matrix boundaries are zero.
+   !
+   ! PTRANS-I transformation followed by backward substitution.
+   ! The input diagonals and right-hand side are not modified.
+
+   if (nr < 1) then
+      call SetErrStat(ErrID_Fatal, 'Pentadiagonal system must contain at least one equation.', &
+                      errStat, errMsg, RoutineName)
+      return
+   end if
+
+   ! Check the coefficient scale to detect numerically small pivots.
+
+   scale = max(maxval(abs(a(0:nr-1))), maxval(abs(b(0:nr-1))), &
+               maxval(abs(c(0:nr-1))), maxval(abs(d(0:nr-1))), &
+               maxval(abs(e(0:nr-1))))
+
+   if (scale == 0.0_ReKi) then
+      call SetErrStat(ErrID_Fatal, 'Pentadiagonal matrix is identically zero.', &
+                      errStat, errMsg, RoutineName)
+      return
+   end if
+
+   pivotTol = 100.0_ReKi * epsilon(1.0_ReKi) * scale
+
+   !...............................................................................................................................
+   ! PTRANS-I: Transformation
+   !...............................................................................................................................
+
+   ! First equation.
+
+   mu(0) = c(0)
+
+   if (abs(mu(0)) <= pivotTol) then
+      call SetErrStat(ErrID_Fatal, 'PTRANS-I failed: first pivot is zero or numerically small.', &
+                      errStat, errMsg, RoutineName)
+      return
+   end if
+
+   alpha(0) = d(0) / mu(0)
+   beta(0)  = e(0) / mu(0)
+   z(0)     = f(0) / mu(0)
+
+   ! Second equation.
+
+   if (nr >= 2) then
+
+      gamma(1) = b(1)
+      mu(1)    = c(1) - alpha(0)*gamma(1)
+
+      if (abs(mu(1)) <= pivotTol) then
+         call SetErrStat(ErrID_Fatal, 'PTRANS-I failed: second pivot is zero or numerically small.', &
+                         errStat, errMsg, RoutineName)
+         return
+      end if
+
+      alpha(1) = (d(1) - beta(0)*gamma(1)) / mu(1)
+      beta(1)  = e(1) / mu(1)
+      z(1)     = (f(1) - z(0)*gamma(1)) / mu(1)
+
+   end if
+
+   ! Remaining equations.
+
+   do i = 2, nr-1
+
+      gamma(i) = b(i) - alpha(i-2)*a(i)
+
+      mu(i) = c(i) &
+            - beta(i-2)*a(i) &
+            - alpha(i-1)*gamma(i)
+
+      if (abs(mu(i)) <= pivotTol) then
+         call SetErrStat(ErrID_Fatal, 'PTRANS-I failed: a pivot is zero or numerically small.', &
+                         errStat, errMsg, RoutineName)
+         return
+      end if
+
+      alpha(i) = (d(i) - beta(i-1)*gamma(i)) / mu(i)
+      beta(i)  = e(i) / mu(i)
+
+      z(i) = (f(i) &
+            - z(i-2)*a(i) &
+            - z(i-1)*gamma(i)) / mu(i)
+
+   end do
+
+   !...............................................................................................................................
+   ! PTRANS-I: Backward substitution
+   !...............................................................................................................................
+
+   x(nr-1) = z(nr-1)
+
+   if (nr >= 2) then
+
+      x(nr-2) = z(nr-2) - alpha(nr-2)*x(nr-1)
+
+      do i = nr-3, 0, -1
+
+         x(i) = z(i) &
+              - alpha(i)*x(i+1) &
+              - beta(i)*x(i+2)
+
+      end do
+
+   end if
+
+end subroutine PentadiagonalSolver
+
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> This routine is called at the start of the simulation to perform initialization steps.
 !! The parameters are set here and not changed during the simulation.
@@ -428,7 +573,12 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
    p%TurbNum     = InitInp%TurbNum
    p%DT_low      = interval
    ! Parameters from input file
-   p%Mod_Wake      = InitInp%InputFileData%Mod_Wake
+   p%NumScheme     = InitInp%InputFileData%NumScheme
+   p%Cartesian     = InitInp%InputFileData%Cartesian
+   p%Continuity    = InitInp%InputFileData%Continuity
+   p%Swirl         = InitInp%InputFileData%Swirl
+   p%Curl          = InitInp%InputFileData%Curl
+   p%ShearVeer     = InitInp%InputFileData%ShearVeer
    p%MaxNumPlanes  = InitInp%MaxNumPlanes
    p%NumRadii      = InitInp%InputFileData%NumRadii    
    p%x_Full        = InitInp%InputFileData%NumDFull * InitInp%InputFileData%RotorDiamRef
@@ -488,6 +638,8 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
 
    ! Path for VTK outputs
    call GetPath( InitInp%OutFileRoot, rootDir, baseName ) 
+   call testContinuityGaussian()
+   ! call testContinuityGaussianFFT() ask correct call
    p%OutFileRoot = baseName
    p%OutFileVTKDir = trim(rootDir) // 'vtk_ff_planes'
    
@@ -501,6 +653,10 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
    allocate( u%Ct_azavg      (  0:p%NumRadii-1 ),stat=errStat2);  if (Failed0('u%Ct_azavg.')) return;
    allocate( u%Cq_azavg      (  0:p%NumRadii-1 ),stat=errStat2);  if (Failed0('u%Cq_azavg.')) return;
    if (errStat /= ErrID_None) return
+
+   if (p%ShearVeer) then
+      allocate( u%SV_Slopes(6, 0:p%MaxNumPlanes-1), stat=errStat2);  if (Failed0('u%SV_Slopes.' )) return;
+   endif
    
 
          
@@ -570,12 +726,12 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
    m%vt_shr2   = 0.0_ReKi
    m%dvx_dy    = 0.0_ReKi
    m%dvx_dz    = 0.0_ReKi
-   if (p%Mod_Wake == Mod_Wake_Polar) then
+   if (.not. p%Cartesian) then
       allocate (   m%dvtdr  (0:p%NumRadii-1 ) , STAT=ErrStat2 );  if (Failed0('m%dvtdr.')) return;
       allocate (   m%vt_tot (0:p%NumRadii-1,0:p%MaxNumPlanes-1 ) , STAT=ErrStat2 );  if (Failed0('m%vt_tot.')) return;
       allocate (   m%vt_amb (0:p%NumRadii-1,0:p%MaxNumPlanes-1 ) , STAT=ErrStat2 );  if (Failed0('m%vt_amb.')) return;
       allocate (   m%vt_shr (0:p%NumRadii-1,0:p%MaxNumPlanes-1 ) , STAT=ErrStat2 );  if (Failed0('m%vt_shr.')) return;
-   else if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
+   else ! Cartesian
       allocate (   m%nu_dvx_dy(-p%NumRadii+1:p%NumRadii-1,-p%NumRadii+1:p%NumRadii-1), STAT=ErrStat2 );  if (Failed0('m%nu_dvx_dy.')) return;
       allocate (   m%nu_dvx_dz(-p%NumRadii+1:p%NumRadii-1,-p%NumRadii+1:p%NumRadii-1), STAT=ErrStat2 );  if (Failed0('m%nu_dvx_dz.')) return;
       allocate (   m%dnuvx_dy (-p%NumRadii+1:p%NumRadii-1,-p%NumRadii+1:p%NumRadii-1), STAT=ErrStat2 );  if (Failed0('m%dnuvx_dy.' )) return;
@@ -585,8 +741,6 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
       m%nu_dvx_dz = 0.0_ReKi
       m%dnuvx_dy  = 0.0_ReKi
       m%dnuvx_dz  = 0.0_ReKi
-   else
-      STOP ! should never happen
    endif
 
 
@@ -598,8 +752,18 @@ subroutine WD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
    allocate (    m%Vx_high(0:p%NumRadii-1 ),  STAT=ErrStat2 );  if (Failed0('m%Vx_high.' )) return;
    allocate (    m%Vt_wake(0:p%NumRadii-1 ),  STAT=ErrStat2 );  if (Failed0('m%Vx_high.' )) return;
    allocate (    m%Vx_polar(0:p%NumRadii-1 ), STAT=ErrStat2 );  if (Failed0('m%Vx_polar.')) return;
+   
+   ! Allocated 3d but should be 2d
+   allocate (   m%dnu_dy  (-p%NumRadii+1:p%NumRadii-1,-p%NumRadii+1:p%NumRadii-1,0:p%MaxNumPlanes-1), STAT=ErrStat2 );  if (Failed0('m%dnu_dy.')) return;
+   allocate (   m%dnu_dz  (-p%NumRadii+1:p%NumRadii-1,-p%NumRadii+1:p%NumRadii-1,0:p%MaxNumPlanes-1), STAT=ErrStat2 );  if (Failed0('m%dnu_dz.')) return;
+
    m%Vx_polar = 0.0_ReKi
    m%Vt_wake = 0.0_ReKi
+
+   ! same here, they can be assigned only if cartesian
+   m%dnu_dy   = 0.0_ReKi
+   m%dnu_dz   = 0.0_ReKi
+
       !............................................................................................
       ! Define initialization output here
       !............................................................................................
@@ -647,6 +811,624 @@ contains
       Failed0 = errStat >= AbortErrLev
    end function Failed0
 end subroutine WD_Init
+
+subroutine testContinuityGaussianFFT()
+
+   use NWTC_FFTPACK
+
+   implicit none
+
+   ! Grid parameters
+   integer(IntKi), parameter :: nHalf = 30
+   integer(IntKi), parameter :: Ny = 2*nHalf + 1
+   integer(IntKi), parameter :: Nz = 2*nHalf + 1
+
+   ! Physical parameters
+   real(ReKi), parameter :: S0 = 1.0_ReKi
+   real(ReKi), parameter :: sigma = 10.0_ReKi
+   real(ReKi), parameter :: dx = 1.0_ReKi
+   real(ReKi), parameter :: dy = 2.0_ReKi
+   real(ReKi), parameter :: dz = 2.0_ReKi
+   real(ReKi), parameter :: gamma_e = 0.5772156649015329_ReKi
+
+   ! FFT dimensions: 2N x 2N, matching Python
+   integer(IntKi), parameter :: NFFT1 = 2*Ny
+   integer(IntKi), parameter :: NFFT2 = 2*Nz
+
+   integer(IntKi) :: iy, iz
+   integer(IntKi) :: dump_unit, ios
+   integer(IntKi) :: ErrStat
+
+   real(ReKi) :: y, z
+   real(ReKi) :: r2, r
+   real(ReKi) :: kernel
+   real(ReKi) :: offset
+
+   real(ReKi) :: error_rms, error_max, error_sum
+   real(ReKi) :: source_error, phi_error
+
+   real(ReKi), allocatable :: Vx_old(:,:), Vx_new(:,:)
+   real(ReKi), allocatable :: source(:,:), source_exact(:,:)
+   real(ReKi), allocatable :: phi_num(:,:), phi_exact(:,:)
+   real(ReKi), allocatable :: y_ext(:), z_ext(:)
+
+   ! FFTPACK workspace and arrays
+   type(FFT2D_DataType) :: FFT_Data
+   complex(SiKi), allocatable :: fft_source(:,:), fft_green(:,:)
+
+   ! ---------------------------------------------------------------
+   ! 1. Allocate and initialize arrays
+   ! ---------------------------------------------------------------
+
+   allocate(Vx_old(Ny,Nz), Vx_new(Ny,Nz))
+   allocate(source(Ny,Nz), source_exact(Ny,Nz))
+   allocate(phi_num(Ny,Nz), phi_exact(Ny,Nz))
+
+   allocate(y_ext(NFFT1), z_ext(NFFT2))
+
+   allocate(fft_source(NFFT1,NFFT2))
+   allocate(fft_green(NFFT1,NFFT2))
+
+   Vx_old = 0.0_ReKi
+   Vx_new = 0.0_ReKi
+   source = 0.0_ReKi
+   source_exact = 0.0_ReKi
+   phi_num = 0.0_ReKi
+   phi_exact = 0.0_ReKi
+
+   fft_source = cmplx(0.0_SiKi, 0.0_SiKi, kind=SiKi)
+   fft_green  = cmplx(0.0_SiKi, 0.0_SiKi, kind=SiKi)
+
+   ! ---------------------------------------------------------------
+   ! 2. Generate Gaussian source
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         source_exact(iy,iz) = S0*exp( &
+            -(y**2+z**2)/(2.0_ReKi*sigma**2))
+
+         Vx_old(iy,iz) = 0.0_ReKi
+         Vx_new(iy,iz) = -dx*source_exact(iy,iz)
+
+      enddo
+   enddo
+
+   source = -(Vx_new-Vx_old)/dx
+
+   ! ---------------------------------------------------------------
+   ! 3. Extend physical coordinates
+   !    Reproduces Python extend_vector()
+   ! ---------------------------------------------------------------
+
+   do iy = 1,NFFT1
+      y_ext(iy) = real(iy-Ny-1,ReKi)*dy
+   enddo
+
+   do iz = 1,NFFT2
+      z_ext(iz) = real(iz-Nz-1,ReKi)*dz
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 4. Embed source in top-left corner of padded array
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         fft_source(iy,iz) = &
+            cmplx(source(iy,iz), 0.0_SiKi, kind=SiKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 5. Construct Green function on extended coordinates
+   !    Reproduces Python Green_function()
+   ! ---------------------------------------------------------------
+
+   do iz = 1,NFFT2
+      do iy = 1,NFFT1
+
+         r2 = y_ext(iy)**2 + z_ext(iz)**2
+
+         if (r2 > 0.0_ReKi) then
+            kernel = log(sqrt(r2))/(2.0_ReKi*pi)
+         else
+            kernel = 0.0_ReKi
+         endif
+
+         fft_green(iy,iz) = &
+            cmplx(kernel, 0.0_SiKi, kind=SiKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 6. Initialize 2D complex FFT
+   ! ---------------------------------------------------------------
+
+   call InitCFFT2D(NFFT1, NFFT2, FFT_Data, &
+                   NormalizeIn=.FALSE., ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Could not initialize 2D FFT.'
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 7. Forward FFT of source
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D_f(fft_source, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Forward FFT of source failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 8. Forward FFT of Green function
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D_f(fft_green, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Forward FFT of Green function failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 9. Multiply in frequency domain
+   ! ---------------------------------------------------------------
+
+   fft_source = fft_source*fft_green
+
+   ! ---------------------------------------------------------------
+   ! 10. Inverse FFT
+   ! ---------------------------------------------------------------
+
+   call ApplyCFFT2D(fft_source, FFT_Data, ErrStat=ErrStat)
+
+   if (ErrStat >= AbortErrLev) then
+      print *, 'ERROR: Inverse FFT failed.'
+      call ExitCFFT2D(FFT_Data)
+      goto 900
+   endif
+
+   call ExitCFFT2D(FFT_Data)
+
+   ! ---------------------------------------------------------------
+   ! 11. Extract numerical potential
+   !     Python: phi_padded[-Ny:, -Nz:]
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         phi_num(iy,iz) = &
+            real(fft_source(NFFT1-Ny+iy, NFFT2-Nz+iz),ReKi) &
+            * dy*dz / real(NFFT1*NFFT2,ReKi)
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 12. Analytical Gaussian potential
+   ! ---------------------------------------------------------------
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         r2 = y**2+z**2
+         r = sqrt(r2)
+
+         if (r2 > 0.0_ReKi) then
+
+            phi_exact(iy,iz) = S0*sigma**2 * &
+               (log(r)-0.5_ReKi*ei_negative( &
+               r2/(2.0_ReKi*sigma**2)))
+
+         else
+
+            phi_exact(iy,iz) = 0.5_ReKi*S0*sigma**2 * &
+               (log(2.0_ReKi*sigma**2)-gamma_e)
+
+         endif
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------------
+   ! 13. Remove arbitrary potential offset
+   ! ---------------------------------------------------------------
+
+   offset = sum(phi_num-phi_exact)/real(Ny*Nz,ReKi)
+
+   ! ---------------------------------------------------------------
+   ! 14. Calculate errors
+   ! ---------------------------------------------------------------
+
+   error_sum = 0.0_ReKi
+   error_max = 0.0_ReKi
+
+   do iz = 1,Nz
+      do iy = 1,Ny
+
+         phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+         error_sum = error_sum+phi_error**2
+         error_max = max(error_max,abs(phi_error))
+
+      enddo
+   enddo
+
+   error_rms = sqrt(error_sum/real(Ny*Nz,ReKi))
+
+   ! ---------------------------------------------------------------
+   ! 15. Write results
+   ! ---------------------------------------------------------------
+
+   open(newunit=dump_unit, &
+        file='continuity_gaussian_test_FFT.txt', &
+        status='replace',action='write',iostat=ios)
+
+   if (ios == 0) then
+
+      write(dump_unit,'(A)') &
+         'iy iz y z source_analytical source_numerical source_error phi_numerical phi_analytical phi_error'
+
+      do iz = 1,Nz
+         do iy = 1,Ny
+
+            y = real(iy-nHalf-1,ReKi)*dy
+            z = real(iz-nHalf-1,ReKi)*dz
+
+            source_error = source(iy,iz)-source_exact(iy,iz)
+            phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+            write(dump_unit,'(2(I5,1X),8(ES16.8,1X))') &
+               iy,iz,y,z,source_exact(iy,iz),source(iy,iz), &
+               source_error,phi_num(iy,iz)-offset, &
+               phi_exact(iy,iz),phi_error
+
+         enddo
+      enddo
+
+      close(dump_unit)
+
+   endif
+
+   ! ---------------------------------------------------------------
+   ! 16. Print summary
+   ! ---------------------------------------------------------------
+
+   print *, ' '
+   print *, 'Gaussian continuity FFT test'
+   print *, '--------------------------------------'
+   print *, 'Grid:             ',Ny,' x ',Nz
+   print *, 'FFT grid:         ',NFFT1,' x ',NFFT2
+   print *, 'Source RMS error: ', &
+      sqrt(sum((source-source_exact)**2)/real(Ny*Nz,ReKi))
+   print *, 'Potential RMS:    ',error_rms
+   print *, 'Potential max:    ',error_max
+   print *, 'Potential offset: ',offset
+   print *, 'Output: continuity_gaussian_test_FFT.txt'
+   print *, '--------------------------------------'
+
+   ! ---------------------------------------------------------------
+   ! 17. Cleanup
+   ! ---------------------------------------------------------------
+
+900 continue
+
+   deallocate(Vx_old,Vx_new)
+   deallocate(source,source_exact)
+   deallocate(phi_num,phi_exact)
+   deallocate(y_ext,z_ext)
+   deallocate(fft_source,fft_green)
+
+end subroutine testContinuityGaussianFFT
+
+subroutine testContinuityGaussian()
+
+   implicit none
+
+   ! Grid parameters
+   integer(IntKi), parameter :: nHalf = 30
+   integer(IntKi), parameter :: Ny = 2*nHalf + 1
+   integer(IntKi), parameter :: Nz = 2*nHalf + 1
+
+   ! Physical parameters
+   real(ReKi), parameter :: pi = acos(-1.0_ReKi)
+   real(ReKi), parameter :: S0 = 1.0_ReKi
+   real(ReKi), parameter :: sigma = 10.0_ReKi
+   real(ReKi), parameter :: dx = 1.0_ReKi
+   real(ReKi), parameter :: dy = 2.0_ReKi
+   real(ReKi), parameter :: dz = 2.0_ReKi
+   real(ReKi), parameter :: gamma_e = 0.5772156649015329_ReKi
+
+   ! Indices and file handling
+   integer(IntKi) :: iy, iz, jy, jz
+   integer(IntKi) :: dump_unit, ios
+
+   ! Coordinates and convolution variables
+   real(ReKi) :: y, z
+   real(ReKi) :: dy_sep, dz_sep, r2, r
+   real(ReKi) :: kernel
+   real(ReKi) :: offset
+
+   ! Error variables
+   real(ReKi) :: error_rms
+   real(ReKi) :: error_max
+   real(ReKi) :: error_sum
+   real(ReKi) :: source_error
+   real(ReKi) :: phi_error
+
+   ! Arrays
+   real(ReKi), allocatable :: Vx_old(:,:)
+   real(ReKi), allocatable :: Vx_new(:,:)
+   real(ReKi), allocatable :: source(:,:)
+   real(ReKi), allocatable :: source_exact(:,:)
+   real(ReKi), allocatable :: phi_num(:,:)
+   real(ReKi), allocatable :: phi_exact(:,:)
+
+   allocate(Vx_old(Ny,Nz), Vx_new(Ny,Nz))
+   allocate(source(Ny,Nz), source_exact(Ny,Nz))
+   allocate(phi_num(Ny,Nz), phi_exact(Ny,Nz))
+
+   Vx_old = 0.0_ReKi
+   Vx_new = 0.0_ReKi
+   source = 0.0_ReKi
+   source_exact = 0.0_ReKi
+   phi_num = 0.0_ReKi
+   phi_exact = 0.0_ReKi
+
+   ! ---------------------------------------------------------
+   ! 1. Generate Gaussian source and Vx fields
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         source_exact(iy,iz) = S0 * exp( &
+            -(y**2 + z**2)/(2.0_ReKi*sigma**2))
+
+         Vx_old(iy,iz) = 0.0_ReKi
+         Vx_new(iy,iz) = -dx*source_exact(iy,iz)
+
+      enddo
+   enddo
+
+   ! Recover source using the same definition as the solver
+   source = -(Vx_new - Vx_old)/dx
+
+   ! ---------------------------------------------------------
+   ! 2. Direct Green's-function convolution
+   !
+   ! phi(y,z) = integral G(y-y',z-z') S(y',z') dy' dz'
+   !
+   ! G(r) = log(r)/(2*pi)
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         phi_num(iy,iz) = 0.0_ReKi
+
+         do jz = 1, Nz
+            do jy = 1, Ny
+
+               dy_sep = real(iy-jy,ReKi)*dy
+               dz_sep = real(iz-jz,ReKi)*dz
+
+               r2 = dy_sep**2 + dz_sep**2
+
+               if (r2 > 0.0_ReKi) then
+
+                  kernel = log(sqrt(r2))/(2.0_ReKi*pi)
+
+                  phi_num(iy,iz) = phi_num(iy,iz) + &
+                     kernel*source(jy,jz)*dy*dz
+
+               endif
+
+            enddo
+         enddo
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------
+   ! 3. Analytical Gaussian potential
+   ! ---------------------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         y = real(iy-nHalf-1,ReKi)*dy
+         z = real(iz-nHalf-1,ReKi)*dz
+
+         r2 = y**2 + z**2
+         r = sqrt(r2)
+
+         if (r2 > 0.0_ReKi) then
+
+            phi_exact(iy,iz) = S0*sigma**2 * ( &
+               log(r) - 0.5_ReKi*ei_negative( &
+               r2/(2.0_ReKi*sigma**2)))
+
+         else
+
+            phi_exact(iy,iz) = 0.5_ReKi*S0*sigma**2 * &
+               (log(2.0_ReKi*sigma**2) - gamma_e)
+
+         endif
+
+      enddo
+   enddo
+
+   ! ---------------------------------------------------------
+   ! 4. Remove arbitrary additive constant
+   ! ---------------------------------------------------------
+
+   offset = sum(phi_num - phi_exact)/real(Ny*Nz,ReKi)
+
+   ! ---------------------------------------------------------
+   ! 5. Calculate errors
+   ! ---------------------------------------------------------
+
+   error_sum = 0.0_ReKi
+   error_max = 0.0_ReKi
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         phi_error = phi_num(iy,iz) - offset - phi_exact(iy,iz)
+
+         error_sum = error_sum + phi_error**2
+         error_max = max(error_max,abs(phi_error))
+
+      enddo
+   enddo
+
+   error_rms = sqrt(error_sum/real(Ny*Nz,ReKi))
+
+   ! ---------------------------------------------------------
+   ! 6. Dump results
+   ! ---------------------------------------------------------
+
+   open(newunit=dump_unit, &
+        file='continuity_gaussian_test.txt', &
+        status='replace', action='write', iostat=ios)
+
+   if (ios == 0) then
+
+      write(dump_unit,'(A)') &
+         '# iy iz y z source_analytical source_numerical source_error '// &
+         'phi_numerical phi_analytical phi_error'
+
+      do iz = 1, Nz
+         do iy = 1, Ny
+
+            y = real(iy-nHalf-1,ReKi)*dy
+            z = real(iz-nHalf-1,ReKi)*dz
+
+            source_error = source(iy,iz)-source_exact(iy,iz)
+
+            phi_error = phi_num(iy,iz)-offset-phi_exact(iy,iz)
+
+            write(dump_unit,'(2(I6,1X),8(ES20.10,1X))') &
+               iy, iz, y, z, &
+               source_exact(iy,iz), source(iy,iz), source_error, &
+               phi_num(iy,iz)-offset, phi_exact(iy,iz), phi_error
+
+         enddo
+      enddo
+
+      close(dump_unit)
+
+   else
+
+      write(*,*) 'WARNING: Could not open continuity test dump. IOSTAT=',ios
+
+   endif
+
+   ! ---------------------------------------------------------
+   ! 7. Print summary
+   ! ---------------------------------------------------------
+
+   write(*,*)
+   write(*,*) '=========================================='
+   write(*,*) '       GAUSSIAN CONVOLUTION TEST'
+   write(*,*) '=========================================='
+   write(*,*) 'Grid:              ', Ny, ' x ', Nz
+   write(*,*) 'Grid spacing:      ', dy, dz
+   write(*,*) 'Gaussian sigma:    ', sigma
+   write(*,*) 'Source RMS error:  ', &
+      sqrt(sum((source-source_exact)**2)/real(Ny*Nz,ReKi))
+   write(*,*) 'Potential RMS error:', error_rms
+   write(*,*) 'Potential max error:', error_max
+   write(*,*) 'Dump: continuity_gaussian_test.txt'
+   write(*,*) '=========================================='
+   write(*,*)
+
+   deallocate(Vx_old, Vx_new)
+   deallocate(source, source_exact)
+   deallocate(phi_num, phi_exact)
+end subroutine testContinuityGaussian
+
+   ! ---------------------------------------------------------
+   ! Exponential integral Ei(-x), x > 0
+   ! ---------------------------------------------------------
+
+   function ei_negative(x) result(value)
+
+      implicit none
+
+      real(ReKi), intent(in) :: x
+      real(ReKi) :: value
+      real(ReKi) :: term, total, previous
+      integer(IntKi) :: k
+      REAL(ReKi), PARAMETER :: gamma_e = 0.5772156649015329_ReKi
+
+      if (x <= 0.0_ReKi) then
+         value = 0.0_ReKi
+         return
+      endif
+
+      if (x <= 5.0_ReKi) then
+
+         total = 0.0_ReKi
+         term = 1.0_ReKi
+
+         do k = 1, 500
+
+            term = term*(-x)/real(k,ReKi)
+            total = total + term/real(k,ReKi)
+
+            if (abs(term/real(k,ReKi)) < &
+                1.0e-14_ReKi*max(1.0_ReKi,abs(total))) exit
+
+         enddo
+         
+         value = gamma_e + log(x) + total
+
+      else
+
+         total = 1.0_ReKi
+         term = 1.0_ReKi
+
+         do k = 1, 500
+
+            previous = abs(term)
+            term = term*(-real(k,ReKi)/x)
+
+            if (abs(term) >= previous) exit
+
+            total = total + term
+
+            if (abs(term) < 1.0e-14_ReKi*abs(total)) exit
+
+         enddo
+
+         value = -exp(-x)*total/x
+
+      endif
+
+   end function ei_negative
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine is called at the end of the simulation.
@@ -721,21 +1503,15 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    errMsg  = ""
    
    if ( EqualRealNos(u%D_Rotor,0.0_ReKi) .or. u%D_Rotor < 0.0_ReKi ) then
-      ! TEST: E7
-      call SetErrStat(ErrID_Fatal, 'Rotor diameter must be greater than zero.', errStat, errMsg, RoutineName)
+      call Abort('Rotor diameter must be greater than zero.')
       return
    end if
    
       ! Check if we are fully initialized
    if ( OtherState%firstPass ) then
       call InitStatesWithInputs(p%MaxNumPlanes, p%NumRadii, u, p, xd, m, errStat2, errMsg2)
-         call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
       OtherState%firstPass = .false.        
-      if (errStat >= AbortErrLev) then
-         ! TEST: E3 
-         return
-      end if
-      
+      if (failed()) return
    end if         
    
 
@@ -758,7 +1534,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
       lstar = WakeDiam( p%Mod_WakeDiam, p%numRadii, p%dr, p%r, xd%Vx_wake(:,i-1), xd%Vx_wind_disk_filt(i-1), xd%D_rotor_filt(i-1), p%C_WakeDiam) / 2.0_ReKi     
 
       Vx_wake_min = huge(ReKi)
-      if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
+      if (p%Cartesian) then
          Vx_wake_min = minval(xd%Vx_wake2(:,:,i-1))
       else
          do j = 0,p%NumRadii-1
@@ -769,7 +1545,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
       EddyTermA = EddyFilter(xd%x_plane(i-1),xd%D_rotor_filt(i-1), p%C_vAmb_DMin, p%C_vAmb_DMax, p%C_vAmb_FMin, p%C_vAmb_Exp) * p%k_vAmb * xd%TI_amb_filt(i-1) * xd%Vx_wind_disk_filt(i-1) * xd%D_rotor_filt(i-1)/2.0_ReKi
       EddyTermB = EddyFilter(xd%x_plane(i-1),xd%D_rotor_filt(i-1), p%C_vShr_DMin, p%C_vShr_DMax, p%C_vShr_FMin, p%C_vShr_Exp) * p%k_vShr
       vt_min    = abs(1.e-4_ReKi * xd%D_Rotor_filt(i-1) * xd%Vx_rel_disk_filt) ! Miminum eddy viscosity
-      if (p%Mod_Wake == Mod_Wake_Polar) then
+      if (.not. p%Cartesian) then
          ! Polar grid
          do j = 0,p%NumRadii-1      
             if ( j == 0 ) then
@@ -785,7 +1561,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
             m%vt_tot(j,i-1) = m%vt_amb(j,i-1) + m%vt_shr(j,i-1) 
 
          end do
-      else if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
+      else 
          ! First compute gradients of dVx/dy and dVx/dz
          call gradient_y(xd%Vx_wake2(:,:,i-1), p%dr, m%dvx_dy(:,:,i-1))
          call gradient_z(xd%Vx_wake2(:,:,i-1), p%dr, m%dvx_dz(:,:,i-1))
@@ -814,13 +1590,24 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
          enddo
       endif
    end do ! loop on planes i = maxPln+1, 1, -1
-   ! --- Update Vx and Vr
-   if (p%Mod_Wake == Mod_Wake_Polar) then
-      call updateVelocityPolar()
-   else if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
-      call updateVelocityCartesian()
+
+   ! --- Update Vx and Vr or Vy, Vz
+   if (p%Cartesian) then
+      if ( p%NumScheme == NumScheme_FE ) then
+         call updateVelocityCartesianFE()
+
+      elseif ( p%NumScheme == NumScheme_FD ) then
+         call updateVelocityCartesianFD()
+      endif
    else
-      ! Should never happen
+      ! --- Polar
+      if ( p%NumScheme == NumScheme_FE ) then
+         !call updateVelocityPolarFE()
+         call Abort('Polar forward-Euler not implemented yet.'); return
+
+      elseif ( p%NumScheme == NumScheme_FD ) then
+         call updateVelocityPolarFD()
+      endif
    endif
    if (errStat >= AbortErrLev) then
       call CleanUp()
@@ -841,13 +1628,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
       xd%xhat_plane(:,i) = xd%xhat_plane(:,i-1)
       
       ! The function state-related arguments must be at time [n+1], so we must update YawErr_filt and xhat_plane before computing the deflection
-      dy_HWkDfl = GetYawCorrection(xd%YawErr_filt(i), xd%xhat_plane(:,i), dx, p, errStat2, errMsg2)
-         call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)   
-         if (errStat >= AbortErrLev) then
-            ! TEST: E3          
-            call Cleanup()
-            return
-         end if
+      dy_HWkDfl = GetYawCorrection(xd%YawErr_filt(i), xd%xhat_plane(:,i), dx, p, errStat2, errMsg2); if(failed()) return
       ! Old convection
       !xd%p_plane        (:,i) =  xd%p_plane(:,i-1) + xd%xhat_plane(:,i-1)*dx + dy_HWkDfl &
       !                        + ( u%V_plane(:,i-1) - xd%xhat_plane(:,i-1)*dot_product(xd%xhat_plane(:,i-1),u%V_plane(:,i-1)) )*p%DT_low
@@ -866,10 +1647,9 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    !xd%x_plane         (0) = 0.0_ReKi ! already initialized to zero
    xd%xhat_plane     (:,0) =  xd%xhat_plane(:,0)*p%filtParam + u%xhat_disk(:)*p%oneMinusFiltParam  ! 2-step calculation for xhat_plane at disk
    norm2_xhat_plane        =  TwoNorm( xd%xhat_plane(:,0) ) 
-   if ( EqualRealNos(norm2_xhat_plane, 0.0_ReKi) ) then
+   if ( EqualRealNos(norm2_xhat_plane, 0.0_ReKi) ) then 
       ! TEST: E1
-      call SetErrStat(ErrID_FATAL, 'The nacelle-yaw has rotated 180 degrees between time steps, i.e., the L2 norm of xd%xhat_plane(:,0)*p%filtParam + u%xhat_disk(:)*(1-p%filtParam) is zero.', errStat, errMsg, RoutineName) 
-      call Cleanup()
+      call Abort('The nacelle-yaw has rotated 180 degrees between time steps, i.e., the L2 norm of xd%xhat_plane(:,0)*p%filtParam + u%xhat_disk(:)*(1-p%filtParam) is zero.');
       return
    end if
    xd%xhat_plane     (:,0) =  xd%xhat_plane(:,0) / norm2_xhat_plane
@@ -880,20 +1660,13 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
   
    if ( EqualRealNos(abs(xd%YawErr_filt(0)), pi/2) .or. abs(xd%YawErr_filt(0)) > pi/2 ) then
       ! TEST: E4
-      call SetErrStat(ErrID_FATAL, 'The time-filtered nacelle-yaw error has reached +/- pi/2.', errStat, errMsg, RoutineName) 
-      call Cleanup()
+      call Abort('The time-filtered nacelle-yaw error has reached +/- pi/2.')
       return
    end if
    
    ! The function state-related arguments must be at time [n+1], so we must update YawErr_filt and xhat_plane before computing the deflection
    dx = 0.0_ReKi
-   dy_HWkDfl = GetYawCorrection(xd%YawErr_filt(0), xd%xhat_plane(:,0), dx, p, errStat2, errMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, errStat, errMsg, RoutineName)   
-   if (errStat >= AbortErrLev) then
-      ! TEST: E3
-      call Cleanup()
-      return
-   end if
+   dy_HWkDfl = GetYawCorrection(xd%YawErr_filt(0), xd%xhat_plane(:,0), dx, p, errStat2, errMsg2); if(failed()) return
 
    ! Disk plane states filtered based on inputs
    xd%p_plane        (:,0) =  xd%p_plane(:,0)        *p%filtParam + ( u%p_hub(:) + dy_HWkDfl(:) )*p%oneMinusFiltParam
@@ -909,19 +1682,14 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    ! --- Set velocity at disk plane
    m%GammaCurl = 0.0_ReKi ! Storing for outputs
    m%Ct_avg    = 0.0_ReKi ! Storing for outputs
-   if (p%Mod_Wake == Mod_Wake_Polar) then
-
+   if (.not. p%Cartesian) then
+      ! --- Polar
       ! Compute wake deficit of first plane based on rotor loading, outputs: Vx_Wake, m
-      call NearWakeCorrection( xd%Ct_azavg_filt, xd%Cq_azavg_filt, xd%Vx_rel_disk_filt, p, m, xd%Vx_wake(:,0), m%Vt_wake, xd%D_rotor_filt(0), errStat2, errMsg2 )
-      call SetErrStat(ErrStat2, ErrMsg2, errStat, errMsg, RoutineName)
-      if (errStat >= AbortErrLev) then
-         call Cleanup()
-         return
-      end if
+      call NearWakeCorrection( xd%Ct_azavg_filt, xd%Cq_azavg_filt, xd%Vx_rel_disk_filt, p, m, xd%Vx_wake(:,0), m%Vt_wake, xd%D_rotor_filt(0), errStat2, errMsg2 ); if(failed()) return
       m%Ct_avg =  get_Ctavg(p%r, xd%Ct_azavg_filt, xd%D_rotor_filt(0))
 
-   else if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
-
+   else
+      ! --- Cartesian
       ! Initialize the spanwise velocities to zero.
       ! Thses will be changed by AddSwirl and/or AddVelocityCurl
       xd%Vy_wake2(:,:,0) = 0._ReKi 
@@ -929,18 +1697,13 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
 
       ! --- Compute Vx
       ! Compute Vx(r)
-      call NearWakeCorrection( xd%Ct_azavg_filt, xd%Cq_azavg_filt, xd%Vx_rel_disk_filt, p, m, m%Vx_polar(:), m%Vt_wake, xd%D_rotor_filt(0), errStat2, errMsg2 )
-      call SetErrStat(ErrStat2, ErrMsg2, errStat, errMsg, RoutineName)
-      if (errStat >= AbortErrLev) then
-         call Cleanup()
-         return
-      end if
+      call NearWakeCorrection( xd%Ct_azavg_filt, xd%Cq_azavg_filt, xd%Vx_rel_disk_filt, p, m, m%Vx_polar(:), m%Vt_wake, xd%D_rotor_filt(0), errStat2, errMsg2 ); if(failed()) return
       ! Convert to Cartesian
       call Axisymmetric2CartesianVx(m%Vx_polar, p%r, p%y, p%z, xd%Vx_wake2(:,:,0))
       call FilterVx(xd%Vx_wake2(:,:,0), p%FilterInit) ! don't filter if FilterInit is 0
       m%Ct_avg =  get_Ctavg(p%r, xd%Ct_azavg_filt, xd%D_rotor_filt(0))
       ! --- Add V/W from vorticies 
-      if (p%Mod_Wake == Mod_Wake_Curl) then
+      if (p%Curl) then
          call AddVelocityCurl(xd%Vx_wind_disk_filt(0), xd%chi_skew_filt, p%NumVortices, xd%D_Rotor_filt(0)/2., &
                            xd%psi_skew_filt, p%y, p%z, m%Ct_avg, p%sigma_D, xd%Vy_wake2(:,:,0), xd%Vz_wake2(:,:,0), m%GammaCurl)
 
@@ -964,7 +1727,7 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
    end if
    if ( NINT(xd%NumPlanes) < 2 ) then
       ! Check just in case following implementation plan; however, this should never happen. Consider removing in the future.
-      call SetErrStat(ErrID_Fatal, ' The number of wake planes of turbine '//trim(num2lstr(p%TurbNum))//' has dropped below 2. ', errStat, errMsg, RoutineName)
+      call Abort(' The number of wake planes of turbine '//trim(num2lstr(p%TurbNum))//' has dropped below 2. '); return
    end if
 
    maxPln = NINT(xd%NumPlanes) - 1
@@ -1031,11 +1794,11 @@ subroutine WD_UpdateStates( t, n, u, p, x, xd, z, OtherState, m, errStat, errMsg
 
    end do
 
-   call Cleanup()
+   call CleanUp()
    
 contains
 
-   subroutine updateVelocityPolar()
+   subroutine updateVelocityPolarFD()
       integer(intKi) :: i,j
       real(ReKi)  :: dx, absdx
       ! The quantities in these loops are all at time [n], so we need to compute prior to updating the states to [n+1] (loop in reversed)
@@ -1089,51 +1852,640 @@ contains
                   ! TEST: E16, E17, or E18
                   return
                end if  
-            do j = 1,p%NumRadii-1
-               ! NOTE: xd%Vr_wake(0,:) was initialized to 0 and remains 0.
-               xd%Vr_wake(j,i) = real(  j-1,ReKi)*(  xd%Vr_wake(j-1,i)  )/real(j,ReKi) &
-               !  Vx_wake is for the                           [n+1]       ,      [n+1]        ,      [n]          , and    [n]        increments             
-                               - real(2*j-1,ReKi)*p%dr * (  xd%Vx_wake(j,i) + xd%Vx_wake(j-1,i) - xd%Vx_wake(j,i-1) - xd%Vx_wake(j-1,i-1)  ) / ( real(4*j,ReKi) * absdx )
-            end do  
+            if ( p%Continuity ) then
+               do j = 1,p%NumRadii-1
+                  ! NOTE: xd%Vr_wake(0,:) was initialized to 0 and remains 0.
+                  xd%Vr_wake(j,i) = real(  j-1,ReKi)*(  xd%Vr_wake(j-1,i)  )/real(j,ReKi) &
+                  !  Vx_wake is for the                           [n+1]       ,      [n+1]        ,      [n]          , and    [n]        increments             
+                                  - real(2*j-1,ReKi)*p%dr * (  xd%Vx_wake(j,i) + xd%Vx_wake(j-1,i) - xd%Vx_wake(j,i-1) - xd%Vx_wake(j-1,i-1)  ) / ( real(4*j,ReKi) * absdx )
+               end do  
+            end if ! Continuity
          end if
       end do ! i = maxPln, 1, -1
-   end subroutine updateVelocityPolar
+   end subroutine updateVelocityPolarFD
 
    !> 
-   subroutine updateVelocityCartesian()
+   subroutine updateVelocityPolarFE()
+      ! TODO (very low priority)
+   end subroutine updateVelocityPolarFE
+
+
+
+
+   !>
+   subroutine updateVelocityCartesianFD()
+
+      integer(intKi) :: iy, iz, i
+      integer(intKi) :: II, JJ
+      integer(intKi) :: N
+      integer(intKi) :: info
+      integer(intKi) :: iyMin, izMin
+      integer(intKi) :: Ny, Nz
+      integer(intKi) :: KL, KU, LDAB
+
+      real(ReKi), allocatable :: AB(:,:), rhs(:)
+      integer(IntKi), allocatable :: ipiv(:)
+      real(ReKi), allocatable :: Vy_green(:,:), Vz_green(:,:)
+      
+      real(ReKi) :: a, b, c, d, e
+      real(ReKi) :: rhs_term
+      real(ReKi) :: advection
+      real(ReKi) :: divTau
+      real(ReKi) :: dy, dz
+      real(ReKi) :: SyU, SzU, SyV, SzV, SyW, SzW
+      real(ReKi) :: UU, VV, WW
+      real(ReKi) :: xp
+
+      ! Debug variables
+      integer :: debug_unit
+      integer :: ios
+      integer(intKi) :: dbg_iy, dbg_iz, dbg_row, dbg_col
+
+      integer, save :: debug_dump_count = 0
+      integer, save :: debug_target_index = 1
+
+      real(ReKi), save :: debug_elapsed_time = 0.0_ReKi
+      real(ReKi), parameter :: debug_target_times(3) = &
+         (/ 0.0_ReKi, 3.0_ReKi, 6.0_ReKi /)
+
+      logical, save :: debug_capture_next = .FALSE.
+      logical :: debug_this_call
+      logical :: debug_dir_exists
+
+      logical, save :: continuity_test_done = .false.
+
+      ! First-frame unit test
+      if (.not. continuity_test_done) then
+         call testTransverseVelocityGreen()
+         continuity_test_done = .true.
+      endif
+
+      Ny = 2*p%NumRadii - 1
+      Nz = 2*p%NumRadii - 1
+      N = Ny*Nz
+
+      ! --------------------------------------------------
+      ! BANDED MATRIX STORAGE
+      ! --------------------------------------------------
+
+      KL = Ny
+      KU = Ny
+      LDAB = 2*KL + KU + 1
+
+      allocate(AB(LDAB,N))
+      allocate(rhs(N))
+      allocate(ipiv(N))
+      allocate(Vy_green(-p%NumRadii+1:p%NumRadii-1, &
+                  -p%NumRadii+1:p%NumRadii-1))
+
+      allocate(Vz_green(-p%NumRadii+1:p%NumRadii-1, &
+                        -p%NumRadii+1:p%NumRadii-1))
+
+      Vy_green = 0.0_ReKi
+      Vz_green = 0.0_ReKi
+      ! --------------------------------------------------
+      ! SELECT DEBUG CAPTURES
+      ! --------------------------------------------------
+
+      debug_this_call = .FALSE.
+
+      if (debug_capture_next) then
+
+         debug_this_call = .TRUE.
+         debug_capture_next = .FALSE.
+         debug_target_index = debug_target_index + 1
+
+      else if (debug_target_index <= 3) then
+
+         if (debug_elapsed_time >= debug_target_times(debug_target_index)) then
+
+            debug_this_call = .TRUE.
+            debug_capture_next = .TRUE.
+
+         endif
+
+      endif
+
+      ! --------------------------------------------------
+      ! OPEN DEBUG FILE
+      ! --------------------------------------------------
+
+      if (debug_this_call) then
+
+         inquire(file='debug/.', exist=debug_dir_exists)
+
+         if (.NOT. debug_dir_exists) then
+            call execute_command_line('mkdir -p debug', exitstat=ios)
+
+            if (ios /= 0) then
+               print *, 'WARNING: Could not create debug directory.'
+            endif
+         endif
+
+         if (debug_dump_count == 0) then
+            open(newunit=debug_unit, file='debug/debug_dump.txt', &
+               status='replace', action='write', iostat=ios)
+         else
+            open(newunit=debug_unit, file='debug/debug_dump.txt', &
+               status='old', position='append', action='write', iostat=ios)
+         endif
+
+         if (ios /= 0) then
+            print *, 'WARNING: Could not open debug/debug_dump.txt'
+            debug_this_call = .FALSE.
+         else
+
+            write(debug_unit,*)
+            write(debug_unit,*) '======================================'
+            write(debug_unit,*) 'updateVelocityCartesianFD DEBUG DUMP'
+            write(debug_unit,*) 'DEBUG CALL NUMBER: ', debug_dump_count + 1
+            write(debug_unit,*) 'DEBUG ELAPSED TIME (s): ', debug_elapsed_time
+            write(debug_unit,*) 'DEBUG TARGET INDEX: ', debug_target_index
+            write(debug_unit,*) '======================================'
+
+            write(debug_unit,*) 'maxPln = ', maxPln
+            write(debug_unit,*) 'NumRadii = ', p%NumRadii
+            write(debug_unit,*) 'Ny = ', Ny
+            write(debug_unit,*) 'Nz = ', Nz
+            write(debug_unit,*) 'N = ', N
+            write(debug_unit,*) 'DT_low = ', p%DT_low
+            write(debug_unit,*) 'dr = ', p%dr
+
+         endif
+
+      endif
+
+      ! --------------------------------------------------
+      ! ORIGINAL NUMERICAL CALCULATIONS
+      ! --------------------------------------------------
+
+      do i = maxPln, 1, -1
+
+         dy = p%dr
+         dz = p%dr
+
+         dx = abs(dot_product(xd%xhat_plane(:,i-1), &
+                              xd%V_plane_filt(:,i-1))*p%DT_low)
+
+         xp = (xd%x_plane(i-1) + abs(dx))/u%D_rotor
+
+         ! Initialize banded matrix
+         AB = 0.0_ReKi
+
+         ! Dirichlet BCs
+         ! do II = 1, N
+         !    AB(KL+KU+1,II) = 1.0_ReKi
+         ! enddo
+
+         rhs = 0.0_ReKi
+
+         !=========================================================
+         ! Homogeneous Neumann boundary conditions
+         !=========================================================
+
+         ! Lower y boundary: V(1,k) - V(2,k) = 0
+         do iz = 1, Nz
+            II = iz
+            JJ = II + Ny
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Upper y boundary: V(Ny,k) - V(Ny-1,k) = 0
+         do iz = 1, Nz
+            II = (Ny-1)*Ny + iz
+            JJ = II - Ny
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Lower z boundary: V(j,1) - V(j,2) = 0
+         do iy = 1, Ny
+            II = (iy-1)*Ny + 1
+            JJ = II + 1
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         ! Upper z boundary: V(j,Nz) - V(j,Nz-1) = 0
+         do iy = 1, Ny
+            II = (iy-1)*Ny + Nz
+            JJ = II - 1
+
+            AB(KL+KU+1,II) = 1.0_ReKi
+            AB(KL+KU+1+II-JJ,JJ) = -1.0_ReKi
+         enddo
+
+         if (allocated(u%SV_Slopes)) then
+            SyU = u%SV_Slopes(1,i-1)
+            SzU = u%SV_Slopes(2,i-1)
+            SyV = u%SV_Slopes(3,i-1)
+            SzV = u%SV_Slopes(4,i-1)
+            SyW = u%SV_Slopes(5,i-1)
+            SzW = u%SV_Slopes(6,i-1)
+         else
+            SyU = 0.0_ReKi
+            SzU = 0.0_ReKi
+            SyV = 0.0_ReKi
+            SzV = 0.0_ReKi
+            SyW = 0.0_ReKi
+            SzW = 0.0_ReKi
+         endif
+
+         ! Dump plane inputs
+         if (debug_this_call) then
+
+            write(debug_unit,*)
+            write(debug_unit,*) '======================================'
+            write(debug_unit,*) 'PLANE i = ', i
+            write(debug_unit,*) '======================================'
+
+            write(debug_unit,*) 'dx = ', dx
+            write(debug_unit,*) 'xp = ', xp
+            write(debug_unit,*) 'dy = ', dy
+            write(debug_unit,*) 'dz = ', dz
+
+            write(debug_unit,*) 'SyU SzU SyV SzV SyW SzW'
+            write(debug_unit,*) SyU, SzU, SyV, SzV, SyW, SzW
+
+            write(debug_unit,*) 'Vx_wind_disk_filt = ', &
+                                 xd%Vx_wind_disk_filt(i-1)
+
+            write(debug_unit,*) 'xhat_plane = ', xd%xhat_plane(:,i-1)
+            write(debug_unit,*) 'V_plane_filt = ', xd%V_plane_filt(:,i-1)
+
+            write(debug_unit,*) '--- INPUT FIELD: vt_tot2 ---'
+            do dbg_iz = lbound(m%vt_tot2,2), ubound(m%vt_tot2,2)
+               do dbg_iy = lbound(m%vt_tot2,1), ubound(m%vt_tot2,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    m%vt_tot2(dbg_iy,dbg_iz,i-1)
+               enddo
+            enddo
+
+         endif
+
+         ! Calculate gradients
+         call gradient_y(m%vt_tot2(:,:,i-1), p%dr, m%dnu_dy(:,:,i-1))
+         call gradient_z(m%vt_tot2(:,:,i-1), p%dr, m%dnu_dz(:,:,i-1))
+
+         if (debug_this_call) then
+
+            write(debug_unit,*) '--- GRADIENT: dnu_dy ---'
+            do dbg_iz = lbound(m%dnu_dy,2), ubound(m%dnu_dy,2)
+               do dbg_iy = lbound(m%dnu_dy,1), ubound(m%dnu_dy,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    m%dnu_dy(dbg_iy,dbg_iz,i-1)
+               enddo
+            enddo
+
+            write(debug_unit,*) '--- GRADIENT: dnu_dz ---'
+            do dbg_iz = lbound(m%dnu_dz,2), ubound(m%dnu_dz,2)
+               do dbg_iy = lbound(m%dnu_dz,1), ubound(m%dnu_dz,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    m%dnu_dz(dbg_iy,dbg_iz,i-1)
+               enddo
+            enddo
+
+            write(debug_unit,*) '--- INPUT FIELD: Vx_wake2 ---'
+            do dbg_iz = lbound(xd%Vx_wake2,2), ubound(xd%Vx_wake2,2)
+               do dbg_iy = lbound(xd%Vx_wake2,1), ubound(xd%Vx_wake2,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    xd%Vx_wake2(dbg_iy,dbg_iz,i-1)
+               enddo
+            enddo
+
+         endif
+
+         ! Assemble A*V = rhs
+         do iz = -p%NumRadii+2, p%NumRadii-2
+            do iy = -p%NumRadii+2, p%NumRadii-2
+
+               UU = xd%Vx_wind_disk_filt(i-1) + SyU*p%y(iy) + SzU*p%z(iz)
+               VV = SyV*p%y(iy) + SzV*p%z(iz)
+               WW = SyW*p%y(iy) + SzW*p%z(iz)
+
+               iyMin = -p%NumRadii+1
+               izMin = -p%NumRadii+1
+
+               II = (iy - iyMin)*Ny + (iz - izMin) + 1
+
+               
+               a = -(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                  + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                  - m%vt_tot2(iy,iz,i-1)/(2*dy**2)
+
+               b = UU/dx + xd%Vx_wake2(iy,iz,i-1)/dx + m%vt_tot2(iy,iz,i-1)/(dy**2) &
+                         + m%vt_tot2(iy,iz,i-1)/(dz**2)
+
+               c = +(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                  - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                  - m%vt_tot2(iy,iz,i-1)/(2*dy**2)
+
+               d = -(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                  + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                  - m%vt_tot2(iy,iz,i-1)/(2*dz**2)
+
+               e = +(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                  - (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                  - m%vt_tot2(iy,iz,i-1)/(2*dz**2)
+
+               advection = -(VV + Vy_green(iy,iz))*SyU &
+                           -(WW + Vz_green(iy,iz))*SzU
+
+               divTau = m%dnu_dy(iy,iz,i-1)*SyU &
+                     + m%dnu_dz(iy,iz,i-1)*SzU
+
+               rhs_term = ( &
+                     ((1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                     - (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
+                     * xd%Vx_wake2(iy-1,iz,i-1) + &
+
+                     (UU/dx + xd%Vx_wake2(iy,iz,i-1)/dx  - m%vt_tot2(iy,iz,i-1)/(dy**2) &
+                     - m%vt_tot2(iy,iz,i-1)/(dz**2)) &
+                     * xd%Vx_wake2(iy,iz,i-1) + &
+
+                     (-(1/(4*dy))*(VV + Vy_green(iy,iz)) &
+                     + (1/(4*dy))*m%dnu_dy(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dy**2)) &
+                     * xd%Vx_wake2(iy+1,iz,i-1) + &
+
+                     ((1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                     + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                     - m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
+                     * xd%Vx_wake2(iy,iz-1,i-1) + &
+
+                     (-(1/(4*dz))*(WW + Vz_green(iy,iz)) &
+                     + (1/(4*dz))*m%dnu_dz(iy,iz,i-1) &
+                     + m%vt_tot2(iy,iz,i-1)/(2*dz**2)) &
+                     * xd%Vx_wake2(iy,iz+1,i-1) + &
+
+                     advection + divTau )
+
+
+               if (debug_this_call) then
+
+                  write(debug_unit,*)
+                  write(debug_unit,*) '--- GRID POINT ---'
+                  write(debug_unit,*) 'iy iz = ', iy, iz
+                  write(debug_unit,*) 'II = ', II
+
+                  write(debug_unit,*) 'UU VV WW = ', UU, VV, WW
+                  write(debug_unit,*) 'a b c d e = ', a, b, c, d, e
+                  write(debug_unit,*) 'advection = ', advection
+                  write(debug_unit,*) 'divTau = ', divTau
+                  write(debug_unit,*) 'rhs_term = ', rhs_term
+
+                  write(debug_unit,*) 'Vx_wake2 center = ', &
+                                    xd%Vx_wake2(iy,iz,i-1)
+                  write(debug_unit,*) 'Vx_wake2 iy-1 = ', &
+                                    xd%Vx_wake2(iy-1,iz,i-1)
+                  write(debug_unit,*) 'Vx_wake2 iy+1 = ', &
+                                    xd%Vx_wake2(iy+1,iz,i-1)
+                  write(debug_unit,*) 'Vx_wake2 iz-1 = ', &
+                                    xd%Vx_wake2(iy,iz-1,i-1)
+                  write(debug_unit,*) 'Vx_wake2 iz+1 = ', &
+                                    xd%Vx_wake2(iy,iz+1,i-1)
+
+               endif
+
+               ! Store five stencil coefficients in LAPACK band format
+               JJ = II - Ny
+               AB(KL+KU+1+II-JJ,JJ) = a
+
+               JJ = II
+               AB(KL+KU+1+II-JJ,JJ) = b
+
+               JJ = II + Ny
+               AB(KL+KU+1+II-JJ,JJ) = c
+
+               JJ = II - 1
+               AB(KL+KU+1+II-JJ,JJ) = d
+
+               JJ = II + 1
+               AB(KL+KU+1+II-JJ,JJ) = e
+
+               rhs(II) = rhs(II) + rhs_term
+
+            enddo
+         enddo
+
+         ! Dump assembled banded matrix and RHS
+         if (debug_this_call) then
+
+            write(debug_unit,*)
+            write(debug_unit,*) '======================================'
+            write(debug_unit,*) 'BANDED MATRIX BEFORE SGBSV'
+            write(debug_unit,*) 'ROW  COLUMN  VALUE'
+            write(debug_unit,*) '======================================'
+
+            do dbg_row = 1, N
+               do dbg_col = max(1,dbg_row-KU), min(N,dbg_row+KL)
+
+                  if (AB(KL+KU+1+dbg_row-dbg_col,dbg_col) /= 0.0_ReKi) then
+                     write(debug_unit,'(I8,1X,I8,1X,ES24.16E3)') &
+                        dbg_row, dbg_col, &
+                        AB(KL+KU+1+dbg_row-dbg_col,dbg_col)
+                  endif
+
+               enddo
+            enddo
+
+            write(debug_unit,*) '--- RHS BEFORE SGBSV ---'
+            do dbg_row = 1, N
+               write(debug_unit,*) dbg_row, rhs(dbg_row)
+            enddo
+
+         endif
+
+         ! Solve banded system
+         call SGBSV(N,KL,KU,1,AB,LDAB,ipiv,rhs,N,info)
+
+         if (debug_this_call) then
+
+            write(debug_unit,*)
+            write(debug_unit,*) '======================================'
+            write(debug_unit,*) 'SGBSV RESULTS'
+            write(debug_unit,*) '======================================'
+
+            write(debug_unit,*) 'info = ', info
+
+            write(debug_unit,*) '--- SOLUTION RHS ---'
+            do dbg_row = 1, N
+               write(debug_unit,*) dbg_row, rhs(dbg_row)
+            enddo
+
+         endif
+
+         if (info /= 0) then
+            call ProgAbort('updateVelocityCartesianFD: SGBSV failed.')
+         endif
+
+         ! Unstack solution
+         do iz = -p%NumRadii+2, p%NumRadii-2
+            do iy = -p%NumRadii+2, p%NumRadii-2
+
+               II = (iy - iyMin)*Ny + (iz - izMin) + 1
+
+               xd%Vx_wake2(iy,iz,i) = rhs(II)
+
+            enddo
+         enddo
+
+         ! Calculate transverse wake velocities from the Vx change
+         ! call solveTransverseVelocityGreen( &
+         !    xd%Vx_wake2(:,:,i-1), &
+         !    xd%Vx_wake2(:,:,i),   &
+         !    dx, dy, dz,           &
+         !    Vy_green, Vz_green)
+
+                  if (debug_this_call) then
+
+            write(debug_unit,*)
+            write(debug_unit,*) '--- OUTPUT Vx_wake2 ---'
+
+            do dbg_iz = lbound(xd%Vx_wake2,2), ubound(xd%Vx_wake2,2)
+               do dbg_iy = lbound(xd%Vx_wake2,1), ubound(xd%Vx_wake2,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    xd%Vx_wake2(dbg_iy,dbg_iz,i)
+               enddo
+            enddo
+
+            write(debug_unit,*)
+            write(debug_unit,*) '--- OUTPUT Vy_green ---'
+
+            do dbg_iz = lbound(Vy_green,2), ubound(Vy_green,2)
+               do dbg_iy = lbound(Vy_green,1), ubound(Vy_green,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    Vy_green(dbg_iy,dbg_iz)
+               enddo
+            enddo
+
+            write(debug_unit,*)
+            write(debug_unit,*) '--- OUTPUT Vz_green ---'
+
+            do dbg_iz = lbound(Vy_green,2), ubound(Vy_green,2)
+               do dbg_iy = lbound(Vy_green,1), ubound(Vy_green,1)
+                  write(debug_unit,*) dbg_iy, dbg_iz, &
+                                    Vz_green(dbg_iy,dbg_iz)
+               enddo
+            enddo
+
+         endif
+
+      enddo
+
+      ! --------------------------------------------------
+      ! CLOSE DEBUG FILE AND UPDATE COUNTERS
+      ! --------------------------------------------------
+
+      if (debug_this_call) then
+
+         write(debug_unit,*)
+         write(debug_unit,*) 'END OF DEBUG CALL ', debug_dump_count + 1
+
+         close(debug_unit)
+
+         debug_dump_count = debug_dump_count + 1
+
+      endif
+
+      debug_elapsed_time = debug_elapsed_time + p%DT_low
+
+      deallocate(AB, rhs, ipiv)
+
+   end subroutine updateVelocityCartesianFD
+
+
+
+
+   !> 
+   ! ONly used with curl before
+   subroutine updateVelocityCartesianFE()
       integer(intKi) :: iy,iz,i
       real(ReKi)  :: dx
       real(ReKi)  :: xp !< x position of the plane
       real(ReKi)  :: divTau  
+      real(ReKi) :: SyU, SzU, SyV, SzV, SyW, SzW
+      real(ReKi) :: UU, VV, WW
       divTau =0.0_ReKi
 
       ! This is the formulation of curled wake algorithm (Martinez et al WES 2019)
       ! The quantities in these loops are all at time [n], so we need to compute prior to updating the states to [n+1] (loop in reversed)
       do i = maxPln, 1, -1  
 
+         ! Offload the slopes here
+         if (allocated(u%SV_Slopes)) then
+            SyU = u%SV_Slopes(1,i-1)
+            SzU = u%SV_Slopes(2,i-1)
+            SyV = u%SV_Slopes(3,i-1)
+            SzV = u%SV_Slopes(4,i-1)
+            SyW = u%SV_Slopes(5,i-1)
+            SzW = u%SV_Slopes(6,i-1)
+         else
+            SyU = 0.0_ReKi
+            SzU = 0.0_ReKi
+            SyV = 0.0_ReKi
+            SzV = 0.0_ReKi
+            SyW = 0.0_ReKi
+            SzW = 0.0_ReKi
+         endif
+
          ! NOTE: we cannot use data at i here since positions of planes have not been updated yet
          dx = abs(dot_product(xd%xhat_plane(:,i-1),xd%V_plane_filt(:,i-1))*p%DT_low)
+         
          !xp = xd%p_plane(1,i-1)/u%D_rotor ! Current plane downstream x position in D
          xp = (xd%x_plane(i-1) + abs(dx))/u%D_rotor 
 
-         ! Gradients for eddy viscosity term 
-         ! NOTE: the gradient of Vx have been computed for the eddy viscosity already
+         !---------------------------------------------------------------
+         ! Gradients needed for expanded eddy-viscosity formulation
+         !---------------------------------------------------------------
+         
          m%nu_dvx_dy(:,:) = m%vt_tot2(:,:,i-1) * m%dvx_dy(:,:,i-1)
          m%nu_dvx_dz(:,:) = m%vt_tot2(:,:,i-1) * m%dvx_dz(:,:,i-1)
          call gradient_y(m%nu_dvx_dy, p%dr, m%dnuvx_dy )
          call gradient_z(m%nu_dvx_dz, p%dr, m%dnuvx_dz )
 
+         ! d(nu)/dy and d(nu)/dz
+         call gradient_y( m%vt_tot2(:,:,i-1), p%dr, m%dnu_dy(:,:,i-1) )
+         call gradient_z( m%vt_tot2(:,:,i-1), p%dr, m%dnu_dz(:,:,i-1) )
+
+         ! d²Vx/dy² and d²Vx/dz²
+         ! call gradient_y( m%dvx_dy(:,:,i-1), p%dr, m%d2vx_dy2(:,:,i-1) )
+         ! call gradient_z( m%dvx_dz(:,:,i-1), p%dr, m%d2vx_dz2(:,:,i-1) )
+
          ! Loop through all the points on the plane (y, z)
          do iz = -p%NumRadii+2, p%NumRadii-2
             do iy = -p%NumRadii+2, p%NumRadii-2
+               !UU = U0 + SyU*y(iy) + SzU*z(iz)
+               VV = SyV*p%y(iy) + SzV*p%z(iz) !p%y(iy)
+               WW = SyW*p%y(iy) + SzW*p%z(iz)
 
                ! Eddy viscosity term
-               divTau = m%dnuvx_dy(iy,iz) + m%dnuvx_dz(iy,iz)
+
+               divTau = m%dnuvx_dy(iy,iz) + m%dnuvx_dz(iy,iz) &
+                  + m%dnu_dy(iy,iz,i-1) * SyU &
+                  + m%dnu_dz(iy,iz,i-1) * SzU
+
+               ! For documentation:
+               ! divTau = &
+               !   m%dnu_dy(iy,iz,i-1) * SyU                                    &
+               !   + m%dnu_dy(iy,iz,i-1) * m%dvx_dy(iy,iz,i-1)                    &
+               !   + m%vt_tot2(iy,iz,i-1) * m%d2vx_dy2(iy,iz,i-1)                 &
+               !   + m%dnu_dz(iy,iz,i-1) * SzU                                    &
+               !   + m%dnu_dz(iy,iz,i-1) * m%dvx_dz(iy,iz,i-1)                    &
+               !   + m%vt_tot2(iy,iz,i-1) * m%d2vx_dz2(iy,iz,i-1)
+
+
+                  ! implement compact one
                ! Update state of Vx
                xd%Vx_wake2(iy,iz,i) = xd%Vx_wake2(iy,iz,i-1) -  &
                       p%DT_low * ( & 
-                                         ( (xd%Vy_wake2(iy,iz,i-1) ) * m%dvx_dy(iy,iz,i-1) + &
-                                           (xd%Vz_wake2(iy,iz,i-1) ) * m%dvx_dz(iy,iz,i-1) &
+                                         ( (VV + xd%Vy_wake2(iy,iz,i-1)) * SyU + (VV + xd%Vy_wake2(iy,iz,i-1) ) * m%dvx_dy(iy,iz,i-1) + &
+                                           (WW + xd%Vz_wake2(iy,iz,i-1)) * SZU + (WW + xd%Vz_wake2(iy,iz,i-1) ) * m%dvx_dz(iy,iz,i-1) &
                                          - divTau) &
                                          ) 
                ! Update state (decay) of Vy and Vz
@@ -1144,10 +2496,271 @@ contains
          enddo ! iz     
       enddo ! i, planes
 
-   end subroutine updateVelocityCartesian
+   end subroutine updateVelocityCartesianFE
 
-   subroutine Cleanup()
-   end subroutine Cleanup
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Calculates transverse wake velocities from continuity using the
+!> two-dimensional free-space Green's function.
+!>
+!> The Poisson equation is:
+!>     d2(phi)/dy2 + d2(phi)/dz2 = -(dVx/dx)
+!>
+!> The transverse velocities are:
+!>     Vy = d(phi)/dy
+!>     Vz = d(phi)/dz
+!>
+!> Uses direct convolution (no FFT).
+!>
+!> Inputs:
+!>     Vx_old  - Axial velocity on the upstream plane
+!>     Vx_new  - Axial velocity on the downstream plane
+!>     dx      - Distance between axial planes
+!>     dy      - Grid spacing in y
+!>     dz      - Grid spacing in z
+!>
+!> Outputs:
+!>     Vy      - Transverse velocity in y
+!>     Vz      - Transverse velocity in z
+!----------------------------------------------------------------------------------------------------------------------------------
+subroutine solveTransverseVelocityGreen(Vx_old, Vx_new, dx, dy, dz, Vy, Vz)
+
+   implicit none
+
+   ! Inputs
+   real(ReKi), intent(in) :: Vx_old(:,:)
+   real(ReKi), intent(in) :: Vx_new(:,:)
+   real(ReKi), intent(in) :: dx, dy, dz
+
+   ! Outputs
+   real(ReKi), intent(out) :: Vy(:,:), Vz(:,:)
+
+   ! Local variables
+   integer(IntKi) :: Ny, Nz
+   integer(IntKi) :: iy, iz, jy, jz
+
+   real(ReKi) :: pi
+   real(ReKi) :: dy_sep, dz_sep
+   real(ReKi) :: r2
+   real(ReKi) :: source_value
+   real(ReKi) :: kernel_factor
+
+   real(ReKi), allocatable :: source(:,:)
+
+   ! Grid dimensions
+   Ny = size(Vx_old,1)
+   Nz = size(Vx_old,2)
+
+   ! Initialize outputs
+   Vy = 0.0_ReKi
+   Vz = 0.0_ReKi
+
+   ! Check dimensions and grid spacing
+   if (size(Vx_new,1) /= Ny .or. size(Vx_new,2) /= Nz) return
+   if (size(Vy,1) /= Ny .or. size(Vy,2) /= Nz) return
+   if (size(Vz,1) /= Ny .or. size(Vz,2) /= Nz) return
+   if (dx <= 0.0_ReKi .or. dy <= 0.0_ReKi .or. dz <= 0.0_ReKi) return
+
+   pi = acos(-1.0_ReKi)
+
+   allocate(source(Ny,Nz))
+
+   ! Continuity source term:
+   !     S = -(dVx/dx)
+   do iz = 1, Nz
+      do iy = 1, Ny
+         source(iy,iz) = -(Vx_new(iy,iz) - Vx_old(iy,iz)) / dx
+      end do
+   end do
+
+   ! Direct convolution with the derivatives of the Green's function:
+   !
+   !     dG/dy = (1/(2*pi)) * (y-y') / ((y-y')**2 + (z-z')**2)
+   !
+   !     dG/dz = (1/(2*pi)) * (z-z') / ((y-y')**2 + (z-z')**2)
+   !
+   !     Vy = integral integral (dG/dy) * S * dy' * dz'
+   !     Vz = integral integral (dG/dz) * S * dy' * dz'
+   !
+   ! The singular self-cell contribution is zero by symmetry.
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         do jz = 1, Nz
+            do jy = 1, Ny
+
+               dy_sep = real(iy-jy,ReKi) * dy
+               dz_sep = real(iz-jz,ReKi) * dz
+
+               r2 = dy_sep*dy_sep + dz_sep*dz_sep
+
+               if (r2 > 0.0_ReKi) then
+
+                  source_value = source(jy,jz)
+
+                  kernel_factor = source_value * dy * dz / (2.0_ReKi*pi*r2)
+
+                  Vy(iy,iz) = Vy(iy,iz) + kernel_factor * dy_sep
+                  Vz(iy,iz) = Vz(iy,iz) + kernel_factor * dz_sep
+
+               end if
+
+            end do
+         end do
+
+      end do
+   end do
+
+   deallocate(source)
+
+end subroutine solveTransverseVelocityGreen
+
+
+subroutine testTransverseVelocityGreen()
+
+   implicit none
+
+   integer(IntKi), parameter :: nr = 20
+   integer(IntKi), parameter :: Ny = 2*nr - 1
+   integer(IntKi), parameter :: Nz = 2*nr - 1
+
+   integer(IntKi) :: iy, iz
+   integer(IntKi) :: debug_unit
+   integer(IntKi) :: ios
+
+   real(ReKi), parameter :: Ly = 1.0_ReKi
+   real(ReKi), parameter :: Lz = 1.0_ReKi
+   real(ReKi), parameter :: A = 1.0_ReKi
+   real(ReKi), parameter :: dx = 1.0_ReKi
+
+   real(ReKi) :: dy, dz
+   real(ReKi) :: y_coord, z_coord
+   real(ReKi) :: Y_shift, Z_shift
+   real(ReKi) :: pi
+   real(ReKi) :: lap_phi
+
+   real(ReKi), allocatable :: Vx_old(:,:), Vx_new(:,:)
+   real(ReKi), allocatable :: Vy(:,:), Vz(:,:)
+
+   pi = acos(-1.0_ReKi)
+
+   dy = Ly / real(Ny-1,ReKi)
+   dz = Lz / real(Nz-1,ReKi)
+
+   allocate(Vx_old(Ny,Nz), Vx_new(Ny,Nz))
+   allocate(Vy(Ny,Nz), Vz(Ny,Nz))
+
+   Vx_old = 0.0_ReKi
+   Vx_new = 0.0_ReKi
+
+   ! -----------------------------------------------
+   ! Generate the sin^2 test case
+   ! -----------------------------------------------
+
+   do iz = 1, Nz
+      do iy = 1, Ny
+
+         y_coord = -Ly/2.0_ReKi + real(iy-1,ReKi)*dy
+         z_coord = -Lz/2.0_ReKi + real(iz-1,ReKi)*dz
+
+         Y_shift = y_coord + Ly/2.0_ReKi
+         Z_shift = z_coord + Lz/2.0_ReKi
+
+         lap_phi = &
+            -2.0_ReKi*pi**2*A * &
+            (sin(pi*Y_shift/Ly)**2 - cos(pi*Y_shift/Ly)**2) * &
+            sin(pi*Z_shift/Lz)**2 / Ly**2 &
+            -2.0_ReKi*pi**2*A * &
+            (sin(pi*Z_shift/Lz)**2 - cos(pi*Z_shift/Lz)**2) * &
+            sin(pi*Y_shift/Ly)**2 / Lz**2
+
+         ! Your solver defines source = -(Vx_new - Vx_old)/dx
+         Vx_new(iy,iz) = -dx*lap_phi
+
+      enddo
+   enddo
+
+   ! -----------------------------------------------
+   ! Run continuity solver
+   ! -----------------------------------------------
+
+   call solveTransverseVelocityGreen( &
+      Vx_old, Vx_new, dx, dy, dz, Vy, Vz)
+
+   ! -----------------------------------------------
+   ! Dump inputs and outputs
+   ! -----------------------------------------------
+
+   open(newunit=debug_unit, file='debug/continuity_debug.txt', &
+        status='replace', action='write', iostat=ios)
+
+   if (ios /= 0) then
+      print *, 'ERROR: Could not open continuity_debug.txt'
+      deallocate(Vx_old, Vx_new, Vy, Vz)
+      return
+   endif
+
+   write(debug_unit,*) 'TRANSVERSE VELOCITY GREEN SOLVER TEST'
+   write(debug_unit,*) 'Ny, Nz = ', Ny, Nz
+   write(debug_unit,*) 'dx, dy, dz = ', dx, dy, dz
+
+   write(debug_unit,*)
+   write(debug_unit,*) '--- Vx_old ---'
+   do iz = 1, Nz
+      do iy = 1, Ny
+         write(debug_unit,*) iy, iz, Vx_old(iy,iz)
+      enddo
+   enddo
+
+   write(debug_unit,*)
+   write(debug_unit,*) '--- Vx_new ---'
+   do iz = 1, Nz
+      do iy = 1, Ny
+         write(debug_unit,*) iy, iz, Vx_new(iy,iz)
+      enddo
+   enddo
+
+   write(debug_unit,*)
+   write(debug_unit,*) '--- Vy ---'
+   do iz = 1, Nz
+      do iy = 1, Ny
+         write(debug_unit,*) iy, iz, Vy(iy,iz)
+      enddo
+   enddo
+
+   write(debug_unit,*)
+   write(debug_unit,*) '--- Vz ---'
+   do iz = 1, Nz
+      do iy = 1, Ny
+         write(debug_unit,*) iy, iz, Vz(iy,iz)
+      enddo
+   enddo
+
+   close(debug_unit)
+
+   print *, 'Continuity test completed.'
+   print *, 'Results written to continuity_debug.txt'
+
+   deallocate(Vx_old, Vx_new, Vy, Vz)
+
+end subroutine testTransverseVelocityGreen
+
+
+   subroutine Abort(Message)
+      character(len=*), intent(in) :: Message
+      call SetErrStat( ErrID_Fatal, Message, errStat, errMsg, 'WD_UpdateStates')
+      call CleanUp()
+   end subroutine Abort
+
+   logical function Failed()
+      call SetErrStat(errStat2, errMsg2, errStat, errMsg, 'WD_UpdateStates') 
+      Failed =  errStat >= AbortErrLev
+      if (Failed) call CleanUp()
+   end function Failed
+
+   subroutine CleanUp()
+   end subroutine CleanUp
    
 end subroutine WD_UpdateStates
 
@@ -1646,7 +3259,7 @@ subroutine WD_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
    end do
 
    ! --- Velocity deficits on Cartesian grid
-   if (p%Mod_Wake == Mod_Wake_Polar) then
+   if (.not. p%Cartesian) then
       ! Convert to Cartesian
       do i = 0, maxPln
          call Axisymmetric2CartesianVel(y%Vx_wake(:,i), y%Vr_wake(:,i), p%r, p%y, p%z, y%Vx_wake2(:,:,i), y%Vy_wake2(:,:,i), y%Vz_wake2(:,:,i))
@@ -1665,13 +3278,13 @@ subroutine WD_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
             call Axisymmetric2Cartesian(m%vt_tot(:,i), p%r, p%y, p%z, m%vt_tot2(:,:,i))
          enddo
       endif
-   else if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
+   else 
       do i = 0, maxPln
          y%Vx_wake2(:,:,i) = xd%Vx_wake2(:,:,i)
          y%Vy_wake2(:,:,i) = xd%Vy_wake2(:,:,i)
          y%Vz_wake2(:,:,i) = xd%Vz_wake2(:,:,i)
       enddo
-   endif ! Curl or Polar
+   endif 
 
    ! --- WAT - Compute k_mt and add turbulence
    if ( p%WAT ) then
@@ -1686,7 +3299,7 @@ contains
       character(1024):: tmpStr
       logical, parameter :: verbose =.False.
 
-      ! We use the same method for all Mod_Wake (everything on the Cartesian grid)
+      ! Sone on the Cartesian grid
       R = u%D_Rotor /2
       do i = 0,maxPln  
          U0 = xd%Vx_wind_disk_filt(i)
@@ -1796,7 +3409,7 @@ subroutine WD_WritePlaneOutputs( t, u, p, x, xd, z, OtherState, y, m, errStat, e
             call vtk_point_data_scalar(m%vt_shr2(:,:,i),'vt_shr2', mvtk) 
             call vtk_point_data_scalar(m%vt_tot2(:,:,i),'vt_tot2', mvtk) 
 
-            if (p%Mod_Wake == Mod_Wake_Cartesian .or. p%Mod_Wake == Mod_Wake_Curl) then
+            if ( p%Cartesian ) then
                call vtk_point_data_scalar(m%dvx_dy(:,:,i),'dvx_dy', mvtk) 
                call vtk_point_data_scalar(m%dvx_dz(:,:,i),'dvx_dz', mvtk) 
             endif
