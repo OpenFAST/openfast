@@ -1059,7 +1059,14 @@ END SUBROUTINE WAMIT2_Init
                            IF (.NOT. GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                            Coord3(3) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord3(2) = W2WvDir1Range(1)
+                                 Coord3(3) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,beta1,beta2)
@@ -1081,7 +1088,14 @@ END SUBROUTINE WAMIT2_Init
                            IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                            Coord4(4) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord4(3) = W2WvDir1Range(1)
+                                 Coord4(4) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)
@@ -1476,7 +1490,14 @@ END SUBROUTINE WAMIT2_Init
                            IF (.NOT. GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                            Coord3(3) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord3(2) = W2WvDir1Range(1)
+                                 Coord3(3) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,beta1,beta2)
@@ -1497,7 +1518,14 @@ END SUBROUTINE WAMIT2_Init
                            IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                            Coord4(4) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord4(3) = W2WvDir1Range(1)
+                                 Coord4(4) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)
@@ -1955,7 +1983,14 @@ END SUBROUTINE WAMIT2_Init
                         IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                         Coord4(4) = tmpDir
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) .OR. aWaveElevC2 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                              ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                              ! any heading, so look up an in-range heading instead of stopping
+                              Coord4(3) = W2WvDir1Range(1)
+                              Coord4(4) = W2WvDir2Range(1)
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -2365,7 +2400,14 @@ END SUBROUTINE WAMIT2_Init
                      IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                      Coord4(4) = tmpDir
                      IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                        CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                        IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                           ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                           ! any heading, so look up an in-range heading instead of stopping
+                           Coord4(3) = W2WvDir1Range(1)
+                           Coord4(4) = W2WvDir2Range(1)
+                        ELSE
+                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                        END IF
                      END IF
 
                         ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -2490,7 +2532,14 @@ END SUBROUTINE WAMIT2_Init
                         IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
                         Coord4(4) = tmpDir
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) .OR. aWaveElevC2 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                              ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                              ! any heading, so look up an in-range heading instead of stopping
+                              Coord4(3) = W2WvDir1Range(1)
+                              Coord4(4) = W2WvDir2Range(1)
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -5532,6 +5581,9 @@ SUBROUTINE CheckWvHdg(InitInp,NumWAMITWvDir,WAMITWvDir,WvDirName,ErrStat,ErrMsg)
       MaxAllowedWvDir = MAXVAL(WAMITWvDir)+RotateZdegOffset+InitInp%PtfmRefY*R2D
       ! For robustness, check every single incident wave direction
       DO I = 0,InitInp%WaveField%NStepWave2
+            ! Skip components with exactly zero amplitude: their direction is not meaningful (e.g., WaveMod=7 leaves the
+            !   zero-frequency component and every frequency not listed in the wave-component file at WaveDirArr = 0)
+         IF ( (InitInp%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (InitInp%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) CYCLE
          IF (.NOT. GetAngleInRange(InitInp%WaveField%WaveDirArr(I),MinAllowedWvDir,MaxAllowedWvDir,unusedReal)) THEN
             CALL SetErrStat( ErrID_Fatal,' does not contain the range of wave directions covering '//TRIM(Num2LStr(InitInp%WaveField%WaveDirArr(I)))//' deg for the '//WvDirName//' wave direction.', &
                ErrStat, ErrMsg, '')
