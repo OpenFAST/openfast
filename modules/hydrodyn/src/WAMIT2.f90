@@ -2379,9 +2379,9 @@ END SUBROUTINE WAMIT2_Init
                LastIndex4 = (/0,0,0,0/)
 
                   ! The limits look a little funny.  But remember we are placing the value in the 2*J location,
-                  ! so we cannot overun the end of the array, and the highest frequency must be zero.  The
-                  ! floor function is just in case (NStepWave2 - 1) is an odd number
-               DO J=1,FLOOR(REAL(InitInp%WaveField%NStepWave2-1)/2.0_SiKi)
+                  ! so we cannot overun the end of the array.  The value at the Nyquist frequency (2*J = NStepWave2)
+                  ! is made real before the FFT (see below).
+               DO J=1,InitInp%WaveField%NStepWave2/2
 
                      ! The frequency
                   Omega1   = REAL(J,ReKi) * InitInp%WaveField%WaveDOmega
@@ -2493,9 +2493,8 @@ END SUBROUTINE WAMIT2_Init
 
 
                   ! Outer loop to create the Term2ArrayC. This is stepwise through the sum frequencies.
-                  ! The Nyquist frequency (J = NStepWave2) is left at zero: the FFT requires a real value there,
-                  ! and the sum generally is complex.
-               DO J=1,InitInp%WaveField%NStepWave2-1
+                  ! The value at the Nyquist frequency (J = NStepWave2) is made real before the FFT (see below).
+               DO J=1,InitInp%WaveField%NStepWave2
 
                      ! Calculate the frequency  -- This is the sum frequency.
                   OmegaSum = J * InitInp%WaveField%WaveDOmega
@@ -2619,6 +2618,13 @@ END SUBROUTINE WAMIT2_Init
          ENDDO    ! J=1,InitInp%WaveField%NStepWave2
 
 
+
+         !----------------------------------------------------
+         ! Nyquist frequency: at the time steps, a component at the Nyquist frequency is 2*Re(X)*(-1)^n. The FFT
+         ! doubles the other frequencies but not the Nyquist one and requires it to be real, so store 2*Re(X) there.
+         !----------------------------------------------------
+         Term1ArrayC(InitInp%WaveField%NStepWave2,:) = CMPLX( 2.0_SiKi*REAL(Term1ArrayC(InitInp%WaveField%NStepWave2,:),SiKi), 0.0_SiKi, SiKi )
+         Term2ArrayC(InitInp%WaveField%NStepWave2,:) = CMPLX( 2.0_SiKi*REAL(Term2ArrayC(InitInp%WaveField%NStepWave2,:),SiKi), 0.0_SiKi, SiKi )
 
          !----------------------------------------------------
          ! Apply the FFT to get time domain results
@@ -3438,6 +3444,10 @@ END SUBROUTINE WAMIT2_Init
          ! Find out which load components are actually in use
       CALL UniqueRealValues( RawData3D(:,4), TmpRealArr, K, ErrStatTmp,ErrMsgTmp )
       CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
 
          ! Now figure out how many bodies there are. Each body will have up to 6 components.  The component
          ! column can be up to 6*N where N is the number of bodies in the file.  We will assume that we don't
@@ -4143,6 +4153,10 @@ END SUBROUTINE WAMIT2_Init
          ! Find out which load components are actually in use
       CALL UniqueRealValues( RawData4D(:,5), TmpRealArr, K, ErrStatTmp,ErrMsgTmp )
       CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
 
          ! Now figure out how many bodies there are. Each body will have up to 6 components.  The component
          ! column can be up to 6*N where N is the number of bodies in the file.  We will assume that we don't
@@ -4700,10 +4714,9 @@ END SUBROUTINE WAMIT2_Init
       ErrMsg      =  ""
       NumUnique   =  0
 
-         ! Nothing to do for an empty array
+         ! An empty array means no usable data rows were found in the file
       IF ( SIZE(DataArrayIn,1) < 1 ) THEN
-         CALL AllocAry( DataArrayOut, 0, 'Return array of unique values', ErrStatTmp, ErrMsgTmp )
-         CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+         CALL SetErrStat( ErrID_Fatal, ' No usable data rows found.', ErrStat, ErrMsg, RoutineName )
          RETURN
       ENDIF
 

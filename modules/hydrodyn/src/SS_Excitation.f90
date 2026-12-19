@@ -202,10 +202,20 @@ SUBROUTINE SS_Exc_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Ini
       CALL SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
          
    ! Check that the wave direction of the excitation state-space file (in degrees) matches the wave direction relative to
-   ! the reference yaw and, for NBodyMod=2, the body heading (WvDirOffset)
-   if ( abs( modulo(real(InitInp%WaveField%WaveDir,R8Ki) - real(InitInp%WvDirOffset,R8Ki) - real(WaveDir,R8Ki) + 180.0_R8Ki, 360.0_R8Ki) - 180.0_R8Ki ) > 1.0E-3_R8Ki ) &  ! tolerance 0.001 deg
-      call SetErrStat(ErrID_FATAL,'The wave direction in the state-space excitation file ('//trim(Num2LStr(WaveDir))//' deg) does not match the wave direction '// &
-                      'relative to the platform reference yaw and the body heading ('//trim(Num2LStr(real(InitInp%WaveField%WaveDir - InitInp%WvDirOffset,ReKi)))//' deg).',ErrStat,ErrMsg,RoutineName)
+   ! the reference yaw and, for NBodyMod=2, the body heading (WvDirOffset). Every wave component with a nonzero amplitude
+   ! is checked (with WaveMod=7 the directions come from the wave-component file, not WaveDir); components with zero
+   ! amplitude, including all of them in still water, carry no load and are skipped.
+   if ( allocated(InitInp%WaveField%WaveDirArr) .and. allocated(InitInp%WaveField%WaveElevC0) ) then
+      do I = max( lbound(InitInp%WaveField%WaveDirArr,1), lbound(InitInp%WaveField%WaveElevC0,2) ), &
+             min( ubound(InitInp%WaveField%WaveDirArr,1), ubound(InitInp%WaveField%WaveElevC0,2) )
+         if ( InitInp%WaveField%WaveElevC0(1,I) == 0.0_SiKi .and. InitInp%WaveField%WaveElevC0(2,I) == 0.0_SiKi ) cycle
+         if ( abs( modulo(real(InitInp%WaveField%WaveDirArr(I),R8Ki) - real(InitInp%WvDirOffset,R8Ki) - real(WaveDir,R8Ki) + 180.0_R8Ki, 360.0_R8Ki) - 180.0_R8Ki ) > 1.0E-3_R8Ki ) then  ! tolerance 0.001 deg
+            call SetErrStat(ErrID_FATAL,'The wave direction in the state-space excitation file ('//trim(Num2LStr(WaveDir))//' deg) does not match the wave direction '// &
+                            'relative to the platform reference yaw and the body heading ('//trim(Num2LStr(real(InitInp%WaveField%WaveDirArr(I) - InitInp%WvDirOffset,ReKi)))//' deg).',ErrStat,ErrMsg,RoutineName)
+            exit
+         end if
+      end do
+   end if
 
    ! Elevation at the body reference point, if one was given
    if (allocated(InitInp%WaveElev0)) then
