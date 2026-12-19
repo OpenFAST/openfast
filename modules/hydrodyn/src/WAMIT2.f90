@@ -1599,11 +1599,6 @@ END SUBROUTINE WAMIT2_Init
             ELSE IF (p%PtfmYMod .EQ. 1) THEN
                PRPHdg = -PI + (iHdg-1) * TwoPi/REAL(p%NExctnHdg,ReKi)
             END IF
-            ! Set rotation
-            ! NOTE: RotateZMatrixT is the rotation from local to global.
-            RotateZMatrixT(1,:) = (/  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg), -sin(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
-            RotateZMatrixT(2,:) = (/  sin(InitInp%PtfmRefztRot(IBody)+PRPHdg),  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
-
             ! Loop through all the frequencies
             DO J=1,InitInp%WaveField%NStepWave2
 
@@ -1632,13 +1627,8 @@ END SUBROUTINE WAMIT2_Init
                endif
 
 
-               ! Apply the rotation to get back to global frame  -- Term 1
-               NewmanTerm1C(J,iHdg,1:2) = MATMUL(RotateZMatrixT, NewmanTerm1C(J,iHdg,1:2))
-               NewmanTerm1C(J,iHdg,4:5) = MATMUL(RotateZMatrixT, NewmanTerm1C(J,iHdg,4:5))
-
-               ! Apply the rotation to get back to global frame  -- Term 2
-               NewmanTerm2C(J,iHdg,1:2) = MATMUL(RotateZMatrixT, NewmanTerm2C(J,iHdg,1:2))
-               NewmanTerm2C(J,iHdg,4:5) = MATMUL(RotateZMatrixT, NewmanTerm2C(J,iHdg,4:5))
+               ! NOTE: the rotation back to the global frame is applied to the force after squaring (below). The Newman terms
+               !       are square roots of the load, so rotating them before squaring would mix the components incorrectly.
 
             ENDDO    ! J=1,InitInp%WaveField%NStepWave2
          ENDDO    ! iHdg = 1,p%NExctnHdg+1
@@ -1692,6 +1682,22 @@ END SUBROUTINE WAMIT2_Init
                NewmanAppForce(InitInp%WaveField%NStepWave,iHdg,Idx) = NewmanAppForce(0,iHdg,Idx)
 
             ENDDO    ! ThisDim -- index to current dimension
+
+            ! Rotate the force (not the Newman terms) back to the global frame
+            ! NOTE: RotateZMatrixT is the rotation from local to global.
+            IF (p%PtfmYMod .EQ. 0) THEN
+               PRPHdg = InitInp%PtfmRefY
+            ELSE IF (p%PtfmYMod .EQ. 1) THEN
+               PRPHdg = -PI + (iHdg-1) * TwoPi/REAL(p%NExctnHdg,ReKi)
+            END IF
+            RotateZMatrixT(1,:) = (/  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg), -sin(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
+            RotateZMatrixT(2,:) = (/  sin(InitInp%PtfmRefztRot(IBody)+PRPHdg),  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
+            Idx = (IBody-1)*6
+            DO J=0,InitInp%WaveField%NStepWave
+               NewmanAppForce(J,iHdg,Idx+1:Idx+2) = MATMUL(RotateZMatrixT, NewmanAppForce(J,iHdg,Idx+1:Idx+2))
+               NewmanAppForce(J,iHdg,Idx+4:Idx+5) = MATMUL(RotateZMatrixT, NewmanAppForce(J,iHdg,Idx+4:Idx+5))
+            ENDDO
+
          ENDDO    ! iHdg -- current PRP heading
       ENDDO    ! IBody -- current body
 
