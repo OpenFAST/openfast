@@ -765,6 +765,12 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
       END DO ! End loop through all rows in the file
 
 
+      IF ( NInpWvDir == 0 )  THEN  ! No data lines were found
+         CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3" contains no data.', ErrStat, ErrMsg, RoutineName)
+         CALL Cleanup()
+         RETURN
+      END IF
+
       REWIND (UNIT=UnW3)   ! REWIND the file so we can read it in a second time.
 
 
@@ -793,6 +799,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          !   directions are the same for each frequency component:
 
       K         = 0        ! Initialize to zero
+      J         = 0        ! Initialize to zero (count of directions of the current frequency)
       PrvPer    = 0.0      ! Initialize to a don't care
       PrvDir    = 0.0      ! Initialize to a don't care
       FirstPass = .TRUE.   ! Initialize to .TRUE. for the first pass
