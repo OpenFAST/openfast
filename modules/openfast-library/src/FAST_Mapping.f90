@@ -387,6 +387,10 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    integer(IntKi)                   :: iMap, ModIns, iModIn, iModSrc, iModDst
    type(MappingType), allocatable   :: MappingsTmp(:)
    integer(IntKi), parameter        :: MappingTypeOrder(*) = [Map_MotionMesh, Map_LoadMesh, Map_Variable, Map_Custom]
+   ! Experimental flexible topology (FlexModExp): connection table read from <OutFileRoot>.flex
+   character(64), allocatable       :: FlexConn(:,:)     ! (2, number of connections): source port, destination port
+   integer(IntKi), allocatable      :: FlexModIDs(:)     ! IDs of the modules wired by the connection table
+   logical                          :: FlexActive
 
    ErrStat = ErrID_None
    ErrMsg = ''
@@ -401,6 +405,10 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
       call SetErrStat(ErrID_Fatal, "Error allocating temporary mappings", ErrStat, ErrMsg, RoutineName)
       return
    end if
+
+   ! Experimental flexible topology: read the connection table, if there is one
+   call FlexTopo_ReadTable(trim(Turbine%p_FAST%OutFileRoot)//'.flex', Mods, FlexActive, FlexConn, FlexModIDs, ErrStat2, ErrMsg2)
+   if (Failed()) return
 
    ! Loop through destination modules
    do iModDst = 1, size(Mods)
@@ -465,6 +473,11 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          if ((Mods(iModSrc)%iRotor /= 0) .and. (Mods(iModDst)%iRotor /= 0) .and. &
              (Mods(iModSrc)%iRotor /= Mods(iModDst)%iRotor)) cycle
 
+         ! Experimental flexible topology: modules named in the connection table are wired by the table only
+         if (FlexActive) then
+            if (any(FlexModIDs == Mods(iModSrc)%ID) .and. any(FlexModIDs == Mods(iModDst)%ID)) cycle
+         end if
+
          ! Switch by destination module (inputs)
          select case (Mods(iModDst)%ID)
          case (Module_AD)
@@ -513,6 +526,12 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          if (Failed()) return
       end do
    end do
+
+   ! Experimental flexible topology: add the mappings of the connection table
+   if (FlexActive) then
+      call FlexTopo_AddMappings(MappingsTmp, Mods, Turbine, FlexConn, ErrStat2, ErrMsg2)
+      if (Failed()) return
+   end if
 
    !----------------------------------------------------------------------------
    ! Reorder mappings to be Motion, Load, Variable, Custom
@@ -618,6 +637,327 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          end select
       end associate
    end do
+
+contains
+   logical function Failed()
+      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      Failed = ErrStat >= AbortErrLev
+   end function
+end subroutine
+
+!===================================================================================================================================
+! Experimental flexible module topology (branch FlexModExp). Demonstration only.
+!
+! A connection table in the file <OutFileRoot>.flex replaces the rule-based wiring between the modules it names.
+! Each line is one connection between two ports:
+!
+!     <source port>  ->  <destination port>         e.g.   ED1.BladeRoot(2) -> BD2.Root
+!
+! A port is written <module abbreviation><instance>.<port name>(<index>); instance and index default to 1.
+! The source port supplies motion and receives loads; the destination port receives motion and returns loads.
+! One line therefore creates the motion mapping in the direction of the arrow and, when both ports carry loads,
+! the load mapping in the reverse direction.
+!===================================================================================================================================
+subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, ErrMsg)
+   character(*), intent(in)                     :: FileName
+   type(ModDataType), intent(in)                :: Mods(:)
+   logical, intent(out)                         :: Active
+   character(64), allocatable, intent(out)      :: Conn(:,:)
+   integer(IntKi), allocatable, intent(out)     :: ModIDs(:)
+   integer(IntKi), intent(out)                  :: ErrStat
+   character(*), intent(out)                    :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_ReadTable'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: Un, ios, i, k, nConn, iPass, iMod(2), Ins, Idx
+   character(1024)            :: Line
+   character(64)              :: Words(2), Abbr, PortName
+   logical                    :: Exists
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   Active = .false.
+
+   inquire(file=FileName, exist=Exists)
+   if (.not. Exists) return
+
+   call GetNewUnit(Un, ErrStat2, ErrMsg2)
+   call OpenFInpFile(Un, FileName, ErrStat2, ErrMsg2)
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (ErrStat >= AbortErrLev) return
+
+   ! Two passes: count the connections, then store them
+   do iPass = 1, 2
+      nConn = 0
+      rewind(Un)
+      do
+         read(Un, '(A)', iostat=ios) Line
+         if (ios /= 0) exit
+         Line = adjustl(Line)
+         if (len_trim(Line) == 0) cycle
+         if (index('!#-=', Line(1:1)) > 0) cycle
+         k = index(Line, '->')
+         if (k == 0) then
+            call SetErrStat(ErrID_Fatal, 'Line without "->" in '//trim(FileName)//': '//trim(Line), ErrStat, ErrMsg, RoutineName)
+            close(Un)
+            return
+         end if
+         nConn = nConn + 1
+         if (iPass == 2) then
+            Conn(1, nConn) = adjustl(Line(:k - 1))
+            Conn(2, nConn) = adjustl(Line(k + 2:))
+            ! Remove a trailing comment
+            do i = 1, 2
+               k = index(Conn(i, nConn), '!')
+               if (k > 0) Conn(i, nConn)(k:) = ''
+            end do
+         end if
+      end do
+      if (iPass == 1) allocate(Conn(2, nConn))
+   end do
+   close(Un)
+
+   ! IDs of the modules named in the table
+   allocate(ModIDs(0))
+   do k = 1, nConn
+      do i = 1, 2
+         call FlexTopo_ParsePort(Conn(i, k), Mods, iMod(i), Ins, PortName, Idx, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+         if (.not. any(ModIDs == Mods(iMod(i))%ID)) ModIDs = [ModIDs, Mods(iMod(i))%ID]
+      end do
+   end do
+
+   Active = nConn > 0
+   if (Active) then
+      call WrScr('')
+      call WrScr(' Flexible topology (experimental): '//trim(Num2LStr(nConn))//' connections read from "'//trim(FileName)//'"')
+      call WrScr(' The rule-based wiring between the modules named in this file is replaced by these connections.')
+   end if
+end subroutine
+
+!> Split a port specification such as "ED1.BladeRoot(2)" into module index, instance, port name and port index
+subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, ErrMsg)
+   character(*), intent(in)         :: Spec
+   type(ModDataType), intent(in)    :: Mods(:)
+   integer(IntKi), intent(out)      :: iMod
+   integer(IntKi), intent(out)      :: Ins
+   character(*), intent(out)        :: PortName
+   integer(IntKi), intent(out)      :: Idx
+   integer(IntKi), intent(out)      :: ErrStat
+   character(*), intent(out)        :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_ParsePort'
+   character(64)              :: ModPart, PortPart, Abbr, ModAbbr
+   integer(IntKi)             :: k, i, ios
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   iMod = 0; Ins = 1; Idx = 1; PortName = ''
+
+   k = index(Spec, '.')
+   if (k <= 1) then
+      call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'" must be written Module.Port', ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+   ModPart = adjustl(Spec(:k - 1))
+   PortPart = adjustl(Spec(k + 1:))
+
+   ! Module abbreviation followed by an optional instance number, e.g. BD2 or BD(2)
+   k = scan(ModPart, '0123456789(')
+   if (k > 0) then
+      Abbr = ModPart(:k - 1)
+      ModPart = ModPart(k:)
+      call StripParens(ModPart)
+      read(ModPart, *, iostat=ios) Ins
+      if (ios /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Invalid module instance in port "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+   else
+      Abbr = ModPart
+   end if
+
+   ! Port name followed by an optional index, e.g. BladeRoot(2)
+   k = index(PortPart, '(')
+   if (k > 0) then
+      PortName = PortPart(:k - 1)
+      PortPart = PortPart(k:)
+      call StripParens(PortPart)
+      read(PortPart, *, iostat=ios) Idx
+      if (ios /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Invalid port index in port "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+   else
+      PortName = PortPart
+   end if
+   call Conv2UC(PortName)
+   call Conv2UC(Abbr)
+
+   ! Find the module instance
+   do i = 1, size(Mods)
+      ModAbbr = Mods(i)%Abbr
+      call Conv2UC(ModAbbr)
+      if (trim(ModAbbr) == trim(Abbr) .and. Mods(i)%Ins == Ins) then
+         iMod = i
+         exit
+      end if
+   end do
+   if (iMod == 0) call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": this model has no module instance '// &
+                                  trim(Abbr)//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
+
+contains
+   subroutine StripParens(Str)
+      character(*), intent(inout) :: Str
+      integer(IntKi)              :: j
+      do j = 1, len(Str)
+         if (Str(j:j) == '(' .or. Str(j:j) == ')') Str(j:j) = ' '
+      end do
+      Str = adjustl(Str)
+   end subroutine
+end subroutine
+
+!> Port registry: the meshes behind each named port of each module.
+!! IsSrc = .true.:  the port supplies motion (an output mesh) and receives loads (an input mesh).
+!! IsSrc = .false.: the port receives motion (an input mesh) and returns loads (an output mesh).
+subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, LoadDL, Found)
+   integer(IntKi), intent(in)    :: ModID
+   character(*), intent(in)      :: PortName      !< upper case
+   integer(IntKi), intent(in)    :: Idx
+   logical, intent(out)          :: IsSrc
+   logical, intent(out)          :: HasLoad
+   type(DatLoc), intent(out)     :: MotionDL
+   type(DatLoc), intent(out)     :: LoadDL
+   logical, intent(out)          :: Found
+
+   Found = .true.
+   HasLoad = .true.
+   IsSrc = .false.
+   LoadDL = DatLoc(0)
+
+   select case (ModID)
+
+   case (Module_ED)
+      IsSrc = .true.
+      select case (trim(PortName))
+      case ('BLADEROOT'); MotionDL = DatLoc(ED_y_BladeRootMotion, Idx); LoadDL = DatLoc(ED_u_BladeRootLoads, Idx)
+      case ('BLADE');     MotionDL = DatLoc(ED_y_BladeLn2Mesh, Idx);    LoadDL = DatLoc(ED_u_BladePtLoads, Idx)
+      case ('HUB');       MotionDL = DatLoc(ED_y_HubPtMotion);          LoadDL = DatLoc(ED_u_HubPtLoad)
+      case ('NACELLE');   MotionDL = DatLoc(ED_y_NacelleMotion);        LoadDL = DatLoc(ED_u_NacelleLoads)
+      case ('TOWER');     MotionDL = DatLoc(ED_y_TowerLn2Mesh);         LoadDL = DatLoc(ED_u_TowerPtLoads)
+      case ('TAILFIN');   MotionDL = DatLoc(ED_y_TFinCMMotion);         LoadDL = DatLoc(ED_u_TFinCMLoads)
+      case ('PLATFORM');  MotionDL = DatLoc(ED_y_PlatformPtMesh);       LoadDL = DatLoc(ED_u_PlatformPtMesh)
+      case default;       Found = .false.
+      end select
+
+   case (Module_BD)
+      select case (trim(PortName))
+      case ('ROOT');      IsSrc = .false.; MotionDL = DatLoc(BD_u_RootMotion); LoadDL = DatLoc(BD_y_ReactionForce)
+      case ('BLADE');     IsSrc = .true.;  MotionDL = DatLoc(BD_y_BldMotion);  LoadDL = DatLoc(BD_u_DistrLoad)
+      case default;       Found = .false.
+      end select
+
+   case (Module_AD)
+      IsSrc = .false.
+      select case (trim(PortName))
+      case ('BLADE');     MotionDL = DatLoc(AD_u_BladeMotion, Idx);     LoadDL = DatLoc(AD_y_BladeLoad, Idx)
+      case ('BLADEROOT'); MotionDL = DatLoc(AD_u_BladeRootMotion, Idx); HasLoad = .false.
+      case ('HUB');       MotionDL = DatLoc(AD_u_HubMotion);            LoadDL = DatLoc(AD_y_HubLoad)
+      case ('NACELLE');   MotionDL = DatLoc(AD_u_NacelleMotion);        LoadDL = DatLoc(AD_y_NacelleLoad)
+      case ('TOWER');     MotionDL = DatLoc(AD_u_TowerMotion);          LoadDL = DatLoc(AD_y_TowerLoad)
+      case ('TAILFIN');   MotionDL = DatLoc(AD_u_TFinMotion);           LoadDL = DatLoc(AD_y_TFinLoad)
+      case default;       Found = .false.
+      end select
+
+   case default
+      Found = .false.
+   end select
+end subroutine
+
+!> Create the mappings of the connection table
+subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
+   type(MappingType), allocatable         :: Mappings(:)
+   type(ModDataType), intent(inout)       :: Mods(:)
+   type(FAST_TurbineType), intent(inout)  :: Turbine
+   character(64), intent(in)              :: Conn(:,:)
+   integer(IntKi), intent(out)            :: ErrStat
+   character(*), intent(out)              :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_AddMappings'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: k, i, nBefore
+   integer(IntKi)             :: iMod(2), Ins(2), Idx(2)
+   character(64)              :: PortName(2)
+   logical                    :: IsSrc(2), HasLoad(2), Found
+   type(DatLoc)               :: MotionDL(2), LoadDL(2)
+   character(16)              :: Kind
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+
+   do k = 1, size(Conn, 2)
+
+      ! Look up both ports
+      do i = 1, 2
+         call FlexTopo_ParsePort(Conn(i, k), Mods, iMod(i), Ins(i), PortName(i), Idx(i), ErrStat2, ErrMsg2)
+         if (Failed()) return
+         call FlexTopo_GetPort(Mods(iMod(i))%ID, PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
+         if (.not. Found) then
+            call SetErrStat(ErrID_Fatal, 'Module '//trim(Mods(iMod(i))%Abbr)//' has no port "'//trim(PortName(i))// &
+                            '" (connection "'//trim(Conn(1, k))//' -> '//trim(Conn(2, k))//'")', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end do
+
+      ! Check the direction of the connection
+      if (.not. IsSrc(1)) then
+         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(1, k))//'" receives motion and cannot be the source of a connection', &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      if (IsSrc(2)) then
+         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(2, k))//'" supplies motion and cannot be the destination of a connection', &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      if (iMod(1) == iMod(2)) then
+         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(Conn(1, k))//' -> '//trim(Conn(2, k))//'" joins a module to itself', &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+
+      nBefore = size(Mappings)
+
+      ! Motion mapping in the direction of the connection
+      call MapMotionMesh(Turbine, Mappings, &
+                         SrcMod=Mods(iMod(1)), SrcDL=MotionDL(1), &
+                         DstMod=Mods(iMod(2)), DstDL=MotionDL(2), &
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+      if (Failed()) return
+
+      ! Load mapping in the reverse direction
+      Kind = 'motion only'
+      if (HasLoad(1) .and. HasLoad(2)) then
+         call MapLoadMesh(Turbine, Mappings, &
+                          SrcMod=Mods(iMod(2)), SrcDL=LoadDL(2), SrcDispDL=MotionDL(2), &
+                          DstMod=Mods(iMod(1)), DstDL=LoadDL(1), DstDispDL=MotionDL(1), &
+                          ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+         if (Failed()) return
+         Kind = 'motion + loads'
+      end if
+
+      ! Report what was created (a mapping is not created when one of its meshes does not exist)
+      select case (size(Mappings) - nBefore)
+      case (0); Kind = 'not created'
+      case (1); if (HasLoad(1) .and. HasLoad(2)) Kind = 'motion only'
+      end select
+      call WrScr('   '//Conn(1, k)(1:22)//' -> '//Conn(2, k)(1:22)//' '//trim(Kind))
+
+   end do
+   call WrScr('')
 
 contains
    logical function Failed()
