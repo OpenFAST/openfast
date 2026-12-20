@@ -37,6 +37,10 @@ public :: FAST_ResetMappingReady
 public :: FAST_InputFieldName, FAST_OutputFieldName
 public :: FlexTopo_ReadInstances, FlexTopo_ParseSpec
 
+! Experimental flexible topology: while true, MapMotionMesh and MapLoadMesh create nothing. It is set while the rule-based
+! routines run for a pair of modules that the connection table wires; their variable and custom mappings are still created.
+logical, save :: FlexSuppressMesh = .false.
+
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
                               Xfr_Line2_to_Point = 2, &
@@ -302,6 +306,8 @@ function FAST_InputFieldName(ModData, DL) result(Name)
       case (SeaSt_u_WaveElev0)
          Name = 'SeaSt%u%WaveElev0 (Ext)'
       end select
+   case (Module_SlD)
+      Name = trim(ModData%Abbr)//"%"//SlD_InputFieldName(DL)
    case (Module_SrvD)
       Name = trim(ModData%Abbr)//"("//trim(Num2LStr(ModData%Ins))//")%"//SrvD_InputFieldName(DL)
    case default
@@ -367,6 +373,8 @@ function FAST_OutputFieldName(ModData, DL) result(Name)
       case (SeaSt_y_WaveElev0)
          Name = 'SeaSt%y%WaveElev0 (Ext)'
       end select
+   case (Module_SlD)
+      Name = trim(ModData%Abbr)//"%"//SlD_OutputFieldName(DL)
    case (Module_SrvD)
       Name = trim(ModData%Abbr)//"("//trim(Num2LStr(ModData%Ins))//")%"//SrvD_OutputFieldName(DL)
    case default
@@ -389,7 +397,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    type(MappingType), allocatable   :: MappingsTmp(:)
    integer(IntKi), parameter        :: MappingTypeOrder(*) = [Map_MotionMesh, Map_LoadMesh, Map_Variable, Map_Custom]
    ! Experimental flexible topology (FlexModExp): connection table read from <OutFileRoot>.flex
-   character(64), allocatable       :: FlexConn(:,:)     ! (2, number of connections): source port, destination port
+   character(128), allocatable      :: FlexConn(:,:)     ! (3, number of connections): source port, destination port, kind
    integer(IntKi), allocatable      :: FlexModIDs(:)     ! IDs of the modules wired by the connection table
    logical                          :: FlexActive
 
@@ -475,9 +483,9 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
              (Mods(iModSrc)%iRotor /= Mods(iModDst)%iRotor)) cycle
 
          ! Experimental flexible topology: modules named in the connection table are wired by the table only
-         if (FlexActive) then
-            if (any(FlexModIDs == Mods(iModSrc)%ID) .and. any(FlexModIDs == Mods(iModDst)%ID)) cycle
-         end if
+         ! (their mesh mappings are suppressed; their variable and custom mappings are still made by the rules)
+         FlexSuppressMesh = .false.
+         if (FlexActive) FlexSuppressMesh = any(FlexModIDs == Mods(iModSrc)%ID) .and. any(FlexModIDs == Mods(iModDst)%ID)
 
          ! Switch by destination module (inputs)
          select case (Mods(iModDst)%ID)
@@ -524,6 +532,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          case (Module_SrvD)
             call InitMappings_SrvD(MappingsTmp, Mods(iModSrc), Mods(iModDst), Turbine, ErrStat2, ErrMsg2)
          end select
+         FlexSuppressMesh = .false.
          if (Failed()) return
       end do
    end do
@@ -547,6 +556,22 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    ! Loop through MappingTypeOrder and copy mesh to Mappings array if it matches the type
    k = 0
    do i = 1, size(MappingTypeOrder)
+      if (FlexActive .and. (MappingTypeOrder(i) == Map_MotionMesh .or. MappingTypeOrder(i) == Map_LoadMesh)) then
+         ! Experimental flexible topology: mesh mappings ordered by destination module, then source module, as the
+         ! rule-based loop creates them, so that the results do not depend on the order of the lines in the table
+         do iModDst = 1, size(Mods)
+            do iModSrc = 1, size(Mods)
+               do j = 1, size(MappingsTmp)
+                  if (MappingsTmp(j)%MapType /= MappingTypeOrder(i)) cycle
+                  if (MappingsTmp(j)%iModDst /= iModDst .or. MappingsTmp(j)%iModSrc /= iModSrc) cycle
+                  k = k + 1
+                  call Glue_CopyMappingType(MappingsTmp(j), Mappings(k), MESH_NEWCOPY, ErrStat2, ErrMsg2)
+                  if (Failed()) return
+               end do
+            end do
+         end do
+         cycle
+      end if
       do j = 1, size(MappingsTmp)
          if (MappingsTmp(j)%MapType == MappingTypeOrder(i)) then
             k = k + 1
@@ -561,6 +586,10 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
       call Glue_DestroyMappingType(MappingsTmp(i), ErrStat2, ErrMsg2)
       if (Failed()) return
    end do
+
+   ! Experimental flexible topology: write the mesh wiring of this model as a connection table
+   call FlexTopo_WriteWiring(trim(Turbine%p_FAST%OutFileRoot)//'.wiring.flex', Mappings, Mods, Turbine, ErrStat2, ErrMsg2)
+   if (Failed()) return
 
    !----------------------------------------------------------------------------
    ! Initialize mappings used to apply damping
@@ -663,7 +692,7 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
    character(*), intent(in)                     :: FileName
    type(ModDataType), intent(in)                :: Mods(:)
    logical, intent(out)                         :: Active
-   character(64), allocatable, intent(out)      :: Conn(:,:)
+   character(128), allocatable, intent(out)     :: Conn(:,:)   !< (3, n): source port, destination port, kind
    integer(IntKi), allocatable, intent(out)     :: ModIDs(:)
    integer(IntKi), intent(out)                  :: ErrStat
    character(*), intent(out)                    :: ErrMsg
@@ -673,7 +702,8 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: Un, ios, i, k, nConn, iPass, iMod(2), Ins, Idx
    character(1024)            :: Line
-   character(64)              :: Words(2), Abbr, PortName
+   character(128)             :: Abbr, PortName
+   logical                    :: LoadOnly
    logical                    :: Exists
 
    ErrStat = ErrID_None
@@ -699,7 +729,10 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
          if (len_trim(Line) == 0) cycle
          if (index('!#-=', Line(1:1)) > 0) cycle
          if (FlexTopo_IsInstanceLine(Line)) cycle
-         k = index(Line, '->')
+         ! "->" motion along the arrow and loads back; "~>" loads back only (no motion mapping)
+         k = index(Line, '~>')
+         LoadOnly = k > 0
+         if (.not. LoadOnly) k = index(Line, '->')
          if (k == 0) then
             call SetErrStat(ErrID_Fatal, 'Line without "->" in '//trim(FileName)//': '//trim(Line), ErrStat, ErrMsg, RoutineName)
             close(Un)
@@ -709,6 +742,8 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
          if (iPass == 2) then
             Conn(1, nConn) = adjustl(Line(:k - 1))
             Conn(2, nConn) = adjustl(Line(k + 2:))
+            Conn(3, nConn) = ''
+            if (LoadOnly) Conn(3, nConn) = 'LOAD'
             ! Remove a trailing comment
             do i = 1, 2
                k = index(Conn(i, nConn), '!')
@@ -716,7 +751,7 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
             end do
          end if
       end do
-      if (iPass == 1) allocate(Conn(2, nConn))
+      if (iPass == 1) allocate(Conn(3, nConn))
    end do
    close(Un)
 
@@ -735,7 +770,7 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
    if (Active) then
       call WrScr('')
       call WrScr(' Flexible topology (experimental): '//trim(Num2LStr(nConn))//' connections read from "'//trim(FileName)//'"')
-      call WrScr(' The rule-based wiring between the modules named in this file is replaced by these connections.')
+      call WrScr(' The rule-based mesh mappings between the modules named in this file are replaced by these connections.')
    end if
 end subroutine
 
@@ -760,7 +795,7 @@ subroutine FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
    character(*), intent(out)        :: ErrMsg
 
    character(*), parameter    :: RoutineName = 'FlexTopo_ParseSpec'
-   character(64)              :: ModPart, PortPart
+   character(128)             :: ModPart, PortPart
    integer(IntKi)             :: k, ios
 
    ErrStat = ErrID_None
@@ -791,9 +826,13 @@ subroutine FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
       Abbr = ModPart
    end if
 
-   ! Port name followed by an optional index, e.g. BladeRoot(2)
+   ! A generic port names its mesh fields in brackets, e.g. [y%Y3Mesh | u%LMesh]; it is passed on as written
+   ! Otherwise: port name followed by an optional index, e.g. BladeRoot(2)
    k = index(PortPart, '(')
-   if (k > 0) then
+   if (PortPart(1:1) == '[') then
+      PortName = PortPart
+      Idx = 0
+   else if (k > 0) then
       PortName = PortPart(:k - 1)
       PortPart = PortPart(k:)
       call StripParens(PortPart)
@@ -831,7 +870,7 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
    character(*), intent(out)        :: ErrMsg
 
    character(*), parameter    :: RoutineName = 'FlexTopo_ParsePort'
-   character(64)              :: Abbr, ModAbbr
+   character(128)             :: Abbr, ModAbbr
    integer(IntKi)             :: i
 
    iMod = 0
@@ -877,7 +916,7 @@ subroutine FlexTopo_ReadInstances(FileName, nBD, BDIns, BDFile, BDPos, BDParent,
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: Un, ios, k, i, Ins, Idx, iPass
    character(1024)            :: Line, Rest, PriPath
-   character(64)              :: Name, Abbr, PortName, W1, W2, Src, Dst
+   character(128)             :: Name, Abbr, PortName, W1, W2, Src, Dst
    logical                    :: Exists
 
    ErrStat = ErrID_None
@@ -944,6 +983,7 @@ subroutine FlexTopo_ReadInstances(FileName, nBD, BDIns, BDFile, BDPos, BDParent,
 
             k = index(Line, '->')
             if (k == 0) cycle
+            if (index(Line, '~>') > 0) cycle
             Src = adjustl(Line(:k - 1))
             Dst = adjustl(Line(k + 2:))
             call FlexTopo_ParseSpec(Dst, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
@@ -957,6 +997,351 @@ subroutine FlexTopo_ReadInstances(FileName, nBD, BDIns, BDFile, BDPos, BDParent,
          end if
       end do
       if (ErrStat >= AbortErrLev) exit
+   end do
+   close(Un)
+end subroutine
+
+!> Name of a mesh field as written in a generic port, e.g. "u%BladeMotion(1)" or "y%Morison%Mesh" (blank if there is none)
+function FlexTopo_FieldStr(ModData, DL, IsInput) result(Str)
+   type(ModDataType), intent(in) :: ModData
+   type(DatLoc), intent(in)      :: DL
+   logical, intent(in)           :: IsInput
+   character(64)                 :: Str
+   character(64)                 :: Name
+   character(3)                  :: Tag
+   integer(IntKi)                :: k, j
+
+   Str = ''
+   if (DL%Num <= 0) return
+   if (IsInput) then
+      Name = FAST_InputFieldName(ModData, DL)
+      Tag = '%u%'
+   else
+      Name = FAST_OutputFieldName(ModData, DL)
+      Tag = '%y%'
+   end if
+   k = index(Name, Tag)
+   if (k == 0) return
+   Name = Name(k + 3:)
+   if (Name(1:7) == 'rotors(') then       ! AeroDyn: the rotor is given by the module instance
+      k = index(Name, ')%')
+      if (k == 0) return
+      Name = Name(k + 2:)
+   end if
+   Str = Tag(2:3)
+   j = 2
+   do k = 1, len_trim(Name)
+      if (Name(k:k) /= ' ') then
+         j = j + 1
+         Str(j:j) = Name(k:k)
+      end if
+   end do
+end function
+
+!> Find the mesh field with the given name (upper case, no blanks, e.g. "U%BLADEMOTION(1)") in a module
+subroutine FlexTopo_FindField(ModData, Name, DL, IsInput, Found)
+   type(ModDataType), intent(in) :: ModData
+   character(*), intent(in)      :: Name
+   type(DatLoc), intent(out)     :: DL
+   logical, intent(out)          :: IsInput
+   logical, intent(out)          :: Found
+
+   integer(IntKi)                :: Num, k, n, i, ios, Ind(5)
+   character(64)                 :: Str, IndStr
+   type(DatLoc)                  :: DLtry
+
+   Found = .false.
+   DL = DatLoc(0)
+   IsInput = Name(1:2) == 'U%'
+   if (.not. IsInput .and. Name(1:2) /= 'Y%') return
+
+   ! Indices at the end of the name
+   Ind = 0
+   n = len_trim(Name)
+   k = index(Name, '(', back=.true.)
+   if (k > 0 .and. Name(n:n) == ')') then
+      IndStr = Name(k + 1:n - 1)
+      n = 1
+      do i = 1, len_trim(IndStr)
+         if (IndStr(i:i) == ',') n = n + 1
+      end do
+      if (n > 5) return
+      read(IndStr, *, iostat=ios) Ind(1:n)
+      if (ios /= 0) return
+   end if
+
+   ! Field numbers are small positive integers: try them all
+   do Num = 1, 3000
+      DLtry = DatLoc(Num, Ind(1), Ind(2), Ind(3), Ind(4), Ind(5))
+      Str = FlexTopo_FieldStr(ModData, DLtry, IsInput)
+      if (len_trim(Str) == 0) cycle
+      call Conv2UC(Str)
+      if (trim(Str) == trim(Name)) then
+         DL = DLtry
+         Found = .true.
+         return
+      end if
+   end do
+end subroutine
+
+!> Meshes behind a port: a named port from the registry, or a generic port that names its mesh fields,
+!! "[motion field | load field]" or "[motion field]", with the fields as "u%Name" (input) or "y%Name" (output).
+subroutine FlexTopo_ResolvePort(ModData, PortName, Idx, IsSrc, HasLoad, MotionDL, LoadDL, Found)
+   type(ModDataType), intent(in) :: ModData
+   character(*), intent(in)      :: PortName      !< upper case
+   integer(IntKi), intent(in)    :: Idx
+   logical, intent(out)          :: IsSrc
+   logical, intent(out)          :: HasLoad
+   type(DatLoc), intent(out)     :: MotionDL
+   type(DatLoc), intent(out)     :: LoadDL
+   logical, intent(out)          :: Found
+
+   character(128)                :: Inner, F1, F2
+   integer(IntKi)                :: k, j
+   logical                       :: In1, In2
+
+   if (PortName(1:1) /= '[') then
+      call FlexTopo_GetPort(ModData%ID, PortName, Idx, IsSrc, HasLoad, MotionDL, LoadDL, Found)
+      return
+   end if
+
+   Found = .false.
+   IsSrc = .false.
+   HasLoad = .false.
+   MotionDL = DatLoc(0)
+   LoadDL = DatLoc(0)
+
+   ! Text between the brackets, without blanks
+   k = index(PortName, ']')
+   if (k < 3) return
+   Inner = ''
+   j = 0
+   do k = 2, k - 1
+      if (PortName(k:k) /= ' ') then
+         j = j + 1
+         Inner(j:j) = PortName(k:k)
+      end if
+   end do
+   k = index(Inner, '|')
+   if (k > 0) then
+      F1 = Inner(:k - 1)
+      F2 = Inner(k + 1:)
+   else
+      F1 = Inner
+      F2 = ''
+   end if
+
+   ! Motion mesh: an output for a port that supplies motion, an input for one that receives it
+   call FlexTopo_FindField(ModData, F1, MotionDL, In1, Found)
+   if (.not. Found) return
+   IsSrc = .not. In1
+
+   ! Load mesh: the opposite kind
+   if (len_trim(F2) > 0) then
+      call FlexTopo_FindField(ModData, F2, LoadDL, In2, Found)
+      if (.not. Found) return
+      if (In1 .eqv. In2) then
+         Found = .false.
+         return
+      end if
+      HasLoad = .true.
+   end if
+end subroutine
+
+!> Names of the registered ports of a module, for writing connection tables
+subroutine FlexTopo_PortNames(ModID, Names)
+   integer(IntKi), intent(in)                :: ModID
+   character(16), allocatable, intent(out)   :: Names(:)
+   select case (ModID)
+   case (Module_ED)
+      Names = [character(16) :: 'BladeRoot', 'Blade', 'Hub', 'Nacelle', 'Tower', 'TailFin', 'Platform']
+   case (Module_BD)
+      Names = [character(16) :: 'Root', 'Blade']
+   case (Module_AD)
+      Names = [character(16) :: 'Blade', 'BladeRoot', 'Hub', 'Nacelle', 'Tower', 'TailFin', 'GS']
+   case (Module_ADsk)
+      Names = [character(16) :: 'Hub']
+   case (Module_SED)
+      Names = [character(16) :: 'Hub', 'BladeRoot', 'Nacelle', 'Tower']
+   case (Module_SD)
+      Names = [character(16) :: 'TP', 'Nodes', 'HydroNodes', 'Ref']
+   case (Module_RD)
+      Names = [character(16) :: 'Cpl', 'HDPRP']
+   case (Module_HD)
+      Names = [character(16) :: 'Morison', 'WAMIT', 'PRP']
+   case (Module_MD)
+      Names = [character(16) :: 'Coupled']
+   case (Module_MAP, Module_FEAM)
+      Names = [character(16) :: 'Fairleads']
+   case (Module_Orca)
+      Names = [character(16) :: 'Platform']
+   case (Module_IceD)
+      Names = [character(16) :: 'Point']
+   case (Module_IceF)
+      Names = [character(16) :: 'Ice']
+   case (Module_SlD)
+      Names = [character(16) :: 'Soil']
+   case (Module_ExtPtfm)
+      Names = [character(16) :: 'Platform', 'FloatingBody']
+   case default
+      allocate(Names(0))
+   end select
+end subroutine
+
+!> Text of a port for a connection table: its registered name if it has one, otherwise its mesh fields
+function FlexTopo_PortStr(ModData, Turbine, MotionDL, LoadDL, IsSrc, HasLoad) result(Str)
+   type(ModDataType), intent(in) :: ModData
+   type(FAST_TurbineType), target :: Turbine
+   type(DatLoc), intent(in)      :: MotionDL, LoadDL
+   logical, intent(in)           :: IsSrc, HasLoad
+   character(128)                :: Str
+   type(MeshType), pointer       :: LoadMesh
+   integer(IntKi)                :: ErrStat2
+   character(ErrMsgLen)          :: ErrMsg2
+
+   character(16), allocatable    :: Names(:)
+   character(16)                 :: NameUC
+   integer(IntKi)                :: i
+   logical                       :: rIsSrc, rHasLoad, Found, Use
+   type(DatLoc)                  :: rM, rL
+
+   Str = trim(ModData%Abbr)//trim(Num2LStr(ModData%Ins))//'.'
+
+   call FlexTopo_PortNames(ModData%ID, Names)
+   do i = 1, size(Names)
+      NameUC = Names(i)
+      call Conv2UC(NameUC)
+      call FlexTopo_GetPort(ModData%ID, NameUC, MotionDL%i1, rIsSrc, rHasLoad, rM, rL, Found)
+      if (.not. Found) cycle
+      if (rIsSrc .neqv. IsSrc) cycle
+      if (.not. SameDL(rM, MotionDL)) cycle
+      if (HasLoad) then
+         Use = rHasLoad
+         if (Use) Use = SameDL(rL, LoadDL)
+      else
+         ! In a motion-only connection the destination must have no load mesh, or a load mapping would be added
+         Use = IsSrc .or. .not. rHasLoad
+         if (.not. Use) then
+            ! ... unless that load mesh does not exist in this model, in which case no load mapping is created
+            call FAST_OutputMeshPointer(ModData, Turbine, rL, LoadMesh, ErrStat2, ErrMsg2)
+            if (ErrStat2 < AbortErrLev .and. associated(LoadMesh)) Use = .not. LoadMesh%committed
+         end if
+      end if
+      if (.not. Use) cycle
+      Str = trim(Str)//trim(Names(i))
+      if (MotionDL%i1 > 0) Str = trim(Str)//'('//trim(Num2LStr(MotionDL%i1))//')'
+      return
+   end do
+
+   Str = trim(Str)//'['//trim(FlexTopo_FieldStr(ModData, MotionDL, .not. IsSrc))
+   if (HasLoad) Str = trim(Str)//' | '//trim(FlexTopo_FieldStr(ModData, LoadDL, IsSrc))
+   Str = trim(Str)//']'
+
+contains
+   logical function SameDL(A, B)
+      type(DatLoc), intent(in) :: A, B
+      SameDL = A%Num == B%Num .and. A%i1 == B%i1 .and. A%i2 == B%i2 .and. A%i3 == B%i3 .and. A%i4 == B%i4 .and. A%i5 == B%i5
+   end function
+end function
+
+!> Write the mesh wiring of the model as a connection table that can be used as <OutFileRoot>.flex.
+!! A load mapping and the motion mapping between the same two pairs of meshes make one connection.
+!! ServoDyn is left out on purpose: it stays attached by the rules.
+subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, Turbine, ErrStat, ErrMsg)
+   character(*), intent(in)               :: FileName
+   type(FAST_TurbineType), intent(inout)  :: Turbine
+   type(MappingType), intent(in)          :: Mappings(:)
+   type(ModDataType), intent(in)          :: Mods(:)
+   integer(IntKi), intent(out)            :: ErrStat
+   character(*), intent(out)              :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_WriteWiring'
+   integer(IntKi)             :: Un, i, j, jM, nPair, nMotion, nLoad, nRule, nSignal
+   logical, allocatable       :: Used(:)
+   character(128)             :: SrcStr, DstStr
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+
+   call GetNewUnit(Un, ErrStat, ErrMsg)
+   call OpenFOutFile(Un, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+
+   allocate(Used(size(Mappings)))
+   Used = .false.
+   nPair = 0; nMotion = 0; nLoad = 0; nRule = 0
+   nSignal = count(Mappings%MapType == Map_Variable) + count(Mappings%MapType == Map_Custom)
+
+   write(Un, '(A)') '! Mesh wiring of this model as a connection table (written by OpenFAST, experimental flexible topology).'
+   write(Un, '(A)') '! Saved as <case>.flex, it replaces the rule-based mesh mappings between the modules it names.'
+   write(Un, '(A)') '!   source -> destination   motion goes along the arrow, loads come back'
+   write(Un, '(A)') '!   source ~> destination   loads come back only'
+   write(Un, '(A)') '! A port is a registered name, or [motion field | load field] with the fields of the module input (u%) and output (y%).'
+   write(Un, '(A)') ''
+   write(Un, '(A)') '! --- Motion and loads'
+
+   ! Load mappings in their order, each with its motion mapping
+   do i = 1, size(Mappings)
+      if (Mappings(i)%MapType /= Map_LoadMesh) cycle
+      if (Mappings(i)%SrcModID == Module_SrvD .or. Mappings(i)%DstModID == Module_SrvD) then
+         nRule = nRule + 1
+         cycle
+      end if
+      jM = 0
+      do j = 1, size(Mappings)
+         if (Mappings(j)%MapType /= Map_MotionMesh .or. Used(j)) cycle
+         if (Mappings(j)%iModSrc /= Mappings(i)%iModDst .or. Mappings(j)%iModDst /= Mappings(i)%iModSrc) cycle
+         if (.not. MV_EqualDL(Mappings(j)%SrcDL, Mappings(i)%DstDispDL)) cycle
+         if (.not. MV_EqualDL(Mappings(j)%DstDL, Mappings(i)%SrcDispDL)) cycle
+         jM = j
+         exit
+      end do
+      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Turbine, Mappings(i)%DstDispDL, Mappings(i)%DstDL, .true., .true.)
+      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Turbine, Mappings(i)%SrcDispDL, Mappings(i)%SrcDL, .false., .true.)
+      if (jM > 0) then
+         Used(jM) = .true.
+         nPair = nPair + 1
+         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ->  '//trim(DstStr)
+      else
+         nLoad = nLoad + 1
+         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ~>  '//trim(DstStr)
+      end if
+   end do
+
+   ! Remaining motion mappings
+   write(Un, '(A)') ''
+   write(Un, '(A)') '! --- Motion only'
+   do i = 1, size(Mappings)
+      if (Mappings(i)%MapType /= Map_MotionMesh .or. Used(i)) cycle
+      if (Mappings(i)%SrcModID == Module_SrvD .or. Mappings(i)%DstModID == Module_SrvD) then
+         nRule = nRule + 1
+         cycle
+      end if
+      nMotion = nMotion + 1
+      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Turbine, Mappings(i)%SrcDL, DatLoc(0), .true., .false.)
+      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Turbine, Mappings(i)%DstDL, DatLoc(0), .false., .false.)
+      write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ->  '//trim(DstStr)
+   end do
+
+   write(Un, '(A)') ''
+   write(Un, '(A)') '! '//trim(Num2LStr(nPair))//' connections with motion and loads, '//trim(Num2LStr(nMotion))// &
+                    ' with motion only, '//trim(Num2LStr(nLoad))//' with loads only.'
+   write(Un, '(A)') '! Not in the table: '//trim(Num2LStr(nRule))//' mesh mappings of ServoDyn and '// &
+                    trim(Num2LStr(nSignal))//' variable and custom mappings (signals), which stay rule-based.'
+
+   ! For checking: every mapping of the model in the order in which the glue code applies it
+   write(Un, '(A)') ''
+   write(Un, '(A)') '! --- All mappings of this model, in order (for comparison between runs)'
+   do i = 1, size(Mappings)
+      select case (Mappings(i)%MapType)
+      case (Map_MotionMesh); SrcStr = 'motion'
+      case (Map_LoadMesh);   SrcStr = 'load'
+      case (Map_Variable);   SrcStr = 'variable'
+      case (Map_Custom);     SrcStr = 'custom'
+      case default;          SrcStr = 'other'
+      end select
+      write(Un, '(A,I4,1X,A8,1X,A)') '!', i, SrcStr(1:8), trim(Mappings(i)%Desc)//'   ['//trim(Mods(Mappings(i)%iModSrc)%Abbr)// &
+         trim(Num2LStr(Mods(Mappings(i)%iModSrc)%Ins))//' to '//trim(Mods(Mappings(i)%iModDst)%Abbr)//trim(Num2LStr(Mods(Mappings(i)%iModDst)%Ins))//']'
    end do
    close(Un)
 end subroutine
@@ -1010,7 +1395,98 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
       case ('NACELLE');   MotionDL = DatLoc(AD_u_NacelleMotion);        LoadDL = DatLoc(AD_y_NacelleLoad)
       case ('TOWER');     MotionDL = DatLoc(AD_u_TowerMotion);          LoadDL = DatLoc(AD_y_TowerLoad)
       case ('TAILFIN');   MotionDL = DatLoc(AD_u_TFinMotion);           LoadDL = DatLoc(AD_y_TFinLoad)
+      case ('GS');        MotionDL = DatLoc(AD_u_GSMotion);             LoadDL = DatLoc(AD_y_GSLoad)        ! general support structure
       case default;       Found = .false.
+      end select
+
+   case (Module_ADsk)
+      select case (trim(PortName))
+      case ('HUB');       MotionDL = DatLoc(ADsk_u_HubMotion);          LoadDL = DatLoc(ADsk_y_AeroLoads)
+      case default;       Found = .false.
+      end select
+
+   case (Module_SED)
+      IsSrc = .true.
+      select case (trim(PortName))
+      case ('HUB');       MotionDL = DatLoc(SED_y_HubPtMotion);         LoadDL = DatLoc(SED_u_HubPtLoad)
+      case ('BLADEROOT'); MotionDL = DatLoc(SED_y_BladeRootMotion, Idx); HasLoad = .false.
+      case ('NACELLE');   MotionDL = DatLoc(SED_y_NacelleMotion);       HasLoad = .false.
+      case ('TOWER');     MotionDL = DatLoc(SED_y_TowerLn2Mesh);        HasLoad = .false.
+      case default;       Found = .false.
+      end select
+
+   case (Module_SD)
+      select case (trim(PortName))
+      case ('TP');         IsSrc = .false.; MotionDL = DatLoc(SD_u_TPMesh, Idx); LoadDL = DatLoc(SD_y_Y1Mesh, Idx)   ! transition piece
+      case ('NODES');      IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y3Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, full motion
+      case ('HYDRONODES'); IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y2Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, motion for hydrodynamics
+      case ('REF');        IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y0Mesh);      HasLoad = .false.                   ! rigid-body reference point
+      case default;        Found = .false.
+      end select
+
+   case (Module_RD)
+      IsSrc = .true.
+      select case (trim(PortName))
+      case ('CPL');       MotionDL = DatLoc(RD_y_CplMotion, Idx);       LoadDL = DatLoc(RD_u_CplLoads, Idx)
+      case ('HDPRP');     MotionDL = DatLoc(RD_y_HDPRPMotion);          HasLoad = .false.
+      case default;       Found = .false.
+      end select
+
+   case (Module_HD)
+      select case (trim(PortName))
+      case ('MORISON');   MotionDL = DatLoc(HydroDyn_u_Morison_Mesh);   LoadDL = DatLoc(HydroDyn_y_Morison_Mesh)
+      case ('WAMIT');     MotionDL = DatLoc(HydroDyn_u_WAMITMesh);      LoadDL = DatLoc(HydroDyn_y_WAMITMesh)
+      case ('PRP');       MotionDL = DatLoc(HydroDyn_u_PRPMesh);        HasLoad = .false.                    ! platform reference point
+      case default;       Found = .false.
+      end select
+
+   case (Module_MD)
+      select case (trim(PortName))
+      case ('COUPLED');   MotionDL = DatLoc(MD_u_CoupledKinematics, Idx); LoadDL = DatLoc(MD_y_CoupledLoads, Idx)
+      case default;       Found = .false.
+      end select
+
+   case (Module_MAP)
+      select case (trim(PortName))
+      case ('FAIRLEADS'); MotionDL = DatLoc(MAP_u_PtFairDisplacement);  LoadDL = DatLoc(MAP_y_ptFairleadLoad)
+      case default;       Found = .false.
+      end select
+
+   case (Module_FEAM)
+      select case (trim(PortName))
+      case ('FAIRLEADS'); MotionDL = DatLoc(FEAM_u_PtFairleadDisplacement); LoadDL = DatLoc(FEAM_y_PtFairleadLoad)
+      case default;       Found = .false.
+      end select
+
+   case (Module_Orca)
+      select case (trim(PortName))
+      case ('PLATFORM');  MotionDL = DatLoc(Orca_u_PtfmMesh);           LoadDL = DatLoc(Orca_y_PtfmMesh)
+      case default;       Found = .false.
+      end select
+
+   case (Module_IceD)
+      select case (trim(PortName))
+      case ('POINT');     MotionDL = DatLoc(IceD_u_PointMesh);          LoadDL = DatLoc(IceD_y_PointMesh)
+      case default;       Found = .false.
+      end select
+
+   case (Module_IceF)
+      select case (trim(PortName))
+      case ('ICE');       MotionDL = DatLoc(IceFloe_u_iceMesh);         LoadDL = DatLoc(IceFloe_y_iceMesh)
+      case default;       Found = .false.
+      end select
+
+   case (Module_SlD)
+      select case (trim(PortName))
+      case ('SOIL');      MotionDL = DatLoc(SlD_u_SoilMesh);            LoadDL = DatLoc(SlD_y_SoilMesh)
+      case default;       Found = .false.
+      end select
+
+   case (Module_ExtPtfm)
+      select case (trim(PortName))
+      case ('PLATFORM');     IsSrc = .false.; MotionDL = DatLoc(ExtPtfm_u_PtfmMesh); LoadDL = DatLoc(ExtPtfm_y_PtfmMesh)
+      case ('FLOATINGBODY'); IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_FBMesh);   LoadDL = DatLoc(ExtPtfm_u_FBMesh)
+      case default;          Found = .false.
       end select
 
    case default
@@ -1023,7 +1499,7 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
    type(MappingType), allocatable         :: Mappings(:)
    type(ModDataType), intent(inout)       :: Mods(:)
    type(FAST_TurbineType), intent(inout)  :: Turbine
-   character(64), intent(in)              :: Conn(:,:)
+   character(128), intent(in)             :: Conn(:,:)
    integer(IntKi), intent(out)            :: ErrStat
    character(*), intent(out)              :: ErrMsg
 
@@ -1032,7 +1508,8 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: k, i, nBefore
    integer(IntKi)             :: iMod(2), Ins(2), Idx(2)
-   character(64)              :: PortName(2)
+   character(128)             :: PortName(2)
+   logical                    :: LoadOnly
    logical                    :: IsSrc(2), HasLoad(2), Found
    type(DatLoc)               :: MotionDL(2), LoadDL(2)
    character(16)              :: Kind
@@ -1046,7 +1523,7 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
       do i = 1, 2
          call FlexTopo_ParsePort(Conn(i, k), Mods, iMod(i), Ins(i), PortName(i), Idx(i), ErrStat2, ErrMsg2)
          if (Failed()) return
-         call FlexTopo_GetPort(Mods(iMod(i))%ID, PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
+         call FlexTopo_ResolvePort(Mods(iMod(i)), PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
          if (.not. Found) then
             call SetErrStat(ErrID_Fatal, 'Module '//trim(Mods(iMod(i))%Abbr)//' has no port "'//trim(PortName(i))// &
                             '" (connection "'//trim(Conn(1, k))//' -> '//trim(Conn(2, k))//'")', ErrStat, ErrMsg, RoutineName)
@@ -1072,13 +1549,21 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
       end if
 
       nBefore = size(Mappings)
+      LoadOnly = Conn(3, k) == 'LOAD'
+      if (LoadOnly .and. .not. (HasLoad(1) .and. HasLoad(2))) then
+         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(Conn(1, k))//' ~> '//trim(Conn(2, k))//'": both ports need a load mesh', &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
 
       ! Motion mapping in the direction of the connection
-      call MapMotionMesh(Turbine, Mappings, &
-                         SrcMod=Mods(iMod(1)), SrcDL=MotionDL(1), &
-                         DstMod=Mods(iMod(2)), DstDL=MotionDL(2), &
-                         ErrStat=ErrStat2, ErrMsg=ErrMsg2)
-      if (Failed()) return
+      if (.not. LoadOnly) then
+         call MapMotionMesh(Turbine, Mappings, &
+                            SrcMod=Mods(iMod(1)), SrcDL=MotionDL(1), &
+                            DstMod=Mods(iMod(2)), DstDL=MotionDL(2), &
+                            ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+         if (Failed()) return
+      end if
 
       ! Load mapping in the reverse direction
       Kind = 'motion only'
@@ -1096,7 +1581,11 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
       case (0); Kind = 'not created'
       case (1); if (HasLoad(1) .and. HasLoad(2)) Kind = 'motion only'
       end select
-      call WrScr('   '//Conn(1, k)(1:22)//' -> '//Conn(2, k)(1:22)//' '//trim(Kind))
+      if (LoadOnly) then
+         Kind = 'loads only'
+         if (size(Mappings) == nBefore) Kind = 'not created'
+      end if
+      call WrScr('   '//Conn(1, k)(1:46)//' -> '//Conn(2, k)(1:46)//' '//trim(Kind))
 
    end do
    call WrScr('')
@@ -2880,6 +3369,9 @@ subroutine MapLoadMesh(Turbine, Mappings, SrcMod, SrcDL, SrcDispDL, &
       if (.not. Active) return
    end if
 
+   ! Experimental flexible topology: this pair of modules is wired by the connection table
+   if (FlexSuppressMesh) return
+
    ! Get mesh pointers (DstDispMesh may be found in Input for some modules: ExtLd)
    call FAST_OutputMeshPointer(SrcMod, Turbine, SrcDL, SrcMesh, ErrStat2, ErrMsg2); if (Failed()) return
    call FAST_InputMeshPointer(SrcMod, Turbine, SrcDispDL, SrcDispMesh, INPUT_CURR, ErrStat2, ErrMsg2); if (Failed()) return
@@ -3022,6 +3514,9 @@ subroutine MapMotionMesh(Turbine, Mappings, SrcMod, SrcDL, DstMod, DstDL, ErrSta
    if (present(Active)) then
       if (.not. Active) return
    end if
+
+   ! Experimental flexible topology: this pair of modules is wired by the connection table
+   if (FlexSuppressMesh) return
 
    ! Get mesh pointers
    call FAST_OutputMeshPointer(SrcMod, Turbine, SrcDL, SrcMesh, ErrStat2, ErrMsg2); if (Failed()) return
