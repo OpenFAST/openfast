@@ -28,7 +28,7 @@ MODULE FAST_Subs
    use VersionInfo
    use FAST_Funcs
    use FAST_Solver
-   use FAST_Mapping, only: FAST_InitMappings
+   use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ReadInstances, FlexTopo_ParseSpec
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
    use BeamDyn, only: BD_Init
@@ -170,6 +170,14 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    REAL(R8Ki)                              :: theta(3)            ! angles for hub orientation matrix for aeromaps
 
+   ! Experimental flexible topology (FlexModExp): instances added by the file <OutFileRoot>.flex
+   INTEGER(IntKi), PARAMETER               :: MaxFlex = 16
+   INTEGER(IntKi)                          :: nFlexBD, nFlexAD
+   INTEGER(IntKi)                          :: FlexBDIns(MaxFlex), FlexADIns(MaxFlex), FlexADNumBl(MaxFlex)
+   CHARACTER(1024)                         :: FlexBDFile(MaxFlex)
+   CHARACTER(64)                           :: FlexBDParent(MaxFlex)
+   REAL(ReKi)                              :: FlexBDPos(3, MaxFlex), FlexADPos(3, MaxFlex)
+
    CHARACTER(*), PARAMETER                 :: RoutineName = 'FAST_InitializeAll'
    CHARACTER(ErrMsgLen)                    :: ErrMsg2
 
@@ -177,6 +185,8 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    !..........
    ErrStat = ErrID_None
    ErrMsg  = ""
+   nFlexBD = 0
+   nFlexAD = 0
 
    p_FAST%CompAeroMaps = CompAeroMaps
 
@@ -458,6 +468,18 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       else
          p_FAST%NumBD = sum(Init%OutData_ED%NumBl)          ! initialize number of BeamDyn instances = number of blades
       end if
+
+      ! Experimental flexible topology: instances added by the file <OutFileRoot>.flex
+      call FlexTopo_ReadInstances(trim(p_FAST%OutFileRoot)//'.flex', nFlexBD, FlexBDIns, FlexBDFile, FlexBDPos, FlexBDParent, &
+                                  nFlexAD, FlexADIns, FlexADNumBl, FlexADPos, ErrStat2, ErrMsg2); if (Failed()) return
+      do k = 1, nFlexBD
+         if (FlexBDIns(k) /= p_FAST%NumBD + k) call SetErrStat(ErrID_Fatal, 'Flexible topology: new BeamDyn instance '//trim(Num2LStr(k))// &
+            ' must be named BD'//trim(Num2LStr(p_FAST%NumBD + k)), ErrStat, ErrMsg, RoutineName)
+      end do
+      if (ErrStat >= AbortErrLev) then
+         call Cleanup(); return
+      end if
+      p_FAST%NumBD = p_FAST%NumBD + nFlexBD
       ! Allocate array to map BeamDyn instance number to rotor number
       call AllocAry(p_FAST%BDRotMap, p_FAST%NumBD, "BDRotMap", ErrStat2, ErrMsg2); if (Failed()) return
       call AllocAry(p_FAST%BDBldMap, p_FAST%NumBD, "BDBldMap", ErrStat2, ErrMsg2); if (Failed()) return
@@ -526,6 +548,38 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
             if (Failed()) return
             
          END DO
+      end do
+
+      ! Experimental flexible topology: BeamDyn instances added by the connection file.
+      ! Each takes its reference position from its instance line, identity reference orientation,
+      ! and its initial motion from the port its root is connected to.
+      do k = 1, nFlexBD
+         j = j + 1
+         p_FAST%BDRotMap(j) = 0
+         p_FAST%BDBldMap(j) = 0
+
+         call FlexTopo_ParentMotion(FlexBDParent(k), FlexBDPos(:, k), Init%InData_BD%RootDisp, Init%InData_BD%RootOri, &
+                                    Init%InData_BD%RootVel, ErrStat2, ErrMsg2)
+         if (Failed()) return
+
+         Init%InData_BD%RootName    = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_BD))//TRIM(Num2LStr(j))
+         Init%InData_BD%InputFile   = FlexBDFile(k)
+         Init%InData_BD%MirrorRotor = .false.
+         Init%InData_BD%GlbPos      = FlexBDPos(:, k)
+         Init%InData_BD%GlbRot      = 0.0_R8Ki
+         do i = 1, 3
+            Init%InData_BD%GlbRot(i, i) = 1.0_R8Ki
+         end do
+
+         dt_module = p_FAST%DT
+         CALL BD_Init(Init%InData_BD, BD%Input(INPUT_CURR,j), BD%p(j), BD%x(j,STATE_CURR), BD%xd(j,STATE_CURR), BD%z(j,STATE_CURR), &
+                     BD%OtherSt(j,STATE_CURR), BD%y(j), BD%m(j), dt_module, Init%OutData_BD(j), ErrStat2, ErrMsg2)
+         if (Failed()) return
+         if (BD%p(j)%BldMotionNodeLoc /= BD_MESH_QP) p_FAST%BD_OutputSibling = .false.
+
+         CALL MV_AddModule(m_Glue%ModData, Module_BD, 'BD', j, dt_module, &
+                           p_FAST%DT, Init%OutData_BD(j)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+         if (Failed()) return
       end do
    END IF
 
@@ -712,7 +766,15 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       IF (p_FAST%CompInflow == Module_IfW) Init%InData_AD%FlowField => Init%OutData_IfW%FlowField
 
       ! Allocate input data for NRotors
-      allocate(Init%InData_AD%rotors(p_FAST%NRotors), stat=ErrStat2); 
+      ! Experimental flexible topology: rotors added by the connection file follow the rotors of the primary input file
+      do k = 1, nFlexAD
+         if (FlexADIns(k) /= p_FAST%NRotors + k) then
+            call SetErrStat(ErrID_Fatal, 'Flexible topology: new AeroDyn rotor '//trim(Num2LStr(k))// &
+               ' must be named AD'//trim(Num2LStr(p_FAST%NRotors + k)), ErrStat, ErrMsg, RoutineName)
+            call Cleanup(); return
+         end if
+      end do
+      allocate(Init%InData_AD%rotors(p_FAST%NRotors + nFlexAD), stat=ErrStat2); 
       if (FailedAlloc("AD%Init%InData_AD%rotors("//Num2LStr(p_FAST%NRotors)//")")) return
 
       ! Loop through rotors
@@ -779,6 +841,32 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
       end do
 
+      ! Experimental flexible topology: rotors added by the connection file.
+      ! Hub, nacelle and blade roots are all placed at the position on the instance line, with identity orientation,
+      ! and the blade sections are used in their own orientation (lifting-line projection, no rotor plane).
+      do k = 1, nFlexAD
+         iRot = p_FAST%NRotors + k
+         Init%InData_AD%rotors(iRot)%NumBlades = FlexADNumBl(k)
+         call AllocAry(Init%InData_AD%rotors(iRot)%BladeRootPosition,       3, FlexADNumBl(k), 'BladeRootPosition', ErrStat2, ErrMsg2); if (Failed()) return
+         call AllocAry(Init%InData_AD%rotors(iRot)%BladeRootOrientation, 3, 3, FlexADNumBl(k), 'BladeRootOrientation', ErrStat2, ErrMsg2); if (Failed()) return
+         Init%InData_AD%rotors(iRot)%RotSpeed           = 0.0_ReKi
+         Init%InData_AD%rotors(iRot)%MirrorRotor        = .false.
+         Init%InData_AD%rotors(iRot)%HubPosition        = FlexADPos(:, k)
+         Init%InData_AD%rotors(iRot)%NacellePosition    = FlexADPos(:, k)
+         Init%InData_AD%rotors(iRot)%HubOrientation     = 0.0_R8Ki
+         Init%InData_AD%rotors(iRot)%NacelleOrientation = 0.0_R8Ki
+         Init%InData_AD%rotors(iRot)%BladeRootOrientation = 0.0_R8Ki
+         do i = 1, 3
+            Init%InData_AD%rotors(iRot)%HubOrientation(i, i)     = 1.0_R8Ki
+            Init%InData_AD%rotors(iRot)%NacelleOrientation(i, i) = 1.0_R8Ki
+            Init%InData_AD%rotors(iRot)%BladeRootOrientation(i, i, :) = 1.0_R8Ki
+         end do
+         do j = 1, FlexADNumBl(k)
+            Init%InData_AD%rotors(iRot)%BladeRootPosition(:, j) = FlexADPos(:, k)
+         end do
+         Init%InData_AD%rotors(iRot)%AeroProjMod = APM_LiftingLine
+      end do
+
       ! Call module initialization subroutine to initialize all rotors
       dt_module = p_FAST%DT
       CALL AD_Init(Init%InData_AD, AD%Input(INPUT_CURR), AD%p, AD%x(STATE_CURR), AD%xd(STATE_CURR), AD%z(STATE_CURR), &
@@ -786,7 +874,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       if (Failed()) return
 
       ! Loop through rotors and add module for each one
-      do iRot = p_FAST%NRotors, 1, -1
+      do iRot = p_FAST%NRotors + nFlexAD, 1, -1
          CALL MV_AddModule(m_Glue%ModData, Module_AD, 'AD', iRot, dt_module, p_FAST%DT, &
                            Init%OutData_AD%rotors(iRot)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=iRot)
          if (Failed()) return
@@ -1772,6 +1860,78 @@ CONTAINS
       endif
    END SUBROUTINE SetSrvDCableControls
 
+   !> Experimental flexible topology: initial motion of a point at the global reference position Pos that moves rigidly
+   !! with the port named by Parent. The point has identity reference orientation. Only ElastoDyn point ports are supported.
+   SUBROUTINE FlexTopo_ParentMotion(Parent, Pos, Disp, Ori, Vel, ErrStat3, ErrMsg3)
+      CHARACTER(*),   INTENT(IN   ) :: Parent      !< Source port, e.g. "ED1.Platform"
+      REAL(ReKi),     INTENT(IN   ) :: Pos(3)      !< Global reference position of the point
+      REAL(R8Ki),     INTENT(  OUT) :: Disp(3)     !< Initial displacement
+      REAL(R8Ki),     INTENT(  OUT) :: Ori(3,3)    !< Initial orientation (direction cosine matrix, global to local)
+      REAL(R8Ki),     INTENT(  OUT) :: Vel(6)      !< Initial translational and rotational velocity
+      INTEGER(IntKi), INTENT(  OUT) :: ErrStat3
+      CHARACTER(*),   INTENT(  OUT) :: ErrMsg3
+
+      CHARACTER(64)                 :: Abbr, PortName
+      INTEGER(IntKi)                :: Ins, Idx
+      REAL(R8Ki)                    :: RefPosP(3), RefOriP(3,3), DispP(3), OriP(3,3), VelP(3), OmgP(3)
+      REAL(R8Ki)                    :: R(3,3), r0(3), rr(3)
+
+      Disp = 0.0_R8Ki; Vel = 0.0_R8Ki; Ori = 0.0_R8Ki
+      Ori(1,1) = 1.0_R8Ki; Ori(2,2) = 1.0_R8Ki; Ori(3,3) = 1.0_R8Ki
+
+      IF (LEN_TRIM(Parent) == 0) THEN
+         ErrStat3 = ErrID_Fatal
+         ErrMsg3  = 'Flexible topology: a new BeamDyn instance has no connection into its Root port'
+         RETURN
+      END IF
+
+      CALL FlexTopo_ParseSpec(Parent, Abbr, Ins, PortName, Idx, ErrStat3, ErrMsg3)
+      IF (ErrStat3 >= AbortErrLev) RETURN
+
+      IF (TRIM(Abbr) /= 'ED' .OR. Ins < 1 .OR. Ins > p_FAST%NRotors) THEN
+         ErrStat3 = ErrID_Fatal
+         ErrMsg3  = 'Flexible topology: a new instance can only be initialized from an ElastoDyn port, not from "'//TRIM(Parent)//'"'
+         RETURN
+      END IF
+
+      SELECT CASE (TRIM(PortName))
+      CASE ('PLATFORM')
+         CALL FlexTopo_GetPoint(ED%y(Ins)%PlatformPtMesh, RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      CASE ('NACELLE')
+         CALL FlexTopo_GetPoint(ED%y(Ins)%NacelleMotion, RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      CASE ('HUB')
+         CALL FlexTopo_GetPoint(ED%y(Ins)%HubPtMotion, RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      CASE ('BLADEROOT')
+         CALL FlexTopo_GetPoint(ED%y(Ins)%BladeRootMotion(Idx), RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      CASE DEFAULT
+         ErrStat3 = ErrID_Fatal
+         ErrMsg3  = 'Flexible topology: port "'//TRIM(Parent)//'" is not a point port that a new instance can be initialized from'
+         RETURN
+      END SELECT
+
+      ! Rotation of the parent from its reference to its current orientation, and the rigid arm to the point
+      R  = MATMUL(TRANSPOSE(OriP), RefOriP)
+      r0 = REAL(Pos, R8Ki) - RefPosP
+      rr = MATMUL(R, r0)
+
+      Disp     = DispP + rr - r0
+      Ori      = TRANSPOSE(R)
+      Vel(1:3) = VelP + cross_product(OmgP, rr)
+      Vel(4:6) = OmgP
+
+   END SUBROUTINE FlexTopo_ParentMotion
+
+   SUBROUTINE FlexTopo_GetPoint(Mesh, RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      TYPE(MeshType), INTENT(IN   ) :: Mesh
+      REAL(R8Ki),     INTENT(  OUT) :: RefPosP(3), RefOriP(3,3), DispP(3), OriP(3,3), VelP(3), OmgP(3)
+      RefPosP = Mesh%Position(:,1)
+      RefOriP = Mesh%RefOrientation(:,:,1)
+      DispP   = Mesh%TranslationDisp(:,1)
+      OriP    = Mesh%Orientation(:,:,1)
+      VelP    = Mesh%TranslationVel(:,1)
+      OmgP    = Mesh%RotationVel(:,1)
+   END SUBROUTINE FlexTopo_GetPoint
+
 END SUBROUTINE FAST_InitializeAll
 
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -2461,7 +2621,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       end do
    end if
    if (allocated(Init%OutData_AD%rotors)) then
-      do i = 1, p_FAST%NRotors
+      do i = 1, size(Init%OutData_AD%rotors)
          if (allocated(Init%OutData_AD%rotors(i)%WriteOutputHdr)) y_FAST%numOuts(Module_AD)  = y_FAST%numOuts(Module_AD) + size(Init%OutData_AD%rotors(i)%WriteOutputHdr)
       end do
    endif
@@ -2607,14 +2767,24 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
             end do
          end do
       end do
+      ! Experimental flexible topology: BeamDyn instances that are not rotor blades
+      do k = k + 1, p_FAST%NumBD
+         if (.not. allocated(Init%OutData_BD(k)%WriteOutputHdr)) cycle
+         prefix = 'X'//Num2LStr(k)
+         do j = 1, size(Init%OutData_BD(k)%WriteOutputHdr)
+            y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_BD(k)%WriteOutputHdr(j)
+            y_FAST%ChannelUnits(indxNext) = Init%OutData_BD(k)%WriteOutputUnt(j)
+            indxNext = indxNext + 1
+         end do
+      end do
    end if
 
    ! AeroDyn
    if (y_FAST%numOuts(Module_AD) > 0) then
       prefix = ''
-      do iRot = 1, p_FAST%NRotors
+      do iRot = 1, size(Init%OutData_AD%rotors)
          if (.not. allocated(Init%OutData_AD%rotors(iRot)%WriteOutputHdr)) cycle
-         if (p_FAST%NRotors > 1) prefix = 'R'//Num2LStr(iRot)
+         if (p_FAST%NRotors > 1 .or. iRot > p_FAST%NRotors) prefix = 'R'//Num2LStr(iRot)
          do i = 1, size(Init%OutData_AD%rotors(iRot)%WriteOutputHdr)
             y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_AD%rotors(iRot)%WriteOutputHdr(i)
             y_FAST%ChannelUnits(indxNext) = Init%OutData_AD%rotors(iRot)%WriteOutputUnt(i)
@@ -5834,7 +6004,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
       end if
 
       if (y_FAST%numOuts(Module_AD) > 0) then
-         do i = 1, p_FAST%NRotors
+         do i = 1, size(y_AD%Rotors)
             if (.not. allocated(y_AD%Rotors(i)%WriteOutput)) cycle
             IndexLast = IndexNext + size(y_AD%Rotors(i)%WriteOutput) - 1
             OutputAry(IndexNext:IndexLast) = y_AD%Rotors(i)%WriteOutput

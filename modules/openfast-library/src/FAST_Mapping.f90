@@ -35,6 +35,7 @@ public :: FAST_ResetRemapFlags
 public :: FAST_InputSolve
 public :: FAST_ResetMappingReady
 public :: FAST_InputFieldName, FAST_OutputFieldName
+public :: FlexTopo_ReadInstances, FlexTopo_ParseSpec
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -697,6 +698,7 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
          Line = adjustl(Line)
          if (len_trim(Line) == 0) cycle
          if (index('!#-=', Line(1:1)) > 0) cycle
+         if (FlexTopo_IsInstanceLine(Line)) cycle
          k = index(Line, '->')
          if (k == 0) then
             call SetErrStat(ErrID_Fatal, 'Line without "->" in '//trim(FileName)//': '//trim(Line), ErrStat, ErrMsg, RoutineName)
@@ -737,32 +739,42 @@ subroutine FlexTopo_ReadTable(FileName, Mods, Active, Conn, ModIDs, ErrStat, Err
    end if
 end subroutine
 
-!> Split a port specification such as "ED1.BladeRoot(2)" into module index, instance, port name and port index
-subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, ErrMsg)
+!> True for a line that declares a new module instance ("new BD4 ...")
+logical function FlexTopo_IsInstanceLine(Line)
+   character(*), intent(in)   :: Line
+   character(4)               :: Word
+   Word = adjustl(Line)
+   call Conv2UC(Word)
+   FlexTopo_IsInstanceLine = Word == 'NEW '
+end function
+
+!> Split a port specification such as "ED1.BladeRoot(2)" into module abbreviation, instance, port name and port index.
+!! A specification without a port, such as "BD4", is accepted and returns a blank port name.
+subroutine FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
    character(*), intent(in)         :: Spec
-   type(ModDataType), intent(in)    :: Mods(:)
-   integer(IntKi), intent(out)      :: iMod
+   character(*), intent(out)        :: Abbr        !< upper case
    integer(IntKi), intent(out)      :: Ins
-   character(*), intent(out)        :: PortName
+   character(*), intent(out)        :: PortName    !< upper case
    integer(IntKi), intent(out)      :: Idx
    integer(IntKi), intent(out)      :: ErrStat
    character(*), intent(out)        :: ErrMsg
 
-   character(*), parameter    :: RoutineName = 'FlexTopo_ParsePort'
-   character(64)              :: ModPart, PortPart, Abbr, ModAbbr
-   integer(IntKi)             :: k, i, ios
+   character(*), parameter    :: RoutineName = 'FlexTopo_ParseSpec'
+   character(64)              :: ModPart, PortPart
+   integer(IntKi)             :: k, ios
 
    ErrStat = ErrID_None
    ErrMsg = ''
-   iMod = 0; Ins = 1; Idx = 1; PortName = ''
+   Ins = 1; Idx = 1; PortName = ''; Abbr = ''
 
    k = index(Spec, '.')
-   if (k <= 1) then
-      call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'" must be written Module.Port', ErrStat, ErrMsg, RoutineName)
-      return
+   if (k == 0) then
+      ModPart = adjustl(Spec)
+      PortPart = ''
+   else
+      ModPart = adjustl(Spec(:k - 1))
+      PortPart = adjustl(Spec(k + 1:))
    end if
-   ModPart = adjustl(Spec(:k - 1))
-   PortPart = adjustl(Spec(k + 1:))
 
    ! Module abbreviation followed by an optional instance number, e.g. BD2 or BD(2)
    k = scan(ModPart, '0123456789(')
@@ -772,7 +784,7 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
       call StripParens(ModPart)
       read(ModPart, *, iostat=ios) Ins
       if (ios /= 0) then
-         call SetErrStat(ErrID_Fatal, 'Invalid module instance in port "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
+         call SetErrStat(ErrID_Fatal, 'Invalid module instance in "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
          return
       end if
    else
@@ -787,7 +799,7 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
       call StripParens(PortPart)
       read(PortPart, *, iostat=ios) Idx
       if (ios /= 0) then
-         call SetErrStat(ErrID_Fatal, 'Invalid port index in port "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
+         call SetErrStat(ErrID_Fatal, 'Invalid port index in "'//trim(Spec)//'"', ErrStat, ErrMsg, RoutineName)
          return
       end if
    else
@@ -795,18 +807,6 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
    end if
    call Conv2UC(PortName)
    call Conv2UC(Abbr)
-
-   ! Find the module instance
-   do i = 1, size(Mods)
-      ModAbbr = Mods(i)%Abbr
-      call Conv2UC(ModAbbr)
-      if (trim(ModAbbr) == trim(Abbr) .and. Mods(i)%Ins == Ins) then
-         iMod = i
-         exit
-      end if
-   end do
-   if (iMod == 0) call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": this model has no module instance '// &
-                                  trim(Abbr)//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
 
 contains
    subroutine StripParens(Str)
@@ -817,6 +817,148 @@ contains
       end do
       Str = adjustl(Str)
    end subroutine
+end subroutine
+
+!> Find the module instance and port named by a port specification
+subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, ErrMsg)
+   character(*), intent(in)         :: Spec
+   type(ModDataType), intent(in)    :: Mods(:)
+   integer(IntKi), intent(out)      :: iMod
+   integer(IntKi), intent(out)      :: Ins
+   character(*), intent(out)        :: PortName
+   integer(IntKi), intent(out)      :: Idx
+   integer(IntKi), intent(out)      :: ErrStat
+   character(*), intent(out)        :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_ParsePort'
+   character(64)              :: Abbr, ModAbbr
+   integer(IntKi)             :: i
+
+   iMod = 0
+   call FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   if (len_trim(PortName) == 0) then
+      call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'" must be written Module.Port', ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+
+   do i = 1, size(Mods)
+      ModAbbr = Mods(i)%Abbr
+      call Conv2UC(ModAbbr)
+      if (trim(ModAbbr) == trim(Abbr) .and. Mods(i)%Ins == Ins) then
+         iMod = i
+         exit
+      end if
+   end do
+   if (iMod == 0) call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": this model has no module instance '// &
+                                  trim(Abbr)//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
+end subroutine
+
+!> Read the module instances that the file <OutFileRoot>.flex adds to those created from the primary input file:
+!!
+!!     new BD4  "Mast_BeamDyn.dat"  at  0 100 0      a BeamDyn instance with its root at this global position
+!!     new AD2  blades 1            at  0 100 0      an AeroDyn rotor with this many blades and its hub at this position
+!!
+!! New instances have identity reference orientation. Parent(i) is the source port of the connection whose destination
+!! is the root of new BeamDyn instance i; the instance takes its initial motion from that port.
+subroutine FlexTopo_ReadInstances(FileName, nBD, BDIns, BDFile, BDPos, BDParent, nAD, ADIns, ADNumBl, ADPos, ErrStat, ErrMsg)
+   character(*), intent(in)         :: FileName
+   integer(IntKi), intent(out)      :: nBD, nAD
+   integer(IntKi), intent(out)      :: BDIns(:), ADIns(:)
+   character(*), intent(out)        :: BDFile(:)
+   real(ReKi), intent(out)          :: BDPos(:,:), ADPos(:,:)
+   character(*), intent(out)        :: BDParent(:)
+   integer(IntKi), intent(out)      :: ADNumBl(:)
+   integer(IntKi), intent(out)      :: ErrStat
+   character(*), intent(out)        :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_ReadInstances'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: Un, ios, k, i, Ins, Idx, iPass
+   character(1024)            :: Line, Rest, PriPath
+   character(64)              :: Name, Abbr, PortName, W1, W2, Src, Dst
+   logical                    :: Exists
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   nBD = 0; nAD = 0
+   BDParent = ''
+
+   inquire(file=FileName, exist=Exists)
+   if (.not. Exists) return
+   call GetPath(FileName, PriPath)
+
+   call GetNewUnit(Un, ErrStat2, ErrMsg2)
+   call OpenFInpFile(Un, FileName, ErrStat2, ErrMsg2)
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (ErrStat >= AbortErrLev) return
+
+   ! Pass 1: instance lines. Pass 2: connections into the roots of the new BeamDyn instances.
+   do iPass = 1, 2
+      rewind(Un)
+      do
+         read(Un, '(A)', iostat=ios) Line
+         if (ios /= 0) exit
+         Line = adjustl(Line)
+         if (len_trim(Line) == 0) cycle
+         if (index('!#-=', Line(1:1)) > 0) cycle
+         k = index(Line, '!')
+         if (k > 0) Line(k:) = ''
+
+         if (iPass == 1 .and. FlexTopo_IsInstanceLine(Line)) then
+
+            Rest = adjustl(Line(4:))
+            read(Rest, *, iostat=ios) Name
+            call FlexTopo_ParseSpec(Name, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) exit
+
+            select case (trim(Abbr))
+            case ('BD')
+               nBD = nBD + 1
+               if (nBD > size(BDIns)) then
+                  call SetErrStat(ErrID_Fatal, 'Too many new BeamDyn instances', ErrStat, ErrMsg, RoutineName); exit
+               end if
+               BDIns(nBD) = Ins
+               read(Rest, *, iostat=ios) Name, BDFile(nBD), W1, BDPos(:, nBD)
+               if (ios == 0 .and. PathIsRelative(BDFile(nBD))) BDFile(nBD) = trim(PriPath)//trim(BDFile(nBD))
+            case ('AD')
+               nAD = nAD + 1
+               if (nAD > size(ADIns)) then
+                  call SetErrStat(ErrID_Fatal, 'Too many new AeroDyn rotors', ErrStat, ErrMsg, RoutineName); exit
+               end if
+               ADIns(nAD) = Ins
+               read(Rest, *, iostat=ios) Name, W1, ADNumBl(nAD), W2, ADPos(:, nAD)
+            case default
+               call SetErrStat(ErrID_Fatal, 'New instances of module "'//trim(Abbr)//'" are not supported: '//trim(Line), &
+                               ErrStat, ErrMsg, RoutineName)
+               exit
+            end select
+            if (ios /= 0) then
+               call SetErrStat(ErrID_Fatal, 'Cannot read the instance line: '//trim(Line), ErrStat, ErrMsg, RoutineName)
+               exit
+            end if
+
+         else if (iPass == 2 .and. .not. FlexTopo_IsInstanceLine(Line)) then
+
+            k = index(Line, '->')
+            if (k == 0) cycle
+            Src = adjustl(Line(:k - 1))
+            Dst = adjustl(Line(k + 2:))
+            call FlexTopo_ParseSpec(Dst, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            if (ErrStat2 >= AbortErrLev) cycle
+            if (trim(Abbr) == 'BD' .and. trim(PortName) == 'ROOT') then
+               do i = 1, nBD
+                  if (BDIns(i) == Ins) BDParent(i) = Src
+               end do
+            end if
+
+         end if
+      end do
+      if (ErrStat >= AbortErrLev) exit
+   end do
+   close(Un)
 end subroutine
 
 !> Port registry: the meshes behind each named port of each module.
