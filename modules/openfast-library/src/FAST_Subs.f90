@@ -29,9 +29,10 @@ MODULE FAST_Subs
    use FAST_Funcs
    use FAST_Solver
    use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ReadInstances, FlexTopo_ParseSpec, &
-                           FlexFree, FlexNumInst, FlexInst, FlexMaxInst, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
+                           FlexNumInst, FlexInst, FlexMaxInst, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
-                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot
+                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot, &
+                           InputFormat, InputFormat_Standard, InputFormat_FreeForm
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
    use BeamDyn, only: BD_Init
@@ -90,7 +91,7 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
    if(ErrStat >= AbortErrLev) return
 
    ! Free-form primary input file: pass the initial motion through the model along the connections
-   if (FlexFree) then
+   if (InputFormat == InputFormat_FreeForm) then
       call FAST_FlexInitMotion(t_initial, Turbine, ErrStat, ErrMsg)
       if(ErrStat >= AbortErrLev) return
    end if
@@ -274,7 +275,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    REAL(R8Ki)                              :: theta(3)            ! angles for hub orientation matrix for aeromaps
 
-   ! Experimental flexible topology (FlexModExp): instances added by the file <OutFileRoot>.flex
+   ! Experimental flexible topology: instances added by the file <OutFileRoot>.flex
    INTEGER(IntKi), PARAMETER               :: MaxFlex = 16
    INTEGER(IntKi)                          :: nFlexBD, nFlexAD
    INTEGER(IntKi)                          :: FlexBDIns(MaxFlex), FlexADIns(MaxFlex), FlexADNumBl(MaxFlex)
@@ -419,7 +420,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    ! Initialize ElastoDyn/SED (must be done first)
    !----------------------------------------------------------------------------
 
-   if (FlexFree) then
+   if (InputFormat == InputFormat_FreeForm) then
       ! Experimental free-form input file: module instances in the order given by the connection table
       call FlexInitModules()
       if (ErrStat >= AbortErrLev) return
@@ -1973,7 +1974,7 @@ CONTAINS
    END SUBROUTINE SetSrvDCableControls
 
    !-------------------------------------------------------------------------------------------------------------------------------
-   !> Experimental free-form input file (FlexModExp): initialize the module instances of the module table, in the order given
+   !> Experimental free-form input file: initialize the module instances of the module table, in the order given
    !! by the connection table and the fixed rules (FlexTopo_InitOrder). Each instance takes the reference pose and the
    !! initial motion of its ports from the source port it is connected to. The module switches (Comp*) are not used.
    SUBROUTINE FlexInitModules()
@@ -4506,7 +4507,8 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    LOGICAL                       :: TabDelim                                  ! Determines if text output should be delimited by tabs (true) or space (false)
    CHARACTER(ErrMsgLen)          :: ErrMsg2                                   ! Temporary Error message
    CHARACTER(1024)               :: PriPath                                   ! Path name of the primary file
-   CHARACTER(1024)               :: FlexLine                                  ! Line 3 of the file (free-form format switch)
+   CHARACTER(1024)               :: InputFormatLine                         ! Line 3 of the file: the InputFormat line
+   CHARACTER(64)                 :: InputFormatWords(2)                     ! First two words of the InputFormat line
 
    CHARACTER(10)                 :: AbortLevel                                ! String that indicates which error level should be used to abort the program: WARNING, SEVERE, or FATAL
    CHARACTER(30)                 :: Line                                      ! string for default entry in input file
@@ -4551,22 +4553,38 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
 
       !---------------------- SIMULATION CONTROL --------------------------------------
 
-         ! Experimental free-form format (FlexModExp): an optional line "FreeForm  InputFormat" before this section
-      READ (UnIn, '(A)', IOSTAT=ErrStat2) FlexLine
+         ! InputFormat - Format of this file (switch) {Standard: module switches and input files; FreeForm (experimental):
+         ! module and connection tables}. The line is required and comes before the first section.
+      READ (UnIn, '(A)', IOSTAT=ErrStat2) InputFormatLine
       IF (ErrStat2 /= 0) THEN
          CALL SetErrStat( ErrID_Fatal, 'Error reading line 3 of "'//TRIM(InputFile)//'".', ErrStat, ErrMsg, RoutineName )
          call cleanup()
          RETURN
       END IF
-      IF (UnEc > 0) WRITE (UnEc, '(A)') TRIM(FlexLine)
-      CALL Conv2UC(FlexLine)
-      IF (INDEX(FlexLine, 'INPUTFORMAT') > 0) THEN
-         FlexFree = INDEX(ADJUSTL(FlexLine), 'FREE') == 1
-         CALL ReadCom( UnIn, InputFile, 'Section Header: Simulation Control', ErrStat2, ErrMsg2, UnEc )
-         if (Failed()) return
-      ELSE
-         FlexFree = .FALSE.
+      IF (UnEc > 0) WRITE (UnEc, '(A)') TRIM(InputFormatLine)
+      CALL Conv2UC(InputFormatLine)
+      InputFormatWords = ''
+      CALL GetWords(InputFormatLine, InputFormatWords, 2)
+      IF (TRIM(InputFormatWords(2)) /= 'INPUTFORMAT') THEN
+         CALL SetErrStat( ErrID_Fatal, 'Line 3 of "'//TRIM(InputFile)//'" must be the InputFormat line: '// &
+                          '"Standard  InputFormat" or "FreeForm  InputFormat".', ErrStat, ErrMsg, RoutineName )
+         call cleanup()
+         RETURN
       END IF
+      SELECT CASE (TRIM(InputFormatWords(1)))
+      CASE ('STANDARD')
+         InputFormat = InputFormat_Standard
+      CASE ('FREEFORM')
+         InputFormat = InputFormat_FreeForm
+      CASE DEFAULT
+         CALL SetErrStat( ErrID_Fatal, 'InputFormat on line 3 of "'//TRIM(InputFile)//'" must be Standard or FreeForm.', &
+                          ErrStat, ErrMsg, RoutineName )
+         call cleanup()
+         RETURN
+      END SELECT
+
+      CALL ReadCom( UnIn, InputFile, 'Section Header: Simulation Control', ErrStat2, ErrMsg2, UnEc )
+      if (Failed()) return
 
          ! Echo - Echo input data to <RootName>.ech (flag):
       CALL ReadVar( UnIn, InputFile, Echo, "Echo", "Echo input data to <RootName>.ech (flag)", ErrStat2, ErrMsg2, UnEc)
@@ -4691,7 +4709,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    CALL ReadCom( UnIn, InputFile, 'Section Header: Feature Switches and Flags', ErrStat2, ErrMsg2, UnEc )
    if (Failed()) return
 
-   IF (.NOT. FlexFree) THEN
+   IF (InputFormat /= InputFormat_FreeForm) THEN
       ! NRotors - Number of rotors in turbine
    CALL ReadVar( UnIn, InputFile, p%NRotors, "NRotors", "Number of rotors on turbine (-)", ErrStat2, ErrMsg2, UnEc)
    if (Failed()) return
@@ -4880,7 +4898,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    CALL ReadVar( UnIn, InputFile, p%MHK, "MHK", "MHK turbine type (switch) {0=Not an MHK turbine; 1=Fixed MHK turbine; 2=Floating MHK turbine}", ErrStat2, ErrMsg2, UnEc)
          if (Failed()) return
 
-   IF (.NOT. FlexFree) THEN
+   IF (InputFormat /= InputFormat_FreeForm) THEN
       ! Allocate array of rotor mirror flags
    call AllocAry(p%MirrorRotor, p%NRotors, "p%MirrorRotor", ErrStat2, ErrMsg2); if (Failed()) return
 
@@ -4933,7 +4951,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
 
    !---------------------- INPUT FILES ---------------------------------------------
 
-   IF (.NOT. FlexFree) THEN
+   IF (InputFormat /= InputFormat_FreeForm) THEN
       ! Allocate file path arrays that depend on number of rotors (at least one: the first set is always read,
       ! and with NRotors = 0 EDFile(1) holds the RigidDyn input file)
    call AllocAry(p%EDFile, max(1, p%NRotors), "p%EDFile", ErrStat2, ErrMsg2); if (Failed()) return
@@ -5552,7 +5570,7 @@ SUBROUTINE FAST_ReadSteadyStateFile( InputFile, p, m_FAST, ErrStat, ErrMsg )
    p%CompSub = Module_NONE
    p%CompMooring = Module_NONE
    p%CompIce = Module_NONE
-   if (FlexFree) call FlexTopo_KeepTypes([Module_ED, Module_BD, Module_AD])
+   if (InputFormat == InputFormat_FreeForm) call FlexTopo_KeepTypes([Module_ED, Module_BD, Module_AD])
    if ( p%CompAero /= Module_AD) then
       p%CompAero = Module_AD
       call WrScr('Warning: AeroDyn must be used for generating AeroMaps. Check that variable "AeroFile" is set properly in the OpenFAST input file.')

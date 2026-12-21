@@ -41,7 +41,7 @@ public :: FlexTopo_ReadInstances, FlexTopo_ParseSpec
 ! routines run for a pair of modules that the connection table wires; their variable and custom mappings are still created.
 logical, save :: FlexSuppressMesh = .false.
 
-! Experimental free-form primary input file (FlexModExp): the module instances and the connection table are read from the
+! Experimental free-form primary input file: the module instances and the connection table are read from the
 ! primary input file; the module switches (Comp*) are not read. Single turbine only (module-level storage).
 integer(IntKi), parameter, public   :: FlexMaxInst = 64        !< Maximum number of module instances
 integer(IntKi), parameter, public   :: FlexMaxOpt = 12         !< Maximum number of option words on an instance row
@@ -53,10 +53,12 @@ type, public :: FlexInstType
    integer(IntKi)    :: nOpt = 0                               !< Number of option words
    character(64)     :: Opt(FlexMaxOpt) = ''                   !< Option words
 end type
-logical, save, public               :: FlexFree = .false.      !< The primary input file is in the free-form format
+integer(IntKi), parameter, public   :: InputFormat_Standard = 1   !< Primary input file with module switches and module input files
+integer(IntKi), parameter, public   :: InputFormat_FreeForm = 2   !< Primary input file with a module table and a connection table
+integer(IntKi), save, public        :: InputFormat = InputFormat_Standard   !< Format of the primary input file (InputFormat_*)
 integer(IntKi), save, public        :: FlexNumInst = 0         !< Number of module instances
 type(FlexInstType), save, public    :: FlexInst(FlexMaxInst)   !< Module instances, in the order of the table
-character(128), allocatable, save   :: FlexFreeConn(:,:)       !< (3, n): source port, destination port, kind (canonical names)
+character(128), allocatable, save   :: FreeFormConn(:,:)       !< (3, n): source port, destination port, kind (canonical names)
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
 public :: FlexTopo_OptRot, FlexTopo_MotionOrder
@@ -416,7 +418,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    integer(IntKi)                   :: iMap, ModIns, iModIn, iModSrc, iModDst
    type(MappingType), allocatable   :: MappingsTmp(:)
    integer(IntKi), parameter        :: MappingTypeOrder(*) = [Map_MotionMesh, Map_LoadMesh, Map_Variable, Map_Custom]
-   ! Experimental flexible topology (FlexModExp): connection table read from <OutFileRoot>.flex
+   ! Experimental flexible topology: connection table read from <OutFileRoot>.flex
    character(128), allocatable      :: FlexConn(:,:)     ! (3, number of connections): source port, destination port, kind
    integer(IntKi), allocatable      :: FlexModIDs(:)     ! IDs of the modules wired by the connection table
    logical                          :: FlexActive
@@ -436,7 +438,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    end if
 
    ! Experimental flexible topology: read the connection table, if there is one
-   if (FlexFree) then
+   if (InputFormat == InputFormat_FreeForm) then
       call FlexTopo_UseFstTable(Mods, Turbine%p_FAST%CompAeroMaps, FlexActive, FlexConn, FlexModIDs)
       ErrStat2 = ErrID_None
       ErrMsg2 = ''
@@ -827,8 +829,8 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
       call SetErrStat(ErrID_Fatal, 'NumConnections must not be negative', ErrStat, ErrMsg, RoutineName)
       return
    end if
-   if (allocated(FlexFreeConn)) deallocate (FlexFreeConn)
-   allocate (FlexFreeConn(3, nConn))
+   if (allocated(FreeFormConn)) deallocate (FreeFormConn)
+   allocate (FreeFormConn(3, nConn))
    do i = 1, nConn
       read (UnIn, '(A)', iostat=ios) Line
       if (ios /= 0) then
@@ -846,10 +848,10 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
                          ErrStat, ErrMsg, RoutineName)
          return
       end if
-      FlexFreeConn(1, i) = FlexTopo_Canon(adjustl(Line(:k - 1)))
-      FlexFreeConn(2, i) = FlexTopo_Canon(adjustl(Line(k + 2:)))
-      FlexFreeConn(3, i) = ''
-      if (LoadOnly) FlexFreeConn(3, i) = 'LOAD'
+      FreeFormConn(1, i) = FlexTopo_Canon(adjustl(Line(:k - 1)))
+      FreeFormConn(2, i) = FlexTopo_Canon(adjustl(Line(k + 2:)))
+      FreeFormConn(3, i) = ''
+      if (LoadOnly) FreeFormConn(3, i) = 'LOAD'
    end do
 
    call WrScr('')
@@ -947,11 +949,11 @@ subroutine FlexTopo_ConnSrc(Dst, Src, Found)
    integer(IntKi)             :: i
    Found = .false.
    Src = ''
-   if (.not. allocated(FlexFreeConn)) return
-   do i = 1, size(FlexFreeConn, 2)
-      if (trim(FlexFreeConn(3, i)) == 'LOAD') cycle
-      if (FlexTopo_Norm(FlexFreeConn(2, i)) == FlexTopo_Norm(Dst)) then
-         Src = FlexFreeConn(1, i)
+   if (.not. allocated(FreeFormConn)) return
+   do i = 1, size(FreeFormConn, 2)
+      if (trim(FreeFormConn(3, i)) == 'LOAD') cycle
+      if (FlexTopo_Norm(FreeFormConn(2, i)) == FlexTopo_Norm(Dst)) then
+         Src = FreeFormConn(1, i)
          Found = .true.
          return
       end if
@@ -964,13 +966,13 @@ logical function FlexTopo_HasConn(SrcPrefix, DstPrefix) result(Has)
    integer(IntKi)             :: i
    character(128)             :: S, D, SP, DP
    Has = .false.
-   if (.not. allocated(FlexFreeConn)) return
+   if (.not. allocated(FreeFormConn)) return
    SP = FlexTopo_Norm(SrcPrefix)
    DP = FlexTopo_Norm(DstPrefix)
-   do i = 1, size(FlexFreeConn, 2)
-      if (trim(FlexFreeConn(3, i)) == 'LOAD') cycle
-      S = FlexTopo_Norm(FlexFreeConn(1, i))
-      D = FlexTopo_Norm(FlexFreeConn(2, i))
+   do i = 1, size(FreeFormConn, 2)
+      if (trim(FreeFormConn(3, i)) == 'LOAD') cycle
+      S = FlexTopo_Norm(FreeFormConn(1, i))
+      D = FlexTopo_Norm(FreeFormConn(2, i))
       if (index(S, trim(SP)) == 1 .and. index(D, trim(DP)) == 1) then
          Has = .true.
          return
@@ -1136,15 +1138,15 @@ subroutine FlexTopo_MotionOrder(Mods, Order, IsSrc, IsDst, ErrStat, ErrMsg)
    Before = .false.
    Order = 0
    nOrder = 0
-   if (.not. allocated(FlexFreeConn)) then
+   if (.not. allocated(FreeFormConn)) then
       Order = Order(1:0)
       return
    end if
 
-   do k = 1, size(FlexFreeConn, 2)
-      if (trim(FlexFreeConn(3, k)) == 'LOAD') cycle
+   do k = 1, size(FreeFormConn, 2)
+      if (trim(FreeFormConn(3, k)) == 'LOAD') cycle
       do i = 1, 2
-         call FlexTopo_ParsePort(FlexFreeConn(i, k), Mods, iEnd(i), Ins, PortName, Idx, ErrStat2, ErrMsg2)
+         call FlexTopo_ParsePort(FreeFormConn(i, k), Mods, iEnd(i), Ins, PortName, Idx, ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
       end do
@@ -1238,20 +1240,20 @@ subroutine FlexTopo_KeepTypes(ModIDs)
    character(128)             :: Abbr, PortName
    logical                    :: Keep
 
-   if (allocated(FlexFreeConn)) then
+   if (allocated(FreeFormConn)) then
       n = 0
-      do k = 1, size(FlexFreeConn, 2)
+      do k = 1, size(FreeFormConn, 2)
          Keep = .true.
          do i = 1, 2
-            call FlexTopo_ParseSpec(FlexFreeConn(i, k), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            call FlexTopo_ParseSpec(FreeFormConn(i, k), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
             if (ErrStat2 >= AbortErrLev) cycle     ! reported later, when the connection is used
             if (.not. any([(FlexTopo_Norm(FlexTopo_Abbr(ModIDs(j))) == FlexTopo_Norm(Abbr), j=1, size(ModIDs))])) Keep = .false.
          end do
          if (.not. Keep) cycle
          n = n + 1
-         FlexFreeConn(:, n) = FlexFreeConn(:, k)
+         FreeFormConn(:, n) = FreeFormConn(:, k)
       end do
-      FlexFreeConn = FlexFreeConn(:, 1:n)
+      FreeFormConn = FreeFormConn(:, 1:n)
    end if
 
    n = 0
@@ -1273,16 +1275,16 @@ subroutine FlexTopo_UseFstTable(Mods, AeroMaps, Active, Conn, ModIDs)
    character(128)                               :: Dst
 
    Active = .true.
-   if (allocated(FlexFreeConn)) then
-      allocate (Conn(3, size(FlexFreeConn, 2)))
+   if (allocated(FreeFormConn)) then
+      allocate (Conn(3, size(FreeFormConn, 2)))
       n = 0
-      do i = 1, size(FlexFreeConn, 2)
+      do i = 1, size(FreeFormConn, 2)
          if (AeroMaps) then      ! as the wiring rules do: only the first blade is solved, the rest of the model is at rest
-            Dst = FlexTopo_Norm(FlexFreeConn(2, i))
+            Dst = FlexTopo_Norm(FreeFormConn(2, i))
             if (trim(Dst) /= 'AD1.BLADE(1)' .and. trim(Dst) /= 'BD1.ROOT') cycle
          end if
          n = n + 1
-         Conn(:, n) = FlexFreeConn(:, i)
+         Conn(:, n) = FreeFormConn(:, i)
       end do
       Conn = Conn(:, 1:n)
    else
@@ -1296,7 +1298,7 @@ subroutine FlexTopo_UseFstTable(Mods, AeroMaps, Active, Conn, ModIDs)
 end subroutine
 
 !===================================================================================================================================
-! Experimental flexible module topology (branch FlexModExp). Demonstration only.
+! Experimental flexible module topology. Demonstration only.
 !
 ! A connection table in the file <OutFileRoot>.flex replaces the rule-based wiring between the modules it names.
 ! Each line is one connection between two ports:

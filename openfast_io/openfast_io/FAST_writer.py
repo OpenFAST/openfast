@@ -302,6 +302,7 @@ class InputWriter_OpenFAST(object):
 
         f.write('------- OpenFAST INPUT FILE -------------------------------------------\n')
         f.write('Generated with OpenFAST_IO\n')
+        f.write('{!s:<22} {:<11} {:}'.format('Standard', 'InputFormat', '- Format of this file (switch) {Standard: module switches and input files; FreeForm: module and connection tables}\n'))
         f.write('---------------------- SIMULATION CONTROL --------------------------------------\n')
         f.write('{!s:<22} {:<11} {:}'.format(self.fst_vt['Fst']['Echo'], 'Echo', '- Echo input data to <RootName>.ech (flag)\n'))
         f.write('{:<22} {:<11} {:}'.format('"'+self.fst_vt['Fst']['AbortLevel']+'"', 'AbortLevel', '- Error level when simulation should abort (string) {"WARNING", "SEVERE", "FATAL"}\n'))
