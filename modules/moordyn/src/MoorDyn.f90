@@ -41,6 +41,7 @@ MODULE MoorDyn
 
    PUBLIC :: MD_Init
    PUBLIC :: MD_UpdateStates
+   PUBLIC :: MD_InitStatesFromInput
    PUBLIC :: MD_CalcOutput
    PUBLIC :: MD_CalcContStateDeriv
    PUBLIC :: MD_End
@@ -3286,76 +3287,9 @@ CONTAINS
       ! >>> maybe this should be skipped <<<<
 
       
-       ! Go through free Bodys (including pinned) and write the coordinates to the state vector
-      DO l = 1,p%nFreeBodies
-         CALL Body_Initialize(m%BodyList(m%FreeBodyIs(l)), x%states(m%BodyStateIs1(l) : m%BodyStateIsN(l)), m)
-      END DO
-      
-      ! Set up points, lines, and rods attached to a fixed body
-      DO l = 1,p%nBodies
-         IF (m%BodyList(l)%typeNum == 1) THEN
-            CALL Body_InitializeUnfree(m%BodyList(l), m)
-         ENDIF
-      END DO
-      
-      ! Go through independent (including pinned) Rods and write the coordinates to the state vector
-      DO l = 1,p%nFreeRods
-         CALL Rod_Initialize(m%RodList(m%FreeRodIs(l)), x%states(m%RodStateIs1(l):m%RodStateIsN(l)), m)
-      END DO
-
-      ! Go through independent points (Points) and write the coordinates to the state vector and set positions of attached line ends
-      DO l = 1, p%nFreePoints
-         CALL Point_Initialize(m%PointList(m%FreePointIs(l)), x%states(m%PointStateIs1(l) : m%pointStateIsN(l)), m, p, ErrStat2, ErrMsg2)
+      CALL MD_InitObjectStates(p, x, m, ErrStat2, ErrMsg2)
          CALL CheckError( ErrStat2, ErrMsg2 )
          IF (ErrStat >= AbortErrLev) RETURN
-      END DO
-
-
-      ! Lastly, go through lines and initialize internal node positions using quasi-static model
-      DO l = 1, p%NLines
-
-         N = m%LineList(l)%N ! for convenience
-
-   !      ! set end node positions and velocities from point objects
-   !      m%LineList(l)%r(:,N) = m%PointList(m%LineList(l)%FairPoint)%r
-   !      m%LineList(l)%r(:,0) = m%PointList(m%LineList(l)%AnchPoint)%r
-   !      m%LineList(l)%rd(:,N) = (/ 0.0, 0.0, 0.0 /)  ! set anchor end velocities to zero
-   !      m%LineList(l)%rd(:,0) = (/ 0.0, 0.0, 0.0 /)  ! set fairlead end velocities to zero
-
-         ! set initial line internal node positions using quasi-static model or straight-line interpolation from anchor to fairlead
-         CALL Line_Initialize( m%LineList(l), m%LineTypeList(m%LineList(l)%PropsIdNum), p,  ErrStat2, ErrMsg2)
-            CALL CheckError( ErrStat2, ErrMsg2 )
-            IF (ErrStat >= AbortErrLev) RETURN
-
-         IF (p%nSlips > 0) CALL SlipSupport_InitLineShape(m, p, l)
-
-         IF (wordy > 2) print *, "Line ", l, " with NumSegs =", N
-         IF (wordy > 2) print *, "its states range from index ", m%LineStateIs1(l), " to ", m%LineStateIsN(l)
-
-         ! assign the resulting internal node positions to the integrator initial state vector! (velocities leave at 0)
-         DO I = 1, N-1
-!            print *, "I=", I
-            DO J = 1, 3
-!               print*, J, " ... writing position state to index ", 1*(m%LineStateIs1(l) + 3*N-3 + 3*I-3 + J-1)
-               x%states(m%LineStateIs1(l) + 3*N-3 + 3*I-3 + J-1 ) = m%LineList(l)%r(J,I) ! assign position
-               x%states(m%LineStateIs1(l)         + 3*I-3 + J-1 ) = 0.0_DbKi ! assign velocities (of zero)
-            END DO
-!            print *, m%LineList(l)%r(:,I)
-         END DO
-               
-         ! if using viscoelastic model or Syrope model, initialize the internal states
-         if (m%LineList(l)%ElasticMod == 2 .or. m%LineList(l)%ElasticMod == 4) then
-            do I = 1,N
-               x%states(m%LineStateIs1(l) + 6*N-6 + I-1) = m%LineList(l)%dl_1(I)   ! should be zero
-            end do
-         end if
-         
-
-      END DO    !l = 1, p%NLines
-
-      DO l = 1, p%nSlips
-         IF (m%SlipList(l)%stateIs > 0) x%states(m%SlipList(l)%stateIs) = 0.0_DbKi
-      END DO
 
 
 
@@ -3420,200 +3354,14 @@ CONTAINS
       ! --------------------------------------------------------------------
 
       ! only do this if TMaxIC > 0
-      if (InputFileDat%TMaxIC > 0.0_DbKi) then
-
-         CALL WrScr("   Finalizing initial conditions using dynamic relaxation."//NewLine)  ! newline because next line writes over itself
-         if (p%writeLog > 0) then
-            write(p%UnLog,'(A)') "Finalizing initial conditions using dynamic relaxation."//NewLine
-         end if
-
-         ! boost drag coefficient of each line type  <<<<<<<< does this actually do anything or do lines hold these coefficients???
-         m%IC_gen = .True. ! turn on IC_gen flag. getWaterKin uses this to hold the water still
-                           ! during IC gen when wave-kinematic ramping is active
-
-         DO I = 1, p%nLines
-            m%LineList(I)%Cdn = m%LineList(I)%Cdn * InputFileDat%CdScaleIC
-            m%LineList(I)%Cdt = m%LineList(I)%Cdt * InputFileDat%CdScaleIC 
-         END DO
-
-         DO I = 1, p%nBodies
-            m%BodyList(I)%bodyCdA = m%BodyList(I)%bodyCdA * InputFileDat%CdScaleIC 
-         END Do
-
-         DO I =1, p%nRods
-            m%RodList(I)%Cdn = m%RodList(I)%Cdn * InputFileDat%CdScaleIC
-            m%RodList(I)%Cdt = m%RodList(I)%Cdt * InputFileDat%CdScaleIC
-            m%RodList(I)%CdEnd = m%RodList(I)%CdEnd * InputFileDat%CdScaleIC
-         END Do
-
-         DO I = 1, p%nPoints
-            m%PointList(I)%pointCdA = m%PointList(I)%pointCdA * InputFileDat%CdScaleIC
-         END DO
-
-         ! allocate array holding 10 latest fairlead tensions
-         ALLOCATE ( FairTensIC(p%nLines, 10), STAT = ErrStat2 )
-         IF ( ErrStat2 /= ErrID_None ) THEN
-            CALL CheckError( ErrID_Fatal, ErrMsg2 )
-            RETURN
-         END IF
-
-         ! initialize fairlead tension memory at changing values so things start unconverged
-         DO J = 1,p%nLines
-            DO I = 1, 10
-               FairTensIC(J,I) = I
-            END DO
-         END DO
-
-         ! dtIC set to fraction of input so convergence is over dtIC
-         InputFileDat%dtIC = InputFileDat%dtIC / 10
-
-         ! round dt to integer number of time steps  
-         NdtM = ceiling(InputFileDat%dtIC/p%dtM0)            ! get number of mooring time steps to do based on desired time step size
-         dtM = InputFileDat%dtIC/real(NdtM, DbKi)            ! adjust desired time step to satisfy dt with an integer number of time steps
-
-         t = 0.0_DbKi     ! start time at zero
-
-         ! because TimeStep wants an array...
-         call MD_CopyInput( u, u_array(1), MESH_NEWCOPY, ErrStat2, ErrMsg2 )  ! make a size=1 array of inputs (since MD_RK2 and MD_RK4 expects an array to InterpExtrap)
-         call MD_CopyInput( u,  u_interp, MESH_NEWCOPY, ErrStat2, ErrMsg2 )  ! also make an inputs object to interpExtrap to
-         t_array(1) = t                                                       ! fill in the times "array" for u_array
-
-         DO I = 1, ceiling(InputFileDat%TMaxIC/InputFileDat%dtIC)   ! loop through IC gen time steps, up to maximum
-
-
-            !loop through line integration time steps
-            DO J = 1, NdtM                                 ! for (double ts=t; ts<=t+ICdt-dts; ts+=dts)
-
-               Call MD_Step(t, dtM, u_interp, u_array, t_array, p, x, xd, z, other, m, ErrStat2, ErrMsg2) ; if(Failed()) return
-                              
-               ! check for NaNs - is this a good place/way to do it?
-               DO K = 1, m%Nx
-                  IF (Is_NaN(x%states(K))) THEN
-                     ErrStat = ErrID_Fatal
-                     ErrMsg = ' NaN state detected.'
-                     EXIT
-                  END IF
-               END DO
-               
-               IF (ErrStat == ErrID_Fatal) THEN
-                  CALL WrScr("NaN detected at time "//TRIM(Num2LStr(t))//" during MoorDyn's dynamic relaxation process.")
-                  if (p%writeLog > 0) then
-                     write(p%UnLog,'(A)') "NaN detected at time "//TRIM(Num2LStr(t))//" during MoorDyn's dynamic relaxation process."//NewLine
-                  end if
-         
-                  IF (wordy > 1) THEN
-                     print *, "Here is the state vector: "
-                     print *, x%states
-                  END IF
-                  EXIT
-               END IF
-
-            END DO  ! J  time steps
-
-         !   ! integrate the EOMs one DTIC s time step
-         !   CALL TimeStep ( t, InputFileDat%dtIC, u_array, t_array, p, x, xd, z, other, m, ErrStat, ErrMsg )
-         !      CALL CheckError( ErrStat2, ErrMsg2 )
-         !      IF (ErrStat >= AbortErrLev) RETURN
-
-            ! store new fairlead tension (and previous fairlead tensions for comparison)
-            DO l = 1, p%nLines
-            
-               DO K=0,8   ! we want to count down from 10 to 2 .
-                  FairTensIC(l, 10-K) = FairTensIC(l, 9-K)   ! this pushes stored values up in the array
-               END DO
-                  
-               ! now store latest value of each line's fairlead (end B) tension   
-               FairTensIC(l,1) = TwoNorm(m%LineList(l)%Fnet(:, m%LineList(l)%N))
-            END DO
-
-
-            ! provide status message
-            IF (p%disableOutTime == 0) THEN ! option to turn this off if users want (helpful for matlab)
-               ! bjj: putting this in a string so we get blanks to cover up previous values (if current string is shorter than previous one)
-               Message = '   t='//trim(Num2LStr(t))//'  FairTen 1: '//trim(Num2LStr(FairTensIC(1,1)))// &
-                              ', '//trim(Num2LStr(FairTensIC(1,2)))//', '//trim(Num2LStr(FairTensIC(1,3))) 
-               CALL WrOver( Message )
-            ENDIF
-
-            ! check for convergence (compare current tension at each fairlead with previous 9 values)
-            IF (I > 9) THEN
-               
-               Converged = 1
-               
-               ! check for non-convergence
-               
-               DO l = 1, p%nLines   
-                  DO K = 2,10
-                     IF ( abs( FairTensIC(l,1)/FairTensIC(l,K) - 1.0 ) > InputFileDat%threshIC ) THEN
-                        Converged = 0
-                        EXIT
-                     END IF
-                  END DO
-                  
-                  IF (Converged == 0) EXIT   ! make sure we exit this loop too
-               END DO
-
-               IF (Converged == 1)  THEN  ! if we made it with all cases satisfying the threshold
-                  CALL WrScr('   Fairlead tensions converged to '//trim(Num2LStr(100.0*InputFileDat%threshIC))//'% after '//trim(Num2LStr(t))//' seconds.')
-                  if (p%writeLog > 0) then
-                     write(p%UnLog,'(A)') ''
-                     write(p%UnLog,'(A)') '   Fairlead tensions converged to '//trim(Num2LStr(100.0*InputFileDat%threshIC))//'% after '//trim(Num2LStr(t))//' seconds.'//NewLine
-                  end if
-                  DO l = 1, p%nLines 
-                      CALL WrScr('   Fairlead tension: '//trim(Num2LStr(FairTensIC(l,1))))
-                      CALL WrScr('   Fairlead forces: '//trim(Num2LStr(m%LineList(l)%Fnet(1, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(2, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(3, m%LineList(l)%N))))
-                      if (p%writeLog > 0) then
-                        write(p%UnLog,'(A)') '   Fairlead tension: '//trim(Num2LStr(FairTensIC(l,1)))
-                        write(p%UnLog,'(A)') '   Fairlead forces: '//trim(Num2LStr(m%LineList(l)%Fnet(1, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(2, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(3, m%LineList(l)%N)))
-                      end if
-                  ENDDO
-                  EXIT  ! break out of the time stepping loop
-               END IF
-            END IF
-
-            IF (I == ceiling(InputFileDat%TMaxIC/InputFileDat%dtIC) ) THEN
-               CALL WrScr('') ! serves as line break from write over command in previous printed line
-               CALL WrScr('   Fairlead tensions did not converge within TMaxIC='//trim(Num2LStr(InputFileDat%TMaxIC))//' seconds.')
-               if (p%writeLog > 0) then
-                  write(p%UnLog,'(A)') ''
-                  write(p%UnLog,'(A)') '   Fairlead tensions did not converge within TMaxIC='//trim(Num2LStr(InputFileDat%TMaxIC))//' seconds.'
-               end if
-
-               !ErrStat = ErrID_Warn
-               !ErrMsg = '  MD_Init: ran dynamic convergence to TMaxIC without convergence'
-            END IF
-
-         END DO ! I ... looping through time steps
-
-
-
-         CALL MD_DestroyInput( u_array(1), ErrStat2, ErrMsg2 )
-
-         ! Unboost drag coefficient of each line type   <<<
-         m%IC_gen = .False. ! turn off IC_gen flag
-         DO I = 1, p%nSlips
-            IF (m%SlipList(I)%stateIs > 0) x%states(m%SlipList(I)%stateIs) = 0.0_DbKi
-         END DO
-         DO I = 1, p%nLines
-            m%LineList(I)%Cdn = m%LineList(I)%Cdn / InputFileDat%CdScaleIC
-            m%LineList(I)%Cdt = m%LineList(I)%Cdt / InputFileDat%CdScaleIC 
-         END DO
-
-         DO I = 1, p%nBodies
-            m%BodyList(I)%bodyCdA = m%BodyList(I)%bodyCdA / InputFileDat%CdScaleIC 
-         END Do
-
-         DO I =1, p%nRods
-            m%RodList(I)%Cdn = m%RodList(I)%Cdn / InputFileDat%CdScaleIC
-            m%RodList(I)%Cdt = m%RodList(I)%Cdt / InputFileDat%CdScaleIC
-            m%RodList(I)%CdEnd = m%RodList(I)%CdEnd / InputFileDat%CdScaleIC
-         END Do
-
-         DO I = 1, p%nPoints
-            m%PointList(I)%pointCdA = m%PointList(I)%pointCdA / InputFileDat%CdScaleIC
-         END DO
-
-      end if ! InputFileDat%TMaxIC > 0
+      ! keep the settings of the dynamic relaxation in the parameters, so that MD_InitStatesFromInput can repeat it
+      p%dtIC      = InputFileDat%dtIC
+      p%TMaxIC    = InputFileDat%TMaxIC
+      p%CdScaleIC = InputFileDat%CdScaleIC
+      p%threshIC  = InputFileDat%threshIC
+      CALL MD_RelaxStates(u, p, x, xd, z, other, m, ErrStat2, ErrMsg2)
+         CALL CheckError( ErrStat2, ErrMsg2 )
+         IF (ErrStat >= AbortErrLev) RETURN
 
       other%dummy = 0
       xd%dummy    = 0
@@ -3744,6 +3492,446 @@ CONTAINS
       end function NextLine
 
    END SUBROUTINE MD_Init
+   !-----------------------------------------------------------------------------------------------------------------------
+   !> Writes the initial states of all objects from their current positions: free bodies, rods and points, then the
+   !! internal nodes of the lines from the quasi-static model. Moved out of MD_Init without change, so that
+   !! MD_InitStatesFromInput can repeat it.
+   SUBROUTINE MD_InitObjectStates(p, x, m, ErrStat, ErrMsg)
+      TYPE(MD_ParameterType),       INTENT(IN   )  :: p
+      TYPE(MD_ContinuousStateType), INTENT(INOUT)  :: x
+      TYPE(MD_MiscVarType),         INTENT(INOUT)  :: m
+      INTEGER(IntKi),               INTENT(  OUT)  :: ErrStat
+      CHARACTER(*),                 INTENT(  OUT)  :: ErrMsg
+
+      CHARACTER(*), PARAMETER                      :: RoutineName = 'MD_InitObjectStates'
+      INTEGER(IntKi)                               :: l, N, I, J
+      INTEGER(IntKi)                               :: ErrStat2
+      CHARACTER(ErrMsgLen)                         :: ErrMsg2
+
+      ErrStat = ErrID_None
+      ErrMsg  = ''
+
+       ! Go through free Bodys (including pinned) and write the coordinates to the state vector
+      DO l = 1,p%nFreeBodies
+         CALL Body_Initialize(m%BodyList(m%FreeBodyIs(l)), x%states(m%BodyStateIs1(l) : m%BodyStateIsN(l)), m)
+      END DO
+      
+      ! Set up points, lines, and rods attached to a fixed body
+      DO l = 1,p%nBodies
+         IF (m%BodyList(l)%typeNum == 1) THEN
+            CALL Body_InitializeUnfree(m%BodyList(l), m)
+         ENDIF
+      END DO
+      
+      ! Go through independent (including pinned) Rods and write the coordinates to the state vector
+      DO l = 1,p%nFreeRods
+         CALL Rod_Initialize(m%RodList(m%FreeRodIs(l)), x%states(m%RodStateIs1(l):m%RodStateIsN(l)), m)
+      END DO
+
+      ! Go through independent points (Points) and write the coordinates to the state vector and set positions of attached line ends
+      DO l = 1, p%nFreePoints
+         CALL Point_Initialize(m%PointList(m%FreePointIs(l)), x%states(m%PointStateIs1(l) : m%pointStateIsN(l)), m, p, ErrStat2, ErrMsg2)
+         CALL CheckError( ErrStat2, ErrMsg2 )
+         IF (ErrStat >= AbortErrLev) RETURN
+      END DO
+
+
+      ! Lastly, go through lines and initialize internal node positions using quasi-static model
+      DO l = 1, p%NLines
+
+         N = m%LineList(l)%N ! for convenience
+
+   !      ! set end node positions and velocities from point objects
+   !      m%LineList(l)%r(:,N) = m%PointList(m%LineList(l)%FairPoint)%r
+   !      m%LineList(l)%r(:,0) = m%PointList(m%LineList(l)%AnchPoint)%r
+   !      m%LineList(l)%rd(:,N) = (/ 0.0, 0.0, 0.0 /)  ! set anchor end velocities to zero
+   !      m%LineList(l)%rd(:,0) = (/ 0.0, 0.0, 0.0 /)  ! set fairlead end velocities to zero
+
+         ! set initial line internal node positions using quasi-static model or straight-line interpolation from anchor to fairlead
+         CALL Line_Initialize( m%LineList(l), m%LineTypeList(m%LineList(l)%PropsIdNum), p,  ErrStat2, ErrMsg2)
+            CALL CheckError( ErrStat2, ErrMsg2 )
+            IF (ErrStat >= AbortErrLev) RETURN
+
+         IF (p%nSlips > 0) CALL SlipSupport_InitLineShape(m, p, l)
+
+         IF (wordy > 2) print *, "Line ", l, " with NumSegs =", N
+         IF (wordy > 2) print *, "its states range from index ", m%LineStateIs1(l), " to ", m%LineStateIsN(l)
+
+         ! assign the resulting internal node positions to the integrator initial state vector! (velocities leave at 0)
+         DO I = 1, N-1
+!            print *, "I=", I
+            DO J = 1, 3
+!               print*, J, " ... writing position state to index ", 1*(m%LineStateIs1(l) + 3*N-3 + 3*I-3 + J-1)
+               x%states(m%LineStateIs1(l) + 3*N-3 + 3*I-3 + J-1 ) = m%LineList(l)%r(J,I) ! assign position
+               x%states(m%LineStateIs1(l)         + 3*I-3 + J-1 ) = 0.0_DbKi ! assign velocities (of zero)
+            END DO
+!            print *, m%LineList(l)%r(:,I)
+         END DO
+               
+         ! if using viscoelastic model or Syrope model, initialize the internal states
+         if (m%LineList(l)%ElasticMod == 2 .or. m%LineList(l)%ElasticMod == 4) then
+            do I = 1,N
+               x%states(m%LineStateIs1(l) + 6*N-6 + I-1) = m%LineList(l)%dl_1(I)   ! should be zero
+            end do
+         end if
+         
+
+      END DO    !l = 1, p%NLines
+
+      DO l = 1, p%nSlips
+         IF (m%SlipList(l)%stateIs > 0) x%states(m%SlipList(l)%stateIs) = 0.0_DbKi
+      END DO
+
+   CONTAINS
+      SUBROUTINE CheckError(ErrID, Msg)
+         INTEGER(IntKi), INTENT(IN) :: ErrID
+         CHARACTER(*),   INTENT(IN) :: Msg
+         CALL SetErrStat(ErrID, Msg, ErrStat, ErrMsg, RoutineName)
+      END SUBROUTINE CheckError
+   END SUBROUTINE MD_InitObjectStates
+   !-----------------------------------------------------------------------------------------------------------------------
+   !> Dynamic relaxation of the states to their initial conditions, with the coupled objects held where the inputs u place
+   !! them. Moved out of MD_Init without change (the settings now come from p), so that MD_InitStatesFromInput can repeat it.
+   SUBROUTINE MD_RelaxStates(u, p, x, xd, z, other, m, ErrStat, ErrMsg)
+      TYPE(MD_InputType),           INTENT(INOUT)  :: u        ! INTENT(INOUT) only because its meshes are copied
+      TYPE(MD_ParameterType),       INTENT(IN   )  :: p
+      TYPE(MD_ContinuousStateType), INTENT(INOUT)  :: x
+      TYPE(MD_DiscreteStateType),   INTENT(IN   )  :: xd
+      TYPE(MD_ConstraintStateType), INTENT(IN   )  :: z
+      TYPE(MD_OtherStateType),      INTENT(IN   )  :: other
+      TYPE(MD_MiscVarType),         INTENT(INOUT)  :: m
+      INTEGER(IntKi),               INTENT(  OUT)  :: ErrStat
+      CHARACTER(*),                 INTENT(  OUT)  :: ErrMsg
+
+      CHARACTER(*), PARAMETER                      :: RoutineName = 'MD_RelaxStates'
+      INTEGER(IntKi)                               :: l, I, J, K
+      INTEGER(IntKi)                               :: Converged      ! flag indicating whether the dynamic relaxation has converged
+      REAL(DbKi), ALLOCATABLE                      :: FairTensIC(:,:)! latest fairlead tensions of each line
+      REAL(DbKi)                                   :: t              ! time of the relaxation
+      REAL(DbKi)                                   :: dtIC           ! convergence check time step
+      REAL(DbKi)                                   :: dtM            ! actual mooring dynamics time step
+      INTEGER(IntKi)                               :: NdtM           ! number of time steps to integrate through
+      TYPE(MD_InputType)                           :: u_array(1)     ! a size-one array of inputs for the time integrator
+      REAL(DbKi)                                   :: t_array(1)     ! its time
+      TYPE(MD_InputType)                           :: u_interp       ! interpolated inputs for each mooring time step
+      CHARACTER(MaxWrScrLen)                       :: Message
+      INTEGER(IntKi)                               :: ErrStat2
+      CHARACTER(ErrMsgLen)                         :: ErrMsg2
+
+      ErrStat = ErrID_None
+      ErrMsg  = ''
+      dtIC    = p%dtIC
+
+      if (p%TMaxIC > 0.0_DbKi) then
+
+         CALL WrScr("   Finalizing initial conditions using dynamic relaxation."//NewLine)  ! newline because next line writes over itself
+         if (p%writeLog > 0) then
+            write(p%UnLog,'(A)') "Finalizing initial conditions using dynamic relaxation."//NewLine
+         end if
+
+         ! boost drag coefficient of each line type  <<<<<<<< does this actually do anything or do lines hold these coefficients???
+         m%IC_gen = .True. ! turn on IC_gen flag. getWaterKin uses this to hold the water still
+                           ! during IC gen when wave-kinematic ramping is active
+
+         DO I = 1, p%nLines
+            m%LineList(I)%Cdn = m%LineList(I)%Cdn * p%CdScaleIC
+            m%LineList(I)%Cdt = m%LineList(I)%Cdt * p%CdScaleIC 
+         END DO
+
+         DO I = 1, p%nBodies
+            m%BodyList(I)%bodyCdA = m%BodyList(I)%bodyCdA * p%CdScaleIC 
+         END Do
+
+         DO I =1, p%nRods
+            m%RodList(I)%Cdn = m%RodList(I)%Cdn * p%CdScaleIC
+            m%RodList(I)%Cdt = m%RodList(I)%Cdt * p%CdScaleIC
+            m%RodList(I)%CdEnd = m%RodList(I)%CdEnd * p%CdScaleIC
+         END Do
+
+         DO I = 1, p%nPoints
+            m%PointList(I)%pointCdA = m%PointList(I)%pointCdA * p%CdScaleIC
+         END DO
+
+         ! allocate array holding 10 latest fairlead tensions
+         ALLOCATE ( FairTensIC(p%nLines, 10), STAT = ErrStat2 )
+         IF ( ErrStat2 /= ErrID_None ) THEN
+            CALL CheckError( ErrID_Fatal, ErrMsg2 )
+            RETURN
+         END IF
+
+         ! initialize fairlead tension memory at changing values so things start unconverged
+         DO J = 1,p%nLines
+            DO I = 1, 10
+               FairTensIC(J,I) = I
+            END DO
+         END DO
+
+         ! dtIC set to fraction of input so convergence is over dtIC
+         dtIC = dtIC / 10
+
+         ! round dt to integer number of time steps  
+         NdtM = ceiling(dtIC/p%dtM0)            ! get number of mooring time steps to do based on desired time step size
+         dtM = dtIC/real(NdtM, DbKi)            ! adjust desired time step to satisfy dt with an integer number of time steps
+
+         t = 0.0_DbKi     ! start time at zero
+
+         ! because TimeStep wants an array...
+         call MD_CopyInput( u, u_array(1), MESH_NEWCOPY, ErrStat2, ErrMsg2 )  ! make a size=1 array of inputs (since MD_RK2 and MD_RK4 expects an array to InterpExtrap)
+         call MD_CopyInput( u,  u_interp, MESH_NEWCOPY, ErrStat2, ErrMsg2 )  ! also make an inputs object to interpExtrap to
+         t_array(1) = t                                                       ! fill in the times "array" for u_array
+
+         DO I = 1, ceiling(p%TMaxIC/dtIC)   ! loop through IC gen time steps, up to maximum
+
+
+            !loop through line integration time steps
+            DO J = 1, NdtM                                 ! for (double ts=t; ts<=t+ICdt-dts; ts+=dts)
+
+               Call MD_Step(t, dtM, u_interp, u_array, t_array, p, x, xd, z, other, m, ErrStat2, ErrMsg2) ; if(Failed()) return
+                              
+               ! check for NaNs - is this a good place/way to do it?
+               DO K = 1, m%Nx
+                  IF (Is_NaN(x%states(K))) THEN
+                     ErrStat = ErrID_Fatal
+                     ErrMsg = ' NaN state detected.'
+                     EXIT
+                  END IF
+               END DO
+               
+               IF (ErrStat == ErrID_Fatal) THEN
+                  CALL WrScr("NaN detected at time "//TRIM(Num2LStr(t))//" during MoorDyn's dynamic relaxation process.")
+                  if (p%writeLog > 0) then
+                     write(p%UnLog,'(A)') "NaN detected at time "//TRIM(Num2LStr(t))//" during MoorDyn's dynamic relaxation process."//NewLine
+                  end if
+         
+                  IF (wordy > 1) THEN
+                     print *, "Here is the state vector: "
+                     print *, x%states
+                  END IF
+                  EXIT
+               END IF
+
+            END DO  ! J  time steps
+
+         !   ! integrate the EOMs one DTIC s time step
+         !   CALL TimeStep ( t, dtIC, u_array, t_array, p, x, xd, z, other, m, ErrStat, ErrMsg )
+         !      CALL CheckError( ErrStat2, ErrMsg2 )
+         !      IF (ErrStat >= AbortErrLev) RETURN
+
+            ! store new fairlead tension (and previous fairlead tensions for comparison)
+            DO l = 1, p%nLines
+            
+               DO K=0,8   ! we want to count down from 10 to 2 .
+                  FairTensIC(l, 10-K) = FairTensIC(l, 9-K)   ! this pushes stored values up in the array
+               END DO
+                  
+               ! now store latest value of each line's fairlead (end B) tension   
+               FairTensIC(l,1) = TwoNorm(m%LineList(l)%Fnet(:, m%LineList(l)%N))
+            END DO
+
+
+            ! provide status message
+            IF (p%disableOutTime == 0) THEN ! option to turn this off if users want (helpful for matlab)
+               ! bjj: putting this in a string so we get blanks to cover up previous values (if current string is shorter than previous one)
+               Message = '   t='//trim(Num2LStr(t))//'  FairTen 1: '//trim(Num2LStr(FairTensIC(1,1)))// &
+                              ', '//trim(Num2LStr(FairTensIC(1,2)))//', '//trim(Num2LStr(FairTensIC(1,3))) 
+               CALL WrOver( Message )
+            ENDIF
+
+            ! check for convergence (compare current tension at each fairlead with previous 9 values)
+            IF (I > 9) THEN
+               
+               Converged = 1
+               
+               ! check for non-convergence
+               
+               DO l = 1, p%nLines   
+                  DO K = 2,10
+                     IF ( abs( FairTensIC(l,1)/FairTensIC(l,K) - 1.0 ) > p%threshIC ) THEN
+                        Converged = 0
+                        EXIT
+                     END IF
+                  END DO
+                  
+                  IF (Converged == 0) EXIT   ! make sure we exit this loop too
+               END DO
+
+               IF (Converged == 1)  THEN  ! if we made it with all cases satisfying the threshold
+                  CALL WrScr('   Fairlead tensions converged to '//trim(Num2LStr(100.0*p%threshIC))//'% after '//trim(Num2LStr(t))//' seconds.')
+                  if (p%writeLog > 0) then
+                     write(p%UnLog,'(A)') ''
+                     write(p%UnLog,'(A)') '   Fairlead tensions converged to '//trim(Num2LStr(100.0*p%threshIC))//'% after '//trim(Num2LStr(t))//' seconds.'//NewLine
+                  end if
+                  DO l = 1, p%nLines 
+                      CALL WrScr('   Fairlead tension: '//trim(Num2LStr(FairTensIC(l,1))))
+                      CALL WrScr('   Fairlead forces: '//trim(Num2LStr(m%LineList(l)%Fnet(1, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(2, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(3, m%LineList(l)%N))))
+                      if (p%writeLog > 0) then
+                        write(p%UnLog,'(A)') '   Fairlead tension: '//trim(Num2LStr(FairTensIC(l,1)))
+                        write(p%UnLog,'(A)') '   Fairlead forces: '//trim(Num2LStr(m%LineList(l)%Fnet(1, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(2, m%LineList(l)%N)))//', '//trim(Num2LStr(m%LineList(l)%Fnet(3, m%LineList(l)%N)))
+                      end if
+                  ENDDO
+                  EXIT  ! break out of the time stepping loop
+               END IF
+            END IF
+
+            IF (I == ceiling(p%TMaxIC/dtIC) ) THEN
+               CALL WrScr('') ! serves as line break from write over command in previous printed line
+               CALL WrScr('   Fairlead tensions did not converge within TMaxIC='//trim(Num2LStr(p%TMaxIC))//' seconds.')
+               if (p%writeLog > 0) then
+                  write(p%UnLog,'(A)') ''
+                  write(p%UnLog,'(A)') '   Fairlead tensions did not converge within TMaxIC='//trim(Num2LStr(p%TMaxIC))//' seconds.'
+               end if
+
+               !ErrStat = ErrID_Warn
+               !ErrMsg = '  MD_Init: ran dynamic convergence to TMaxIC without convergence'
+            END IF
+
+         END DO ! I ... looping through time steps
+
+
+
+         CALL MD_DestroyInput( u_array(1), ErrStat2, ErrMsg2 )
+
+         ! Unboost drag coefficient of each line type   <<<
+         m%IC_gen = .False. ! turn off IC_gen flag
+         DO I = 1, p%nSlips
+            IF (m%SlipList(I)%stateIs > 0) x%states(m%SlipList(I)%stateIs) = 0.0_DbKi
+         END DO
+         DO I = 1, p%nLines
+            m%LineList(I)%Cdn = m%LineList(I)%Cdn / p%CdScaleIC
+            m%LineList(I)%Cdt = m%LineList(I)%Cdt / p%CdScaleIC 
+         END DO
+
+         DO I = 1, p%nBodies
+            m%BodyList(I)%bodyCdA = m%BodyList(I)%bodyCdA / p%CdScaleIC 
+         END Do
+
+         DO I =1, p%nRods
+            m%RodList(I)%Cdn = m%RodList(I)%Cdn / p%CdScaleIC
+            m%RodList(I)%Cdt = m%RodList(I)%Cdt / p%CdScaleIC
+            m%RodList(I)%CdEnd = m%RodList(I)%CdEnd / p%CdScaleIC
+         END Do
+
+         DO I = 1, p%nPoints
+            m%PointList(I)%pointCdA = m%PointList(I)%pointCdA / p%CdScaleIC
+         END DO
+
+      end if ! p%TMaxIC > 0
+
+      CALL MD_DestroyInput( u_interp, ErrStat2, ErrMsg2 )
+
+   CONTAINS
+      LOGICAL FUNCTION Failed()
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         Failed = ErrStat >= AbortErrLev
+      END FUNCTION Failed
+      SUBROUTINE CheckError(ErrID, Msg)
+         INTEGER(IntKi), INTENT(IN) :: ErrID
+         CHARACTER(*),   INTENT(IN) :: Msg
+         CALL SetErrStat(ErrID, Msg, ErrStat, ErrMsg, RoutineName)
+      END SUBROUTINE CheckError
+   END SUBROUTINE MD_RelaxStates
+   !-----------------------------------------------------------------------------------------------------------------------
+   !> Sets the states from the motion on the coupling inputs. MD_Init places the coupled objects from the initial platform
+   !! pose (or initial-motion mesh) it is given and relaxes the lines to that. This routine repeats those steps from the
+   !! positions and orientations on u%CoupledKinematics, for a glue code that knows the initial motion of the coupling
+   !! points only after all modules are initialized. Velocities and accelerations on the inputs are not used: as in
+   !! MD_Init, the system starts at rest. It does nothing when the coupled objects are already where the inputs place
+   !! them, unless Force is set. Farm-level use (more than one turbine) is not covered.
+   SUBROUTINE MD_InitStatesFromInput(u, p, x, xd, z, other, m, Force, Changed, ErrStat, ErrMsg)
+      TYPE(MD_InputType),           INTENT(INOUT)  :: u        ! INTENT(INOUT) only because its meshes are copied
+      TYPE(MD_ParameterType),       INTENT(IN   )  :: p
+      TYPE(MD_ContinuousStateType), INTENT(INOUT)  :: x
+      TYPE(MD_DiscreteStateType),   INTENT(IN   )  :: xd
+      TYPE(MD_ConstraintStateType), INTENT(IN   )  :: z
+      TYPE(MD_OtherStateType),      INTENT(INOUT)  :: other
+      TYPE(MD_MiscVarType),         INTENT(INOUT)  :: m
+      LOGICAL,                      INTENT(IN   )  :: Force    !< set the states even if the coupled objects are already in place
+      LOGICAL,                      INTENT(  OUT)  :: Changed  !< whether the states were set
+      INTEGER(IntKi),               INTENT(  OUT)  :: ErrStat
+      CHARACTER(*),                 INTENT(  OUT)  :: ErrMsg
+
+      CHARACTER(*), PARAMETER                      :: RoutineName = 'MD_InitStatesFromInput'
+      REAL(DbKi), PARAMETER                        :: Tol = 1.0E-6_DbKi  ! (m, rad, -) far below what the relaxation resolves
+      INTEGER(IntKi), PARAMETER                    :: iTurb = 1
+      TYPE(MD_InputType)                           :: u0       ! the inputs with zero velocities and accelerations
+      REAL(DbKi)                                   :: r(3), ang(3), q(3)
+      REAL(DbKi)                                   :: r6(6)
+      INTEGER(IntKi)                               :: l, J, iPass
+      INTEGER(IntKi)                               :: ErrStat2
+      CHARACTER(ErrMsgLen)                         :: ErrMsg2
+
+      ErrStat = ErrID_None
+      ErrMsg  = ''
+      Changed = .false.
+      if (p%nTurbines /= 1) return
+      if (.not. allocated(u%CoupledKinematics)) return
+
+      ! first pass: see whether any coupled object is away from where the inputs place it.
+      ! second pass (only if so, or if forced): place the coupled objects, as MD_Init does.
+      do iPass = 1, 2
+         J = 0
+         do l = 1, p%nCpldBodies(iTurb)
+            J = J + 1
+            r   = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+            ang = EulerExtractZYX( u%CoupledKinematics(iTurb)%Orientation(:,:,J) )
+            if (iPass == 1) then
+               if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
+               if (m%BodyList(m%CpldBodyIs(l,iTurb))%typeNum /= 2) then   ! a pinned body keeps its own rotation
+                  if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) - ang) > Tol)) Changed = .true.
+               end if
+            else
+               m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = r
+               m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = ang
+               CALL Body_InitializeUnfree( m%BodyList(m%CpldBodyIs(l,iTurb)), m )
+            end if
+         end do
+         do l = 1, p%nCpldRods(iTurb)
+            J = J + 1
+            r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+            q = u%CoupledKinematics(iTurb)%Orientation(3,:,J)   ! the rod axis is the third row of the DCM on the mesh
+            if (iPass == 1) then
+               if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
+               if (m%RodList(m%CpldRodIs(l,iTurb))%typeNum == -2) then   ! a pinned rod keeps its own direction
+                  if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) - q) > Tol)) Changed = .true.
+               end if
+            else
+               r6(1:3) = r
+               r6(4:6) = q
+               m%RodList(m%CpldRodIs(l,iTurb))%r6 = r6
+               CALL Rod_SetKinematics(m%RodList(m%CpldRodIs(l,iTurb)), r6, m%zeros6, m%zeros6, 0.0_DbKi, m)
+            end if
+         end do
+         do l = 1, p%nCpldPoints(iTurb)
+            J = J + 1
+            r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+            if (iPass == 1) then
+               if (any(abs(m%PointList(m%CpldPointIs(l,iTurb))%r - r) > Tol)) Changed = .true.
+            else
+               m%PointList(m%CpldPointIs(l,iTurb))%r = r
+               CALL Point_SetKinematics(m%PointList(m%CpldPointIs(l,iTurb)), r, m%zeros6(1:3), m%zeros6(1:3), 0.0_DbKi, m)
+            end if
+         end do
+         if (iPass == 1) then
+            if (Force) Changed = .true.
+            if (.not. Changed) return
+         end if
+      end do
+
+      ! the states of all objects from these positions, then the relaxation with the coupled objects held at rest there
+      CALL MD_InitObjectStates(p, x, m, ErrStat2, ErrMsg2)
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName); if (ErrStat >= AbortErrLev) return
+      CALL MD_CopyInput(u, u0, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName); if (ErrStat >= AbortErrLev) return
+      u0%CoupledKinematics(iTurb)%TranslationVel = 0.0_ReKi
+      u0%CoupledKinematics(iTurb)%TranslationAcc = 0.0_ReKi
+      u0%CoupledKinematics(iTurb)%RotationVel    = 0.0_ReKi
+      u0%CoupledKinematics(iTurb)%RotationAcc    = 0.0_ReKi
+      CALL MD_RelaxStates(u0, p, x, xd, z, other, m, ErrStat2, ErrMsg2)
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      CALL MD_DestroyInput(u0, ErrStat2, ErrMsg2)
+      IF (p%nSlips > 0) other%slipKSeg   = m%SlipList(:)%kSeg
+      IF (p%nSlips > 0) other%slipStatus = m%SlipList(:)%status
+   END SUBROUTINE MD_InitStatesFromInput
    !----------------------------------------------------------------------------------------======
 
    !-----------------------------------------------------------------------------------------------------------------------   

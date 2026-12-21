@@ -477,6 +477,10 @@ IMPLICIT NONE
 ! =========  MD_ParameterType  =======
   TYPE, PUBLIC :: MD_ParameterType
     INTEGER(IntKi)  :: nLineTypes = 0      !< number of line types []
+    REAL(DbKi)  :: dtIC = 0.0_R8Ki      !< convergence check time step of the dynamic relaxation, as read [[s]]
+    REAL(DbKi)  :: TMaxIC = 0.0_R8Ki      !< maximum time of the dynamic relaxation [[s]]
+    REAL(ReKi)  :: CdScaleIC = 0.0_ReKi      !< factor on the drag coefficients during the dynamic relaxation [[-]]
+    REAL(ReKi)  :: threshIC = 0.0_ReKi      !< convergence tolerance of the dynamic relaxation [[-]]
     INTEGER(IntKi)  :: nRodTypes = 0      !< number of rod types []
     INTEGER(IntKi)  :: nPoints = 0      !< number of Point objects []
     INTEGER(IntKi)  :: nPointsExtra = 0      !< size of the Point arrays: number of Point objects including one for each line failure []
@@ -3593,6 +3597,10 @@ subroutine MD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    ErrStat = ErrID_None
    ErrMsg  = ''
    DstParamData%nLineTypes = SrcParamData%nLineTypes
+   DstParamData%dtIC = SrcParamData%dtIC
+   DstParamData%TMaxIC = SrcParamData%TMaxIC
+   DstParamData%CdScaleIC = SrcParamData%CdScaleIC
+   DstParamData%threshIC = SrcParamData%threshIC
    DstParamData%nRodTypes = SrcParamData%nRodTypes
    DstParamData%nPoints = SrcParamData%nPoints
    DstParamData%nPointsExtra = SrcParamData%nPointsExtra
@@ -3993,6 +4001,10 @@ subroutine MD_PackParam(RF, Indata)
    logical         :: PtrInIndex
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%nLineTypes)
+   call RegPack(RF, InData%dtIC)
+   call RegPack(RF, InData%TMaxIC)
+   call RegPack(RF, InData%CdScaleIC)
+   call RegPack(RF, InData%threshIC)
    call RegPack(RF, InData%nRodTypes)
    call RegPack(RF, InData%nPoints)
    call RegPack(RF, InData%nPointsExtra)
@@ -4105,6 +4117,10 @@ subroutine MD_UnPackParam(RF, OutData)
    type(c_ptr)     :: Ptr
    if (RF%ErrStat /= ErrID_None) return
    call RegUnpack(RF, OutData%nLineTypes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%dtIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%TMaxIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CdScaleIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%threshIC); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nRodTypes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nPoints); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nPointsExtra); if (RegCheckErr(RF, RoutineName)) return

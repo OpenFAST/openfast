@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ReadInstances, FlexTopo_ParseSpec, &
                            FlexFree, FlexNumInst, FlexInst, FlexMaxInst, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
-                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
+                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
    use BeamDyn, only: BD_Init
@@ -88,6 +88,12 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
    ! Initialize mappings between modules
    call FAST_InitMappings(Turbine%m_Glue%Mappings, Turbine%m_Glue%ModData, Turbine, ErrStat, ErrMsg)
    if(ErrStat >= AbortErrLev) return
+
+   ! Free-form primary input file: pass the initial motion through the model along the connections
+   if (FlexFree) then
+      call FAST_FlexInitMotion(t_initial, Turbine, ErrStat, ErrMsg)
+      if(ErrStat >= AbortErrLev) return
+   end if
    
    ! Initialize solver
    call FAST_SolverInit(Turbine%p_FAST, Turbine%p_Glue%TC, Turbine%m_Glue%TC, &
@@ -107,6 +113,101 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
    end if
 
 END SUBROUTINE FAST_InitializeAll_T
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Free-form primary input file, second pass of the initialization: pass the initial motion through the model along the
+!! connections, from the modules that no other module drives to those that drive nothing. For each module in turn:
+!! transfer the motion of its source ports to its inputs, set the states that depend on that motion (BeamDyn,
+!! HydroDyn), and compute its outputs if another module takes motion from it. The state routines of the modules are
+!! the only calls here that change states; they act only where the states do not already agree with the inputs (or
+!! where the option Reseed on the module row asks for it).
+SUBROUTINE FAST_FlexInitMotion(t_initial, Turbine, ErrStat, ErrMsg)
+   USE FAST_Mapping, only: FlexTopo_MotionOrder, FAST_InputSolve, FAST_ResetMappingReady
+   USE BeamDyn, only: BD_InitStatesFromInput
+   USE HydroDyn, only: HydroDyn_InitStatesFromInput
+   USE MoorDyn, only: MD_InitStatesFromInput
+
+   REAL(DbKi),               INTENT(IN   ) :: t_initial      !< initial time
+   TYPE(FAST_TurbineType),   INTENT(INOUT) :: Turbine        !< all data for one instance of a turbine
+   INTEGER(IntKi),           INTENT(  OUT) :: ErrStat        !< Error status of the operation
+   CHARACTER(*),             INTENT(  OUT) :: ErrMsg         !< Error message if ErrStat /= ErrID_None
+
+   CHARACTER(*), PARAMETER                 :: RoutineName = 'FAST_FlexInitMotion'
+   INTEGER(IntKi)                          :: ErrStat2
+   CHARACTER(ErrMsgLen)                    :: ErrMsg2
+   INTEGER(IntKi), ALLOCATABLE             :: Order(:)
+   LOGICAL, ALLOCATABLE                    :: IsSrc(:), IsDst(:)
+   INTEGER(IntKi)                          :: i, j, iMod, k
+   LOGICAL                                 :: Force, Changed, NeedIn
+   CHARACTER(64)                           :: InstName
+   CHARACTER(1024)                         :: Msg
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+
+   associate (Mods => Turbine%m_Glue%ModData, Maps => Turbine%m_Glue%Mappings)
+
+      call FlexTopo_MotionOrder(Mods, Order, IsSrc, IsDst, ErrStat2, ErrMsg2); if (Failed()) return
+
+      Msg = ''
+      call FAST_ResetMappingReady(Maps)
+      do i = 1, size(Order)
+         iMod = Order(i)
+         k = Mods(iMod)%Ins
+
+         ! Name and options of the module row
+         InstName = TRIM(Mods(iMod)%Abbr)//TRIM(Num2LStr(k))
+         Force = .false.
+         do j = 1, FlexNumInst
+            if (FlexInst(j)%ModID == Mods(iMod)%ID .and. FlexInst(j)%Ins == k) then
+               InstName = FlexInst(j)%Name
+               Force = FlexTopo_HasOpt(j, 'Reseed')
+            end if
+         end do
+
+         ! The motion is passed to a module that passes it on, or that has states to set from it; any other module
+         ! receives it in the solve at the initial time and is left alone here
+         NeedIn = IsDst(iMod) .and. (IsSrc(iMod) .or. Mods(iMod)%ID == Module_BD .or. Mods(iMod)%ID == Module_HD .or. Mods(iMod)%ID == Module_MD)
+
+         Changed = .false.
+         if (NeedIn) then
+            ! Motion of the source ports to the inputs
+            call FAST_InputSolve(iMod, Mods, Maps, INPUT_CURR, Turbine, ErrStat2, ErrMsg2); if (Failed()) return
+
+            ! States that depend on the initial motion
+            select case (Mods(iMod)%ID)
+            case (Module_BD)
+               call BD_InitStatesFromInput(Turbine%BD%Input(INPUT_CURR, k), Turbine%BD%p(k), Turbine%BD%x(k, STATE_CURR), &
+                                           Turbine%BD%OtherSt(k, STATE_CURR), Turbine%BD%y(k), Turbine%BD%m(k), &
+                                           Force, Changed, ErrStat2, ErrMsg2); if (Failed()) return
+            case (Module_HD)
+               call HydroDyn_InitStatesFromInput(Turbine%HD%Input(INPUT_CURR), Turbine%HD%p, Turbine%HD%xd(STATE_CURR), &
+                                                 Force, Changed, ErrStat2, ErrMsg2); if (Failed()) return
+            case (Module_MD)
+               call MD_InitStatesFromInput(Turbine%MD%Input(INPUT_CURR), Turbine%MD%p, Turbine%MD%x(STATE_CURR), &
+                                           Turbine%MD%xd(STATE_CURR), Turbine%MD%z(STATE_CURR), Turbine%MD%OtherSt(STATE_CURR), &
+                                           Turbine%MD%m, Force, Changed, ErrStat2, ErrMsg2); if (Failed()) return
+            end select
+            if (Changed) Msg = TRIM(Msg)//' '//TRIM(InstName)
+         end if
+
+         ! Outputs, for the modules that take their motion from this one
+         if (IsSrc(iMod)) then
+            call FAST_CalcOutput(Mods(iMod), Maps, t_initial, INPUT_CURR, STATE_CURR, Turbine, ErrStat2, ErrMsg2)
+            if (Failed()) return
+         end if
+      end do
+      call FAST_ResetMappingReady(Maps)
+
+      if (LEN_TRIM(Msg) > 0) call WrScr(' Initial motion: states set from the connected ports for'//TRIM(Msg))
+
+   end associate
+
+CONTAINS
+   LOGICAL FUNCTION Failed()
+      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      Failed = ErrStat >= AbortErrLev
+   END FUNCTION Failed
+END SUBROUTINE FAST_FlexInitMotion
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Routine to call Init routine for each module. This routine sets all of the init input data for each module.
 SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SED, RD, BD, SrvD, AD, ADsk, ExtLd, IfW, ExtInfw, SeaSt, HD, SD, ExtPtfm, &
@@ -1878,8 +1979,9 @@ CONTAINS
    SUBROUTINE FlexInitModules()
       INTEGER(IntKi)            :: Order(FlexMaxInst), nOrder, iOrd, iInst, iRow
       INTEGER(IntKi)            :: nED, nBD, nAD, r, b, jj, kk, ii, Ins, Idx, nBl
-      LOGICAL                   :: Found, HasAt
+      LOGICAL                   :: Found, HasAt, HasRot
       REAL(ReKi)                :: AtPos(3)
+      REAL(R8Ki)                :: AtRot(3,3), LinkLen
       REAL(DbKi)                :: Pose6(6)
       CHARACTER(128)            :: Src, Abbr, PortName
       TYPE(MeshType), POINTER   :: Mesh
@@ -2114,14 +2216,13 @@ CONTAINS
             Init%InData_BD%gravity = [0.0_ReKi, 0.0_ReKi, -p_FAST%Gravity]
             Init%InData_BD%InputFile = FlexInst(iInst)%File
 
-            ! The root takes its reference pose and initial motion from the source port it is connected to
+            ! The root is driven by the source port it is connected to
             call FlexTopo_ConnSrc('BD'//TRIM(Num2LStr(jj))//'.ROOT', Src, Found)
             if (.not. Found) then
                call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into its Root port', &
                                ErrStat, ErrMsg, RoutineName)
                call Cleanup(); return
             end if
-            call FlexSrcMesh(Src, Mesh); if (Failed()) return
 
             ! A blade of a rotor if the source is an ElastoDyn blade root
             call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
@@ -2142,14 +2243,52 @@ CONTAINS
                Init%InData_BD%MirrorRotor = .false.
             end if
 
-            if (FlexTopo_OptAt(iInst, AtPos)) then
-               ! Placed away from the port, upright, on a rigid link
+            ! Reference pose of the root: the one given under Options ("at x y z", and "rot roll pitch yaw" in degrees),
+            ! otherwise that of the source port. Without a given pose the module of the source port must be initialized
+            ! already (fixed order of the first pass) and the port must be a single point. With a given pose and a source
+            ! that is not initialized yet, the beam starts at rest in its reference pose; the second pass of the
+            ! initialization (FAST_FlexInitMotion) then sets its states from the motion of the source port.
+            HasAt = FlexTopo_OptAt(iInst, AtPos)
+            HasRot = FlexTopo_OptRot(iInst, AtRot)
+            if (HasRot .and. .not. HasAt) then
+               call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'": option "rot" needs the reference '// &
+                               'position ("at x y z") as well', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+            nullify(Mesh)
+            if (FlexSrcReady(Src)) then
+               call FlexSrcMesh(Src, Mesh); if (Failed()) return
+            end if
+            if (.not. HasAt) then
+               if (.not. associated(Mesh)) then
+                  call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" cannot be initialized automatically: '// &
+                                  'the module that drives its root ('//TRIM(Src)//') is initialized after it. Provide a reference '// &
+                                  'position for "'//TRIM(FlexInst(iInst)%Name)//'" under Options in the module table ("at x y z").', &
+                                  ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               else if (Mesh%Nnodes > 1) then
+                  call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" cannot be initialized automatically: '// &
+                                  'the port that drives its root ('//TRIM(Src)//') has several nodes. Provide a reference '// &
+                                  'position for "'//TRIM(FlexInst(iInst)%Name)//'" under Options in the module table ("at x y z").', &
+                                  ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
+            end if
+
+            if (HasAt) then
                Init%InData_BD%GlbPos = AtPos
-               Init%InData_BD%GlbRot = 0.0_R8Ki
-               do ii = 1, 3
-                  Init%InData_BD%GlbRot(ii, ii) = 1.0_R8Ki
-               end do
-               call FlexRigidMotion(Mesh, AtPos, Init%InData_BD%RootDisp, Init%InData_BD%RootOri, Init%InData_BD%RootVel)
+               Init%InData_BD%GlbRot = AtRot
+               if (associated(Mesh)) then
+                  ! Joined by a rigid link to the nearest node of the source port, whose initial motion it takes
+                  call FlexRigidMotion(Mesh, AtPos, Init%InData_BD%RootDisp, Init%InData_BD%RootOri, Init%InData_BD%RootVel, LinkLen)
+                  if (HasRot) Init%InData_BD%RootOri = MATMUL(AtRot, Init%InData_BD%RootOri)
+                  if (LinkLen > 1.0E-3_R8Ki) call WrScr(' BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'": its reference position is '// &
+                                                       TRIM(Num2LStr(LinkLen))//' m from port '//TRIM(Src)//'; the two are joined by a rigid link.')
+               else
+                  Init%InData_BD%RootDisp = 0.0_R8Ki
+                  Init%InData_BD%RootOri = AtRot
+                  Init%InData_BD%RootVel = 0.0_R8Ki
+               end if
             else
                Init%InData_BD%GlbPos = Mesh%Position(:,1)
                Init%InData_BD%GlbRot = Mesh%RefOrientation(:,:,1)
@@ -2838,6 +2977,9 @@ CONTAINS
 
             ! Initial position of the platform from the instance that drives the coupled objects
             call FlexTopo_ConnSrc('MD1.COUPLED(1)', Src, Found)
+            ! Option for checking the second pass: MoorDyn is not told the initial pose here and starts at its
+            ! reference position, so that FAST_FlexInitMotion has to set its states from the connected port
+            if (FlexTopo_HasOpt(iInst, 'NoInitPose')) Found = .false.
             Pose6 = 0.0_DbKi
             if (Found) then
                call FlexSrcPose6(Src, Pose6); if (Failed()) return
@@ -2995,7 +3137,56 @@ CONTAINS
          end select
       end do
 
+      call FlexSortModules()
+
    END SUBROUTINE FlexInitModules
+
+   !> Put the module list in the order in which the legacy path builds it, whatever order the modules were initialized
+   !! in. The order of the mappings and of the solver's module lists then does not depend on the initialization order.
+   SUBROUTINE FlexSortModules()
+      TYPE(ModDataType), ALLOCATABLE :: Sorted(:)
+      INTEGER(IntKi), ALLOCATABLE    :: Key(:), Perm(:)
+      INTEGER(IntKi)                 :: n3, i3, j3, k3
+
+      if (.not. allocated(m_Glue%ModData)) return
+      n3 = size(m_Glue%ModData)
+      allocate(Key(n3), Perm(n3), Sorted(n3))
+      do i3 = 1, n3
+         select case (m_Glue%ModData(i3)%ID)
+         case (Module_SED, Module_RD, Module_ED);                 k3 = 1
+         case (Module_BD);                                        k3 = 2
+         case (Module_IfW);                                       k3 = 3
+         case (Module_SeaSt);                                     k3 = 4
+         case (Module_AD, Module_ADsk);                           k3 = 5
+         case (Module_SlD);                                       k3 = 7
+         case (Module_SD);                                        k3 = 8
+         case (Module_ExtPtfm);                                   k3 = 9
+         case (Module_HD);                                        k3 = 10
+         case (Module_MAP, Module_MD, Module_FEAM, Module_Orca);  k3 = 11
+         case (Module_IceF);                                      k3 = 12
+         case (Module_IceD);                                      k3 = 13
+         case (Module_SrvD);                                      k3 = 14
+         case default;                                            k3 = 20
+         end select
+         Key(i3) = 1000*k3 + i3          ! modules of one rank keep their order
+         Perm(i3) = i3
+      end do
+      do i3 = 2, n3
+         k3 = Perm(i3)
+         j3 = i3 - 1
+         do while (j3 >= 1)
+            if (Key(Perm(j3)) <= Key(k3)) exit
+            Perm(j3 + 1) = Perm(j3)
+            j3 = j3 - 1
+         end do
+         Perm(j3 + 1) = k3
+      end do
+      do i3 = 1, n3
+         Sorted(i3) = m_Glue%ModData(Perm(i3))
+         Sorted(i3)%iMod = i3
+      end do
+      call move_alloc(Sorted, m_Glue%ModData)
+   END SUBROUTINE FlexSortModules
 
    !> Source port that drives a point of AeroDyn rotor r. A connection that carries motion only (Simplified-ElastoDyn
    !! returns no loads at the hub and nacelle) is written with the mesh field in place of the port name.
@@ -3081,17 +3272,52 @@ CONTAINS
       end if
    END SUBROUTINE FlexSrcMesh
 
-   !> Initial motion of a point at global reference position Pos that is rigidly linked to node 1 of a motion mesh
-   SUBROUTINE FlexRigidMotion(Mesh, Pos, Disp, Ori, Vel)
+   !> True if the module instance that owns this source port has been initialized
+   LOGICAL FUNCTION FlexSrcReady(Spec)
+      CHARACTER(*), INTENT(IN   ) :: Spec
+      CHARACTER(128)              :: Abbr3, PortName3, ModAbbr
+      INTEGER(IntKi)              :: Ins3, Idx3, i3, ErrStat3
+      CHARACTER(ErrMsgLen)        :: ErrMsg3
+
+      FlexSrcReady = .false.
+      if (.not. allocated(m_Glue%ModData)) return
+      call FlexTopo_ParseSpec(Spec, Abbr3, Ins3, PortName3, Idx3, ErrStat3, ErrMsg3)
+      if (ErrStat3 >= AbortErrLev) return
+      do i3 = 1, size(m_Glue%ModData)
+         ModAbbr = m_Glue%ModData(i3)%Abbr
+         call Conv2UC(ModAbbr)
+         if (TRIM(ModAbbr) == TRIM(Abbr3) .and. m_Glue%ModData(i3)%Ins == Ins3) FlexSrcReady = .true.
+      end do
+   END FUNCTION FlexSrcReady
+
+   !> Initial motion of a point at global reference position Pos that is rigidly linked to the nearest node of a motion
+   !! mesh; Dist is the length of the link
+   SUBROUTINE FlexRigidMotion(Mesh, Pos, Disp, Ori, Vel, Dist)
       TYPE(MeshType), INTENT(IN   ) :: Mesh
       REAL(ReKi),     INTENT(IN   ) :: Pos(3)
       REAL(R8Ki),     INTENT(  OUT) :: Disp(3)
       REAL(R8Ki),     INTENT(  OUT) :: Ori(3,3)
       REAL(R8Ki),     INTENT(  OUT) :: Vel(6)
+      REAL(R8Ki),     INTENT(  OUT) :: Dist
       REAL(R8Ki)                    :: RefPosP(3), RefOriP(3,3), DispP(3), OriP(3,3), VelP(3), OmgP(3)
-      REAL(R8Ki)                    :: R(3,3), r0(3), rr(3)
+      REAL(R8Ki)                    :: R(3,3), r0(3), rr(3), d
+      INTEGER(IntKi)                :: iNode, i3
 
-      CALL FlexTopo_GetPoint(Mesh, RefPosP, RefOriP, DispP, OriP, VelP, OmgP)
+      iNode = 1
+      Dist = HUGE(Dist)
+      do i3 = 1, Mesh%Nnodes
+         d = TwoNorm(REAL(Pos, R8Ki) - Mesh%Position(:,i3))
+         if (d < Dist) then
+            Dist = d
+            iNode = i3
+         end if
+      end do
+      RefPosP = Mesh%Position(:,iNode)
+      RefOriP = Mesh%RefOrientation(:,:,iNode)
+      DispP   = Mesh%TranslationDisp(:,iNode)
+      OriP    = Mesh%Orientation(:,:,iNode)
+      VelP    = Mesh%TranslationVel(:,iNode)
+      OmgP    = Mesh%RotationVel(:,iNode)
       R  = MATMUL(TRANSPOSE(OriP), RefOriP)
       r0 = REAL(Pos, R8Ki) - RefPosP
       rr = MATMUL(R, r0)

@@ -438,6 +438,10 @@ typedef   ^       ^                    IntKi               FailStatus        {:}
 
 ## ============================== Parameters ============================================================================================================================================
 typedef   ^       ParameterType        IntKi               nLineTypes     -     0    -   "number of line types"                       ""
+typedef   ^       ^                    DbKi                dtIC           -     -    -   "convergence check time step of the dynamic relaxation, as read"   "[s]"
+typedef   ^       ^                    DbKi                TMaxIC         -     -    -   "maximum time of the dynamic relaxation"   "[s]"
+typedef   ^       ^                    ReKi                CdScaleIC      -     -    -   "factor on the drag coefficients during the dynamic relaxation"   "[-]"
+typedef   ^       ^                    ReKi                threshIC       -     -    -   "convergence tolerance of the dynamic relaxation"   "[-]"
 typedef   ^       ^                    IntKi               nRodTypes      -     0    -   "number of rod types"                        ""
 typedef   ^       ^                    IntKi               nPoints        -     0    -   "number of Point objects"               ""
 typedef   ^       ^                    IntKi               nPointsExtra   -     0    -   "size of the Point arrays: number of Point objects including one for each line failure"               ""

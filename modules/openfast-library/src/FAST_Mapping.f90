@@ -44,7 +44,7 @@ logical, save :: FlexSuppressMesh = .false.
 ! Experimental free-form primary input file (FlexModExp): the module instances and the connection table are read from the
 ! primary input file; the module switches (Comp*) are not read. Single turbine only (module-level storage).
 integer(IntKi), parameter, public   :: FlexMaxInst = 64        !< Maximum number of module instances
-integer(IntKi), parameter, public   :: FlexMaxOpt = 8          !< Maximum number of option words on an instance row
+integer(IntKi), parameter, public   :: FlexMaxOpt = 12         !< Maximum number of option words on an instance row
 type, public :: FlexInstType
    character(32)     :: Name = ''                              !< Name given by the user
    integer(IntKi)    :: ModID = 0                              !< Module type
@@ -59,6 +59,7 @@ type(FlexInstType), save, public    :: FlexInst(FlexMaxInst)   !< Module instanc
 character(128), allocatable, save   :: FlexFreeConn(:,:)       !< (3, n): source port, destination port, kind (canonical names)
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
+public :: FlexTopo_OptRot, FlexTopo_MotionOrder
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -1009,12 +1010,19 @@ logical function FlexTopo_HasOpt(iInst, Key) result(Has)
    end do
 end function
 
-!> Order in which the module instances are initialized. An instance is initialized after
-!!  - the instance that supplies the motion of each of its ports (a connection), unless the port takes no pose at
-!!    initialization (SoilDyn, which SubDyn needs first), and
-!!  - the instances its module type takes other initialization data from (fixed rules: environment data, ServoDyn last).
-!! Ties follow the fixed order of the legacy initialization. A circular dependency is a fatal error.
-!! All AeroDyn rotors are initialized together, at the first AeroDyn row.
+!> Order in which the module instances are initialized (first pass). The order is fixed by module type, so that every
+!! module finds the initialization data and the reference placement it takes from others:
+!!   1  ElastoDyn, RigidDyn, Simplified-ElastoDyn (own geometry and initial conditions)
+!!   2  BeamDyn blades of a rotor (InflowWind takes the rotor radius from them)
+!!   3  InflowWind, SeaState, SoilDyn
+!!   4  SubDyn, ExtPtfm
+!!   5  other BeamDyn instances
+!!   6  AeroDyn, AeroDisk
+!!   7  HydroDyn, moorings, ice
+!!   8  ServoDyn
+!! A module can take its reference placement from a module earlier in this list; otherwise the placement is given
+!! under Options. The connections play no part here: the initial motion follows them in the second pass
+!! (FlexTopo_MotionOrder). All AeroDyn rotors are initialized together, at the first AeroDyn row.
 subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    integer(IntKi), intent(out)   :: Order(FlexMaxInst)
    integer(IntKi), intent(out)   :: nOrder
@@ -1024,10 +1032,10 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    character(*), parameter    :: RoutineName = 'FlexTopo_InitOrder'
    integer(IntKi)             :: ErrStat2
    character(ErrMsgLen)       :: ErrMsg2
-   integer(IntKi)             :: n, i, j, k, a, b, best, Ins, Idx, iEnd(2)
-   integer(IntKi)             :: Node(FlexMaxInst), Prio(FlexMaxInst)
-   logical                    :: Before(FlexMaxInst, FlexMaxInst), Placed(FlexMaxInst), OnCycle(FlexMaxInst)
-   character(128)             :: Abbr, PortName
+   integer(IntKi)             :: n, i, j, best, Rank, Ins, Idx
+   integer(IntKi)             :: Prio(FlexMaxInst)
+   logical                    :: Placed(FlexMaxInst), Found
+   character(128)             :: Abbr, PortName, Src
    character(1024)            :: Msg
 
    ErrStat = ErrID_None
@@ -1035,69 +1043,31 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    n = FlexNumInst
    nOrder = 0
    Order = 0
-   Before = .false.
 
-   ! All AeroDyn rows share the node of the first AeroDyn row
    do i = 1, n
-      Node(i) = i
-      if (FlexInst(i)%ModID == Module_AD) then
+      Placed(i) = .false.
+      Rank = FlexTopo_Rank(FlexInst(i)%ModID)
+      select case (FlexInst(i)%ModID)
+      case (Module_AD)        ! all AeroDyn rows are initialized at the first AeroDyn row
          do j = 1, i - 1
-            if (FlexInst(j)%ModID == Module_AD) then
-               Node(i) = j
-               exit
-            end if
+            if (FlexInst(j)%ModID == Module_AD) Placed(i) = .true.
          end do
-      end if
-      Prio(i) = 1000*FlexTopo_Rank(FlexInst(i)%ModID) + FlexInst(i)%Ins
-   end do
-
-   ! Connections: the motion source before the destination
-   if (allocated(FlexFreeConn)) then
-      do k = 1, size(FlexFreeConn, 2)
-         if (trim(FlexFreeConn(3, k)) == 'LOAD') cycle
-         do i = 1, 2
-            iEnd(i) = 0
-            call FlexTopo_ParseSpec(FlexFreeConn(i, k), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+      case (Module_BD)        ! a blade of a rotor if its root is on an ElastoDyn blade root
+         call FlexTopo_ConnSrc('BD'//trim(Num2LStr(FlexInst(i)%Ins))//'.ROOT', Src, Found)
+         if (Found) then
+            call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
             call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
             if (ErrStat >= AbortErrLev) return
-            do j = 1, n
-               if (FlexTopo_Norm(FlexTopo_Abbr(FlexInst(j)%ModID)) == FlexTopo_Norm(Abbr) .and. FlexInst(j)%Ins == Ins) iEnd(i) = j
-            end do
-            if (iEnd(i) == 0) then      ! several instances from one row (IceDyn legs): the row of that module type
-               do j = n, 1, -1
-                  if (FlexTopo_Norm(FlexTopo_Abbr(FlexInst(j)%ModID)) == FlexTopo_Norm(Abbr) .and. FlexInst(j)%ModID == Module_IceD) iEnd(i) = j
-               end do
-            end if
-            if (iEnd(i) == 0) then
-               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexFreeConn(1, k))//' -> '//trim(FlexFreeConn(2, k))// &
-                               '": "'//trim(FlexFreeConn(i, k))//'" does not name a module instance', ErrStat, ErrMsg, RoutineName)
-               return
-            end if
-         end do
-         if (FlexInst(iEnd(2))%ModID == Module_SlD) cycle
-         a = Node(iEnd(1))
-         b = Node(iEnd(2))
-         if (a /= b) Before(a, b) = .true.
-      end do
-   end if
-
-   ! Fixed rules by module type
-   do a = 1, n
-      do b = 1, n
-         if (a == b .or. Node(a) /= a .or. Node(b) /= b) cycle
-         if (FlexTopo_RuleBefore(FlexInst(a)%ModID, FlexInst(b)%ModID)) Before(a, b) = .true.
-      end do
+            if (trim(Abbr) == 'ED' .and. trim(PortName) == 'BLADEROOT') Rank = 2
+         end if
+      end select
+      Prio(i) = 1000*Rank + FlexInst(i)%Ins
    end do
 
-   ! Repeatedly take the instance of lowest rank whose predecessors have all been taken
-   do i = 1, n
-      Placed(i) = Node(i) /= i
-   end do
    do
       best = 0
       do i = 1, n
          if (Placed(i)) cycle
-         if (any(Before(1:n, i) .and. .not. Placed(1:n))) cycle
          if (best == 0) then
             best = i
          else if (Prio(i) < Prio(best)) then
@@ -1110,29 +1080,6 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
       Order(nOrder) = best
    end do
 
-   if (.not. all(Placed(1:n))) then
-      ! Name the instances on a cycle (or between two cycles), not those that only wait for them
-      OnCycle(1:n) = .not. Placed(1:n)
-      do
-         best = 0
-         do i = 1, n
-            if (.not. OnCycle(i)) cycle
-            if (.not. any(Before(i, 1:n) .and. OnCycle(1:n))) then
-               OnCycle(i) = .false.
-               best = i
-            end if
-         end do
-         if (best == 0) exit
-      end do
-      Msg = ''
-      do i = 1, n
-         if (OnCycle(i)) Msg = trim(Msg)//' '//trim(FlexInst(i)%Name)
-      end do
-      call SetErrStat(ErrID_Fatal, 'Circular initialization: each of these module instances needs another of them to be '// &
-                      'initialized first:'//trim(Msg), ErrStat, ErrMsg, RoutineName)
-      return
-   end if
-
    Msg = ''
    do i = 1, nOrder
       Msg = trim(Msg)//' '//trim(FlexInst(Order(i))%Name)
@@ -1140,18 +1087,18 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    call WrScr(' Initialization order:'//trim(Msg))
 end subroutine
 
-!> Position of a module type in the legacy initialization order (used to break ties)
+!> Position of a module type in the fixed initialization order (a BeamDyn blade of a rotor has position 2)
 integer(IntKi) function FlexTopo_Rank(ModID) result(Rank)
    integer(IntKi), intent(in) :: ModID
    select case (ModID)
    case (Module_SED, Module_RD, Module_ED);              Rank = 1
-   case (Module_BD);                                     Rank = 2
    case (Module_IfW);                                    Rank = 3
    case (Module_SeaSt);                                  Rank = 4
-   case (Module_AD, Module_ADsk);                        Rank = 5
-   case (Module_SlD);                                    Rank = 7
-   case (Module_SD);                                     Rank = 8
-   case (Module_ExtPtfm);                                Rank = 9
+   case (Module_SlD);                                    Rank = 5
+   case (Module_SD);                                     Rank = 6
+   case (Module_ExtPtfm);                                Rank = 7
+   case (Module_BD);                                     Rank = 8
+   case (Module_AD, Module_ADsk);                        Rank = 9
    case (Module_HD);                                     Rank = 10
    case (Module_MAP, Module_MD, Module_FEAM, Module_Orca); Rank = 11
    case (Module_IceF);                                   Rank = 12
@@ -1161,24 +1108,123 @@ integer(IntKi) function FlexTopo_Rank(ModID) result(Rank)
    end select
 end function
 
-!> Fixed rules: module type A is initialized before module type B because B takes initialization data from A
-logical function FlexTopo_RuleBefore(A, B) result(Rule)
-   integer(IntKi), intent(in) :: A, B
-   Rule = .false.
-   select case (B)
-   case (Module_IfW)       ! hub position and rotor radius
-      Rule = A == Module_ED .or. A == Module_SED .or. A == Module_BD
-   case (Module_SeaSt)     ! current field
-      Rule = A == Module_IfW
-   case (Module_AD, Module_ADsk)   ! flow field, wave field
-      Rule = A == Module_IfW .or. A == Module_SeaSt
-   case (Module_SD)        ! soil stiffness, water depth
-      Rule = A == Module_SlD .or. A == Module_SeaSt
-   case (Module_HD, Module_MAP, Module_MD, Module_FEAM, Module_Orca, Module_IceF, Module_IceD)   ! wave field, depth, density
-      Rule = A == Module_SeaSt
-   case (Module_SrvD)      ! ServoDyn takes data from the structure, the inflow, the substructure and the mooring
-      Rule = A /= Module_SrvD
-   end select
+!> Order in which the initial motion is passed through the model (second pass of the initialization): along the
+!! connections, from the modules that no other module drives to those that drive nothing. Only the modules that a
+!! connection names are listed. IsSrc marks the modules that supply motion to another module, IsDst those that take
+!! motion from another. A closed chain of motion connections has no starting point and is a fatal error.
+subroutine FlexTopo_MotionOrder(Mods, Order, IsSrc, IsDst, ErrStat, ErrMsg)
+   type(ModDataType), intent(in)             :: Mods(:)
+   integer(IntKi), allocatable, intent(out)  :: Order(:)
+   logical, allocatable, intent(out)         :: IsSrc(:), IsDst(:)
+   integer(IntKi), intent(out)               :: ErrStat
+   character(*), intent(out)                 :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_MotionOrder'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: n, i, j, k, best, nOrder, Ins, Idx, iEnd(2)
+   logical, allocatable       :: Before(:, :), Placed(:), OnCycle(:)
+   character(128)             :: PortName
+   character(1024)            :: Msg
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   n = size(Mods)
+   allocate(Order(n), IsSrc(n), IsDst(n), Before(n, n), Placed(n), OnCycle(n))
+   IsSrc = .false.
+   IsDst = .false.
+   Before = .false.
+   Order = 0
+   nOrder = 0
+   if (.not. allocated(FlexFreeConn)) then
+      Order = Order(1:0)
+      return
+   end if
+
+   do k = 1, size(FlexFreeConn, 2)
+      if (trim(FlexFreeConn(3, k)) == 'LOAD') cycle
+      do i = 1, 2
+         call FlexTopo_ParsePort(FlexFreeConn(i, k), Mods, iEnd(i), Ins, PortName, Idx, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+      if (iEnd(1) == iEnd(2)) cycle
+      IsSrc(iEnd(1)) = .true.
+      IsDst(iEnd(2)) = .true.
+      Before(iEnd(1), iEnd(2)) = .true.
+   end do
+
+   ! Repeatedly take the first module whose sources have all been taken
+   Placed = .not. (IsSrc .or. IsDst)
+   do
+      best = 0
+      do i = 1, n
+         if (Placed(i)) cycle
+         if (any(Before(:, i) .and. .not. Placed)) cycle
+         best = i
+         exit
+      end do
+      if (best == 0) exit
+      Placed(best) = .true.
+      nOrder = nOrder + 1
+      Order(nOrder) = best
+   end do
+   Order = Order(1:nOrder)
+
+   if (.not. all(Placed)) then
+      ! Name the modules on a closed chain, not those that only follow one
+      OnCycle = .not. Placed
+      do
+         best = 0
+         do i = 1, n
+            if (.not. OnCycle(i)) cycle
+            if (.not. any(Before(i, :) .and. OnCycle)) then
+               OnCycle(i) = .false.
+               best = i
+            end if
+         end do
+         if (best == 0) exit
+      end do
+      Msg = ''
+      do i = 1, n
+         if (.not. OnCycle(i)) cycle
+         PortName = trim(Mods(i)%Abbr)//trim(Num2LStr(Mods(i)%Ins))
+         do j = 1, FlexNumInst
+            if (FlexInst(j)%ModID == Mods(i)%ID .and. FlexInst(j)%Ins == Mods(i)%Ins) PortName = FlexInst(j)%Name
+         end do
+         Msg = trim(Msg)//' '//trim(PortName)
+      end do
+      call SetErrStat(ErrID_Fatal, 'Circular motion connections: each of these module instances takes its motion from '// &
+                      'another of them, so the initial motion has no starting point:'//trim(Msg), ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+end subroutine
+
+!> Option "rot roll pitch yaw" of a module instance (degrees): reference orientation, as the direction cosine matrix of
+!! a yaw about global z, then a pitch, then a roll. Identity when the option is absent.
+logical function FlexTopo_OptRot(iInst, DCM) result(HasRot)
+   integer(IntKi), intent(in) :: iInst
+   real(R8Ki), intent(out)    :: DCM(3, 3)
+   integer(IntKi)             :: j, k, ios
+   real(R8Ki)                 :: Ang(3)
+   character(64)              :: Key
+   HasRot = .false.
+   DCM = 0.0_R8Ki
+   do k = 1, 3
+      DCM(k, k) = 1.0_R8Ki
+   end do
+   do j = 1, FlexInst(iInst)%nOpt - 3
+      Key = FlexInst(iInst)%Opt(j)
+      call Conv2UC(Key)
+      if (trim(Key) /= 'ROT') cycle
+      HasRot = .true.
+      do k = 1, 3
+         read (FlexInst(iInst)%Opt(j + k), *, iostat=ios) Ang(k)
+         if (ios /= 0) HasRot = .false.
+      end do
+      if (HasRot) DCM = EulerConstructZYX(Ang*D2R_D)
+      return
+   end do
 end function
 
 !> Free-form primary input file: the connection table of the file is the wiring. Every mesh mapping of the rules is

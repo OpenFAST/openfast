@@ -52,6 +52,7 @@ MODULE BeamDyn
                                                !   (Xd), and constraint - state(Z) functions all with respect to the constraint
                                                !   states(z)
 
+   PUBLIC :: BD_InitStatesFromInput  !< set the states that depend on the initial root motion from the inputs
    PUBLIC :: BD_UpdateGlobalRef      !< update the BeamDyn reference.  The reference for the calculations follows u%RootMotionMesh
                                                !  and therefore x%q must be updated from T -> T+DT to include the root motion from T->T+DT
 
@@ -5569,6 +5570,116 @@ SUBROUTINE BD_DistrLoadCopy( p, u, m, RampScaling )
 END SUBROUTINE BD_DistrLoadCopy
 
 
+!-----------------------------------------------------------------------------------------------------------------------------------
+!> Sets the states that BD_Init derives from the initial root motion (the reference frame, the continuous states and the
+!! output motion) from the root motion in the inputs. The glue code calls it when the initial motion of the root becomes
+!! known only after the module has been initialized. Nothing is done, and Changed is false, when the states already agree
+!! with the root motion in the inputs, unless Force is true. The modal damping of BD_Init (damp_flag = 2) is not redone.
+SUBROUTINE BD_InitStatesFromInput( u, p, x, OtherState, y, m, Force, Changed, ErrStat, ErrMsg )
+
+   TYPE(BD_InputType),              INTENT(INOUT)  :: u           !< Inputs at the initial time (in FAST global coords); not changed
+   TYPE(BD_ParameterType),          INTENT(IN   )  :: p           !< Parameters
+   TYPE(BD_ContinuousStateType),    INTENT(INOUT)  :: x           !< Continuous states
+   TYPE(BD_OtherStateType),         INTENT(INOUT)  :: OtherState  !< Other states
+   TYPE(BD_OutputType),             INTENT(INOUT)  :: y           !< Outputs
+   TYPE(BD_MiscVarType),            INTENT(INOUT)  :: m           !< misc/optimization variables
+   LOGICAL,                         INTENT(IN   )  :: Force       !< Set the states even if they agree with the inputs
+   LOGICAL,                         INTENT(  OUT)  :: Changed     !< The states were set
+   INTEGER(IntKi),                  INTENT(  OUT)  :: ErrStat     !< Error status of the operation
+   CHARACTER(*),                    INTENT(  OUT)  :: ErrMsg      !< Error message if ErrStat /= ErrID_None
+
+   REAL(R8Ki), PARAMETER                           :: Tol = 1.0E-9_R8Ki
+   TYPE(BD_InputType)                              :: u_init      ! copy of the inputs without root accelerations
+   TYPE(BD_InputType)                              :: u_tmp       ! copy of the inputs in BeamDyn-internal coordinates
+   REAL(R8Ki)                                      :: GlbPos(3), GlbRot(3,3), Glb_crv(3)
+   INTEGER(IntKi)                                  :: nelem
+   LOGICAL                                         :: QuasiStaticInitialized
+   INTEGER(IntKi)                                  :: ErrStat2
+   CHARACTER(ErrMsgLen)                            :: ErrMsg2
+   CHARACTER(*), PARAMETER                         :: RoutineName = 'BD_InitStatesFromInput'
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+   Changed = .false.
+
+      ! As in BD_Init, the root accelerations are not part of the initial conditions
+   CALL BD_CopyInput(u, u_init, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+   u_init%RootMotion%TranslationAcc = 0.0_ReKi
+   u_init%RootMotion%RotationAcc    = 0.0_ReKi
+
+      ! The states agree with the inputs if the reference frame sits at the root and the root node has the root velocity
+   call SetRefFrame(u_init, GlbPos, GlbRot, Glb_crv, ErrStat2, ErrMsg2); if (Failed()) return
+   if (.not. Force) then
+      if (maxval(abs(GlbPos - OtherState%GlbPos)) <= Tol*(1.0_R8Ki + maxval(abs(GlbPos))) .and. &
+          maxval(abs(GlbRot - OtherState%GlbRot)) <= Tol) then
+         CALL BD_CopyInput(u_init, u_tmp, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+         CALL BD_InputGlobalLocal(p,OtherState,u_tmp)
+         if (maxval(abs(x%dqdt(1:3,1) - u_tmp%RootMotion%TranslationVel(:,1))) <= Tol*(1.0_R8Ki + maxval(abs(u_tmp%RootMotion%TranslationVel(:,1)))) .and. &
+             maxval(abs(x%dqdt(4:6,1) - u_tmp%RootMotion%RotationVel(:,1))) <= Tol*(1.0_R8Ki + maxval(abs(u_tmp%RootMotion%RotationVel(:,1))))) then
+            call Cleanup()
+            return
+         end if
+      end if
+   end if
+   Changed = .true.
+
+      ! reference frame at the displaced root (as Init_OtherStates)
+   OtherState%InitAcc = .false.
+   OtherState%acc(:,:) = 0.0_BDKi
+   OtherState%xcc(:,:) = 0.0_BDKi
+   OtherState%GlbPos = GlbPos
+   OtherState%GlbRot = GlbRot
+   OtherState%Glb_crv = Glb_crv
+
+      ! continuous states for a rigid beam that moves with the root (as Init_ContinuousStates)
+   x%q(:,:)    = 0.0_BDKi
+   x%dqdt(:,:) = 0.0_BDKi
+   CALL BD_CopyInput(u_init, u_tmp, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+   CALL BD_InputGlobalLocal(p,OtherState,u_tmp)
+   CALL BD_CalcIC_Position(u_tmp,p,x,OtherState, ErrStat2, ErrMsg2); if (Failed()) return
+   CALL BD_CalcIC_Velocity(u_tmp,p,x)
+
+      ! quasi-steady-state solve and output motion (as BD_Init)
+   IF(p%analysis_type == BD_DYN_SSS_ANALYSIS) THEN
+      CALL BD_QuasiStatic(u_init,p,x,OtherState,m,ErrStat2,ErrMsg2, RampLoad=.false.); if (Failed()) return
+      QuasiStaticInitialized = ErrStat2 == ErrID_None
+   ELSE
+      QuasiStaticInitialized = .FALSE.
+   ENDIF
+
+   if (p%BldMotionNodeLoc==BD_MESH_QP) then
+      DO nelem=1,p%elem_total
+         CALL BD_DisplacementQP( nelem, p, x, m )
+         CALL BD_RotationalInterpQP( nelem, p, x, m )
+      end do
+      call BD_QPDataVelocity( p, x, m )
+      call BD_QPDataAcceleration( p, OtherState, m )
+   end if
+
+   CALL Set_BldMotion_NoAcc(p, x, OtherState, m, y)
+
+   IF(QuasiStaticInitialized) THEN
+      call Set_BldMotion_InitAcc(p,u_init,OtherState,m,y)
+   ELSE
+      y%BldMotion%TranslationAcc  = 0.0_BDKi
+      y%BldMotion%RotationAcc     = 0.0_BDKi
+   ENDIF
+
+   call Cleanup()
+
+CONTAINS
+   subroutine Cleanup()
+      INTEGER(IntKi)        :: ErrStat3
+      CHARACTER(ErrMsgLen)  :: ErrMsg3
+      CALL BD_DestroyInput( u_init, ErrStat3, ErrMsg3)
+      CALL BD_DestroyInput( u_tmp,  ErrStat3, ErrMsg3)
+   end subroutine Cleanup
+   logical function Failed()
+      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+      Failed = ErrStat >= AbortErrLev
+      if (Failed) call Cleanup()
+   end function Failed
+END SUBROUTINE BD_InitStatesFromInput
 !-----------------------------------------------------------------------------------------------------------------------------------
 !> This subroutine computes the initial states
 !! Rigid body assumption is used in initialization of the states.
