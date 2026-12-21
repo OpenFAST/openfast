@@ -58,7 +58,7 @@ integer(IntKi), save, public        :: FlexNumInst = 0         !< Number of modu
 type(FlexInstType), save, public    :: FlexInst(FlexMaxInst)   !< Module instances, in the order of the table
 character(128), allocatable, save   :: FlexFreeConn(:,:)       !< (3, n): source port, destination port, kind (canonical names)
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
-public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort
+public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -436,7 +436,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
 
    ! Experimental flexible topology: read the connection table, if there is one
    if (FlexFree) then
-      call FlexTopo_UseFstTable(Mods, FlexActive, FlexConn, FlexModIDs)
+      call FlexTopo_UseFstTable(Mods, Turbine%p_FAST%CompAeroMaps, FlexActive, FlexConn, FlexModIDs)
       ErrStat2 = ErrID_None
       ErrMsg2 = ''
    else
@@ -811,10 +811,10 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
       do j = 1, FlexInst(i)%nOpt
          k = FlexTopo_FindInst(FlexInst(i)%Opt(j))
          if (k == 0) cycle
-         if (FlexInst(k)%ModID == Module_ED .and. FlexInst(i)%Ins == 0) FlexInst(i)%Ins = FlexInst(k)%Ins
+         if ((FlexInst(k)%ModID == Module_ED .or. FlexInst(k)%ModID == Module_SED) .and. FlexInst(i)%Ins == 0) FlexInst(i)%Ins = FlexInst(k)%Ins
       end do
       if (FlexInst(i)%Ins == 0) then
-         call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" must name the ElastoDyn instance '// &
+         call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" must name the ElastoDyn (or Simplified-ElastoDyn) instance '// &
                          'it is attached to in its options', ErrStat, ErrMsg, RoutineName)
          return
       end if
@@ -1026,7 +1026,7 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: n, i, j, k, a, b, best, Ins, Idx, iEnd(2)
    integer(IntKi)             :: Node(FlexMaxInst), Prio(FlexMaxInst)
-   logical                    :: Before(FlexMaxInst, FlexMaxInst), Placed(FlexMaxInst)
+   logical                    :: Before(FlexMaxInst, FlexMaxInst), Placed(FlexMaxInst), OnCycle(FlexMaxInst)
    character(128)             :: Abbr, PortName
    character(1024)            :: Msg
 
@@ -1063,6 +1063,11 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
             do j = 1, n
                if (FlexTopo_Norm(FlexTopo_Abbr(FlexInst(j)%ModID)) == FlexTopo_Norm(Abbr) .and. FlexInst(j)%Ins == Ins) iEnd(i) = j
             end do
+            if (iEnd(i) == 0) then      ! several instances from one row (IceDyn legs): the row of that module type
+               do j = n, 1, -1
+                  if (FlexTopo_Norm(FlexTopo_Abbr(FlexInst(j)%ModID)) == FlexTopo_Norm(Abbr) .and. FlexInst(j)%ModID == Module_IceD) iEnd(i) = j
+               end do
+            end if
             if (iEnd(i) == 0) then
                call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexFreeConn(1, k))//' -> '//trim(FlexFreeConn(2, k))// &
                                '": "'//trim(FlexFreeConn(i, k))//'" does not name a module instance', ErrStat, ErrMsg, RoutineName)
@@ -1106,9 +1111,22 @@ subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
    end do
 
    if (.not. all(Placed(1:n))) then
+      ! Name the instances on a cycle (or between two cycles), not those that only wait for them
+      OnCycle(1:n) = .not. Placed(1:n)
+      do
+         best = 0
+         do i = 1, n
+            if (.not. OnCycle(i)) cycle
+            if (.not. any(Before(i, 1:n) .and. OnCycle(1:n))) then
+               OnCycle(i) = .false.
+               best = i
+            end if
+         end do
+         if (best == 0) exit
+      end do
       Msg = ''
       do i = 1, n
-         if (.not. Placed(i)) Msg = trim(Msg)//' '//trim(FlexInst(i)%Name)
+         if (OnCycle(i)) Msg = trim(Msg)//' '//trim(FlexInst(i)%Name)
       end do
       call SetErrStat(ErrID_Fatal, 'Circular initialization: each of these module instances needs another of them to be '// &
                       'initialized first:'//trim(Msg), ErrStat, ErrMsg, RoutineName)
@@ -1165,17 +1183,62 @@ end function
 
 !> Free-form primary input file: the connection table of the file is the wiring. Every mesh mapping of the rules is
 !! switched off, except those of ServoDyn, which stays attached by the rules.
-subroutine FlexTopo_UseFstTable(Mods, Active, Conn, ModIDs)
+!> Keep only the module instances of the given types, and the connections between them (the steady-state solver for
+!! aero maps uses the structural and aerodynamic modules of the model and leaves the others out)
+subroutine FlexTopo_KeepTypes(ModIDs)
+   integer(IntKi), intent(in) :: ModIDs(:)
+   integer(IntKi)             :: i, j, k, n, Ins, Idx, ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   character(128)             :: Abbr, PortName
+   logical                    :: Keep
+
+   if (allocated(FlexFreeConn)) then
+      n = 0
+      do k = 1, size(FlexFreeConn, 2)
+         Keep = .true.
+         do i = 1, 2
+            call FlexTopo_ParseSpec(FlexFreeConn(i, k), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            if (ErrStat2 >= AbortErrLev) cycle     ! reported later, when the connection is used
+            if (.not. any([(FlexTopo_Norm(FlexTopo_Abbr(ModIDs(j))) == FlexTopo_Norm(Abbr), j=1, size(ModIDs))])) Keep = .false.
+         end do
+         if (.not. Keep) cycle
+         n = n + 1
+         FlexFreeConn(:, n) = FlexFreeConn(:, k)
+      end do
+      FlexFreeConn = FlexFreeConn(:, 1:n)
+   end if
+
+   n = 0
+   do i = 1, FlexNumInst
+      if (.not. any(ModIDs == FlexInst(i)%ModID)) cycle
+      n = n + 1
+      if (n /= i) FlexInst(n) = FlexInst(i)
+   end do
+   FlexNumInst = n
+end subroutine
+
+subroutine FlexTopo_UseFstTable(Mods, AeroMaps, Active, Conn, ModIDs)
    type(ModDataType), intent(in)                :: Mods(:)
+   logical, intent(in)                          :: AeroMaps    !< steady-state (aero map) solver: one blade of the rotor
    logical, intent(out)                         :: Active
    character(128), allocatable, intent(out)     :: Conn(:,:)
    integer(IntKi), allocatable, intent(out)     :: ModIDs(:)
-   integer(IntKi)                               :: i
+   integer(IntKi)                               :: i, n
+   character(128)                               :: Dst
 
    Active = .true.
    if (allocated(FlexFreeConn)) then
       allocate (Conn(3, size(FlexFreeConn, 2)))
-      Conn = FlexFreeConn
+      n = 0
+      do i = 1, size(FlexFreeConn, 2)
+         if (AeroMaps) then      ! as the wiring rules do: only the first blade is solved, the rest of the model is at rest
+            Dst = FlexTopo_Norm(FlexFreeConn(2, i))
+            if (trim(Dst) /= 'AD1.BLADE(1)' .and. trim(Dst) /= 'BD1.ROOT') cycle
+         end if
+         n = n + 1
+         Conn(:, n) = FlexFreeConn(:, i)
+      end do
+      Conn = Conn(:, 1:n)
    else
       allocate (Conn(3, 0))
    end if

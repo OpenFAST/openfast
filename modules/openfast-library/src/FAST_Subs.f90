@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ReadInstances, FlexTopo_ParseSpec, &
                            FlexFree, FlexNumInst, FlexInst, FlexMaxInst, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
-                           FlexTopo_ParsePort, FlexTopo_ResolvePort
+                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
    use BeamDyn, only: BD_Init
@@ -1880,6 +1880,7 @@ CONTAINS
       INTEGER(IntKi)            :: nED, nBD, nAD, r, b, jj, kk, ii, Ins, Idx, nBl
       LOGICAL                   :: Found, HasAt
       REAL(ReKi)                :: AtPos(3)
+      REAL(DbKi)                :: Pose6(6)
       CHARACTER(128)            :: Src, Abbr, PortName
       TYPE(MeshType), POINTER   :: Mesh
 
@@ -1887,8 +1888,23 @@ CONTAINS
       nBD = FlexTopo_Count(Module_BD)
       nAD = FlexTopo_Count(Module_AD)
       p_FAST%NRotors = nED
+      if (nED == 0) p_FAST%NRotors = min(1, FlexTopo_Count(Module_SED))
       p_FAST%NumBD = nBD
       IceDim = 1
+      if (FlexTopo_Count(Module_IceD) > 0) IceDim = IceD_MaxLegs
+
+      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors and ServoDyn can have several instances
+      do iRow = 1, FlexNumInst
+         select case (FlexInst(iRow)%ModID)
+         case (Module_ED, Module_BD, Module_AD, Module_SrvD)
+         case default
+            if (FlexInst(iRow)%Ins > 1) then
+               call SetErrStat(ErrID_Fatal, 'Module instance "'//TRIM(FlexInst(iRow)%Name)//'": only one instance of this module type '// &
+                               'is supported for now', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+         end select
+      end do
 
       ! Module data arrays (as the legacy path allocates them, also for modules that are not used)
       if (nED > 0) then
@@ -2005,6 +2021,30 @@ CONTAINS
       allocate(SrvD%y           (p_FAST%NRotors                       ), stat=ErrStat2); if (FailedAlloc("SrvD%y")) return
       allocate(SrvD%m           (p_FAST%NRotors                       ), stat=ErrStat2); if (FailedAlloc("SrvD%m")) return
       allocate(Init%OutData_SrvD(p_FAST%NRotors                       ), stat=ErrStat2); if (FailedAlloc("Init%OutData_SrvD")) return
+      if (FlexTopo_Count(Module_SED) > 0) then
+         allocate(SED%Input       (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("SED%Input")) return
+         allocate(SED%InputTimes  (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("SED%InputTimes")) return
+         allocate(SED%x           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SED%x")) return
+         allocate(SED%xd          (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SED%xd")) return
+         allocate(SED%z           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SED%z")) return
+         allocate(SED%OtherSt     (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SED%OtherSt")) return
+      end if
+      if (FlexTopo_Count(Module_RD) > 0) then
+         allocate(RD%Input       (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("RD%Input")) return
+         allocate(RD%InputTimes  (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%InputTimes")) return
+         allocate(RD%x           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%x")) return
+         allocate(RD%xd          (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%xd")) return
+         allocate(RD%z           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%z")) return
+         allocate(RD%OtherSt     (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("RD%OtherSt")) return
+      end if
+      if (FlexTopo_Count(Module_ADsk) > 0) then
+         allocate(ADsk%Input           (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("ADsk%Input")) return
+         allocate(ADsk%InputTimes      (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("ADsk%InputTimes")) return
+         allocate(ADsk%x               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("ADsk%x")) return
+         allocate(ADsk%xd              (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("ADsk%xd")) return
+         allocate(ADsk%z               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("ADsk%z")) return
+         allocate(ADsk%OtherSt         (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("ADsk%OtherSt")) return
+      end if
       if (nBD > 0) then
          call AllocAry(p_FAST%BDRotMap, p_FAST%NumBD, "BDRotMap", ErrStat2, ErrMsg2); if (Failed()) return
          call AllocAry(p_FAST%BDBldMap, p_FAST%NumBD, "BDBldMap", ErrStat2, ErrMsg2); if (Failed()) return
@@ -2169,6 +2209,9 @@ CONTAINS
                      Init%InData_IfW%RadAvg = Init%InData_IfW%RadAvg / count(p_FAST%BDRotMap > 0)
                   end if
                end if
+            else if (FlexTopo_Count(Module_SED) > 0) then
+               Init%InData_IfW%HubPosition = SED%y%HubPtMotion%Position(:,1)
+               Init%InData_IfW%RadAvg = Init%OutData_SED%BladeLength
             else
                Init%InData_IfW%LidarEnabled = .false.
                Init%InData_IfW%HubPosition = 0.0_ReKi
@@ -2249,7 +2292,7 @@ CONTAINS
                if (FlexTopo_HasOpt(iRow, 'LiftingLine')) Init%InData_AD%rotors(r)%AeroProjMod = APM_LiftingLine
 
                ! Reference pose of the hub, the nacelle and the blade roots from their source ports
-               call FlexTopo_ConnSrc('AD'//TRIM(Num2LStr(r))//'.HUB', Src, Found)
+               call FlexADSrc(r, 'HUB', 'HUBMOTION', Src, Found)
                if (.not. Found) then
                   call SetErrStat(ErrID_Fatal, 'AeroDyn rotor "'//TRIM(FlexInst(iRow)%Name)//'" has no connection into its Hub port', &
                                   ErrStat, ErrMsg, RoutineName)
@@ -2271,7 +2314,9 @@ CONTAINS
                   Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(Ins)
                end if
 
-               call FlexTopo_ConnSrc('AD'//TRIM(Num2LStr(r))//'.NACELLE', Src, Found)
+               if (TRIM(Abbr) == 'SED') Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(1)
+
+               call FlexADSrc(r, 'NACELLE', 'NACELLEMOTION', Src, Found)
                if (.not. Found) then
                   call SetErrStat(ErrID_Fatal, 'AeroDyn rotor "'//TRIM(FlexInst(iRow)%Name)//'" has no connection into its Nacelle port', &
                                   ErrStat, ErrMsg, RoutineName)
@@ -2368,27 +2413,50 @@ CONTAINS
             call AllocAry(Init%InData_SrvD%BladeRootRefOrient, 3, 3, p_FAST%RotNumBld(r), 'Init%InData_SrvD%BladeRootRefOrient', ErrStat2, ErrMsg2); if (Failed()) return
             call AllocAry(Init%InData_SrvD%BladeRootOrient, 3, 3, p_FAST%RotNumBld(r), 'Init%InData_SrvD%BladeRootOrient', ErrStat2, ErrMsg2); if (Failed()) return
 
-            Init%InData_SrvD%NacRefPos(1:3) = ED%y(r)%NacelleMotion%Position(1:3,1)
-            Init%InData_SrvD%NacTransDisp(1:3) = ED%y(r)%NacelleMotion%TranslationDisp(1:3,1)
-            Init%InData_SrvD%NacRefOrient(1:3,1:3) = ED%y(r)%NacelleMotion%RefOrientation(1:3,1:3,1)
-            Init%InData_SrvD%NacOrient(1:3,1:3) = ED%y(r)%NacelleMotion%Orientation(1:3,1:3,1)
-            Init%InData_SrvD%TwrBaseRefPos = Init%OutData_ED(r)%TwrBaseRefPos
-            Init%InData_SrvD%TwrBaseTransDisp = Init%OutData_ED(r)%TwrBaseTransDisp
-            Init%InData_SrvD%TwrBaseRefOrient = Init%OutData_ED(r)%TwrBaseRefOrient
-            Init%InData_SrvD%TwrBaseOrient = Init%OutData_ED(r)%TwrBaseOrient
-            Init%InData_SrvD%PtfmRefPos(1:3) = ED%y(r)%PlatformPtMesh%Position(1:3,1)
-            Init%InData_SrvD%PtfmTransDisp(1:3) = ED%y(r)%PlatformPtMesh%TranslationDisp(1:3,1)
-            Init%InData_SrvD%PtfmRefOrient(1:3,1:3)= ED%y(r)%PlatformPtMesh%RefOrientation(1:3,1:3,1)
-            Init%InData_SrvD%PtfmOrient(1:3,1:3) = ED%y(r)%PlatformPtMesh%Orientation(1:3,1:3,1)
-            Init%InData_SrvD%RotSpeedRef = Init%OutData_ED(r)%RotSpeed
-            Init%InData_SrvD%BlPitchInit = Init%OutData_ED(r)%BlPitch
+            if (nED == 0) then      ! attached to Simplified-ElastoDyn
+               Init%InData_SrvD%NacRefPos(1:3) = SED%y%NacelleMotion%Position(1:3,1)
+               Init%InData_SrvD%NacTransDisp(1:3) = SED%y%NacelleMotion%TranslationDisp(1:3,1)
+               Init%InData_SrvD%NacRefOrient(1:3,1:3) = SED%y%NacelleMotion%RefOrientation(1:3,1:3,1)
+               Init%InData_SrvD%NacOrient(1:3,1:3) = SED%y%NacelleMotion%Orientation(1:3,1:3,1)
+               Init%InData_SrvD%TwrBaseRefPos = 0.0_ReKi
+               Init%InData_SrvD%TwrBaseTransDisp = 0.0_R8Ki
+               Init%InData_SrvD%TwrBaseRefOrient = 0.0_R8Ki
+               Init%InData_SrvD%TwrBaseOrient = 0.0_R8Ki
+               Init%InData_SrvD%PtfmRefPos(1:3) = SED%y%PlatformPtMesh%Position(1:3,1)
+               Init%InData_SrvD%PtfmTransDisp(1:3) = SED%y%PlatformPtMesh%TranslationDisp(1:3,1)
+               Init%InData_SrvD%PtfmRefOrient(1:3,1:3)= SED%y%PlatformPtMesh%RefOrientation(1:3,1:3,1)
+               Init%InData_SrvD%PtfmOrient(1:3,1:3) = SED%y%PlatformPtMesh%Orientation(1:3,1:3,1)
+               Init%InData_SrvD%RotSpeedRef = Init%OutData_SED%RotSpeed
+               Init%InData_SrvD%BlPitchInit = Init%OutData_SED%BlPitch
+               do kk = 1, p_FAST%RotNumBld(r)
+                  Init%InData_SrvD%BladeRootRefPos(:,kk) = SED%y%BladeRootMotion(kk)%Position(:,1)
+                  Init%InData_SrvD%BladeRootTransDisp(:,kk) = SED%y%BladeRootMotion(kk)%TranslationDisp(:,1)
+                  Init%InData_SrvD%BladeRootRefOrient(:,:,kk)= SED%y%BladeRootMotion(kk)%RefOrientation(:,:,1)
+                  Init%InData_SrvD%BladeRootOrient(:,:,kk) = SED%y%BladeRootMotion(kk)%Orientation(:,:,1)
+               end do
+            else
+               Init%InData_SrvD%NacRefPos(1:3) = ED%y(r)%NacelleMotion%Position(1:3,1)
+               Init%InData_SrvD%NacTransDisp(1:3) = ED%y(r)%NacelleMotion%TranslationDisp(1:3,1)
+               Init%InData_SrvD%NacRefOrient(1:3,1:3) = ED%y(r)%NacelleMotion%RefOrientation(1:3,1:3,1)
+               Init%InData_SrvD%NacOrient(1:3,1:3) = ED%y(r)%NacelleMotion%Orientation(1:3,1:3,1)
+               Init%InData_SrvD%TwrBaseRefPos = Init%OutData_ED(r)%TwrBaseRefPos
+               Init%InData_SrvD%TwrBaseTransDisp = Init%OutData_ED(r)%TwrBaseTransDisp
+               Init%InData_SrvD%TwrBaseRefOrient = Init%OutData_ED(r)%TwrBaseRefOrient
+               Init%InData_SrvD%TwrBaseOrient = Init%OutData_ED(r)%TwrBaseOrient
+               Init%InData_SrvD%PtfmRefPos(1:3) = ED%y(r)%PlatformPtMesh%Position(1:3,1)
+               Init%InData_SrvD%PtfmTransDisp(1:3) = ED%y(r)%PlatformPtMesh%TranslationDisp(1:3,1)
+               Init%InData_SrvD%PtfmRefOrient(1:3,1:3)= ED%y(r)%PlatformPtMesh%RefOrientation(1:3,1:3,1)
+               Init%InData_SrvD%PtfmOrient(1:3,1:3) = ED%y(r)%PlatformPtMesh%Orientation(1:3,1:3,1)
+               Init%InData_SrvD%RotSpeedRef = Init%OutData_ED(r)%RotSpeed
+               Init%InData_SrvD%BlPitchInit = Init%OutData_ED(r)%BlPitch
 
-            do kk = 1, p_FAST%RotNumBld(r)
-               Init%InData_SrvD%BladeRootRefPos(:,kk) = ED%y(r)%BladeRootMotion(kk)%Position(:,1)
-               Init%InData_SrvD%BladeRootTransDisp(:,kk) = ED%y(r)%BladeRootMotion(kk)%TranslationDisp(:,1)
-               Init%InData_SrvD%BladeRootRefOrient(:,:,kk)= ED%y(r)%BladeRootMotion(kk)%RefOrientation(:,:,1)
-               Init%InData_SrvD%BladeRootOrient(:,:,kk) = ED%y(r)%BladeRootMotion(kk)%Orientation(:,:,1)
-            end do
+               do kk = 1, p_FAST%RotNumBld(r)
+                  Init%InData_SrvD%BladeRootRefPos(:,kk) = ED%y(r)%BladeRootMotion(kk)%Position(:,1)
+                  Init%InData_SrvD%BladeRootTransDisp(:,kk) = ED%y(r)%BladeRootMotion(kk)%TranslationDisp(:,1)
+                  Init%InData_SrvD%BladeRootRefOrient(:,:,kk)= ED%y(r)%BladeRootMotion(kk)%RefOrientation(:,:,1)
+                  Init%InData_SrvD%BladeRootOrient(:,:,kk) = ED%y(r)%BladeRootMotion(kk)%Orientation(:,:,1)
+               end do
+            end if
 
             IF (FlexTopo_Count(Module_IfW) > 0) THEN
                Init%InData_SrvD%SensorType = IfW%p%lidar%SensorType
@@ -2419,12 +2487,504 @@ CONTAINS
                               Init%OutData_SrvD(r)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=r)
             if (Failed()) return
 
-            IF ( Init%OutData_SrvD(r)%UseHSSBrake ) THEN
+            IF ( Init%OutData_SrvD(r)%UseHSSBrake .and. nED > 0 ) THEN
                IF ( ED%p(r)%method == Method_RK4 ) THEN
                   CALL SetErrStat(ErrID_Fatal,'ElastoDyn must use the AB4 or ABM4 integration method to implement high-speed shaft braking.',ErrStat,ErrMsg,RoutineName)
                ENDIF
             END IF
+            if (nED == 0) then
+               if (allocated(SrvD%Input(INPUT_CURR, r)%BStCMotionMesh) .or. allocated(SrvD%Input(INPUT_CURR, r)%NStCMotionMesh) .or. &
+                   allocated(SrvD%Input(INPUT_CURR, r)%TStCMotionMesh) .or. allocated(SrvD%Input(INPUT_CURR, r)%SStCMotionMesh)) &
+                  call SetErrStat(ErrID_Fatal,'Structural controls from ServoDyn are not compatible with the Simplified-ElastoDyn module (SED)',ErrStat,ErrMsg,RoutineName)
+            end if
             if (ErrStat >= AbortErrLev) return
+
+         !-------------------------------------------------------------------------
+         case (Module_SED)
+
+            Init%InData_SED%Linearize = p_FAST%Linearize
+            Init%InData_SED%InputFile = FlexInst(iInst)%File
+            Init%InData_SED%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_SED))
+            Init%InData_SED%MirrorRotor = p_FAST%MirrorRotor(1)
+
+            dt_module = p_FAST%DT
+            CALL SED_Init( Init%InData_SED, SED%Input(1), SED%p, SED%x(STATE_CURR), SED%xd(STATE_CURR), SED%z(STATE_CURR), SED%OtherSt(STATE_CURR), &
+                           SED%y, SED%m, dt_module, Init%OutData_SED, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_SED, 'SED', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_SED%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
+            if (Failed()) return
+
+            p_FAST%RotNumBld(1) = Init%OutData_SED%NumBl
+
+         !-------------------------------------------------------------------------
+         case (Module_RD)
+
+            Init%InData_RD%InputFile = FlexInst(iInst)%File
+            Init%InData_RD%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_RD))
+            Init%InData_RD%UseInputFile = .true.
+            Init%InData_RD%Gravity = p_FAST%Gravity
+            Init%InData_RD%Linearize = p_FAST%Linearize
+            Init%InData_RD%TightCoupled = p_FAST%ModCoupling /= LooseCoupling
+
+            dt_module = p_FAST%DT
+            CALL RD_Init( Init%InData_RD, RD%Input(1), RD%p, RD%x(STATE_CURR), RD%xd(STATE_CURR), RD%z(STATE_CURR), RD%OtherSt(STATE_CURR), &
+                          RD%y, RD%m, dt_module, Init%OutData_RD, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            if (RD%y%CplMotion(RD_Cpl_HD)%Committed .and. FlexTopo_Count(Module_HD) == 0) &
+               call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to HydroDyn, but the model has no HydroDyn instance.', ErrStat, ErrMsg, RoutineName)
+            if (RD%y%CplMotion(RD_Cpl_MD)%Committed .and. FlexTopo_Count(Module_MD) == 0) &
+               call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to MoorDyn, but the model has no MoorDyn instance.', ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+
+            if (.not. RD%y%CplMotion(RD_Cpl_HD)%Committed .and. FlexTopo_Count(Module_HD) > 0) &
+               call WrScr(' Warning: HydroDyn is enabled, but no RigidDyn body or marker couples to it.')
+            if (.not. RD%y%CplMotion(RD_Cpl_MD)%Committed .and. FlexTopo_Count(Module_MD) > 0) &
+               call WrScr(' Warning: MoorDyn is enabled, but no RigidDyn body or marker couples to it.')
+
+            CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_RD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
+            if (Failed()) return
+
+            if (Init%OutData_RD%HDPRPBody > 0) then
+               p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
+            else
+               p_FAST%PlatformPosInit = 0.0_DbKi
+            end if
+
+         !-------------------------------------------------------------------------
+         case (Module_SeaSt)
+
+            Init%InData_SeaSt%TMax = p_FAST%TMax
+            Init%InData_SeaSt%Gravity = p_FAST%Gravity
+            Init%InData_SeaSt%defWtrDens = p_FAST%WtrDens
+            Init%InData_SeaSt%defWtrDpth = p_FAST%WtrDpth
+            Init%InData_SeaSt%defMSL2SWL = p_FAST%MSL2SWL
+            Init%InData_SeaSt%MHK = p_FAST%MHK
+            Init%InData_SeaSt%UseInputFile = .TRUE.
+            Init%InData_SeaSt%Linearize = p_FAST%Linearize
+            Init%InData_SeaSt%hasIce = FlexTopo_Count(Module_IceF) + FlexTopo_Count(Module_IceD) > 0
+            Init%InData_SeaSt%InputFile = FlexInst(iInst)%File
+            Init%InData_SeaSt%OutRootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_SeaSt))
+            Init%InData_SeaSt%WaveTimeShift = 0.0_DbKi
+            Init%InData_SeaSt%WaveFieldMod = p_FAST%WaveFieldMod
+            Init%InData_SeaSt%PtfmLocationX = p_FAST%TurbinePos(1)
+            Init%InData_SeaSt%PtfmLocationY = p_FAST%TurbinePos(2)
+
+            IF ( p_FAST%MHK /= MHK_None .AND. FlexTopo_Count(Module_IfW) > 0) THEN
+               Init%InData_SeaSt%CurrField => Init%OutData_IfW%FlowField
+               Init%InData_SeaSt%hasCurrField = .TRUE.
+            ELSE
+               Init%InData_SeaSt%hasCurrField = .FALSE.
+            END IF
+
+            if (p_FAST%WrVTK == VTK_Animate .and. p_FAST%VTK_Type == VTK_Surf) Init%InData_SeaSt%SurfaceVis = .true.
+
+            dt_module = p_FAST%DT
+            CALL SeaSt_Init(Init%InData_SeaSt, SeaSt%Input(1), SeaSt%p, SeaSt%x(STATE_CURR), SeaSt%xd(STATE_CURR), SeaSt%z(STATE_CURR), &
+                            SeaSt%OtherSt(STATE_CURR), SeaSt%y, SeaSt%m, dt_module, Init%OutData_SeaSt, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            call MV_AddModule(m_Glue%ModData, Module_SeaSt, 'SEA', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_SeaSt%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            if (allocated(Init%OutData_SeaSt%WaveElevVisGrid)) then
+               p_FAST%VTK_surface%NWaveElevPts(1) = size(Init%OutData_SeaSt%WaveElevVisX)
+               p_FAST%VTK_surface%NWaveElevPts(2) = size(Init%OutData_SeaSt%WaveElevVisY)
+            else
+               p_FAST%VTK_surface%NWaveElevPts(1) = 0
+               p_FAST%VTK_surface%NWaveElevPts(2) = 0
+            endif
+
+         !-------------------------------------------------------------------------
+         case (Module_ADsk)
+
+            Init%InData_ADsk%InputFile = FlexInst(iInst)%File
+            Init%InData_ADsk%RootName = p_FAST%OutFileRoot
+            Init%InData_ADsk%MirrorRotor = p_FAST%MirrorRotor(1)
+
+            ! Hub pose and rotor radius from the instance that drives the hub
+            call FlexTopo_ConnSrc('ADSK1.HUB', Src, Found)
+            if (.not. Found) then
+               call SetErrStat(ErrID_Fatal, 'AeroDisk instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into its Hub port', &
+                               ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+            call FlexSrcMesh(Src, Mesh); if (Failed()) return
+            Init%InData_ADsk%HubPosition = Mesh%Position(:,1)
+            Init%InData_ADsk%HubOrientation = Mesh%RefOrientation(:,:,1)
+            call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+            if (TRIM(Abbr) == 'SED') then
+               Init%InData_ADsk%RotorRad = Init%OutData_SED%HubRad + Init%OutData_SED%BladeLength
+            else if (TRIM(Abbr) == 'ED') then
+               Init%InData_ADsk%RotorRad = Init%OutData_ED(Ins)%HubRad + Init%OutData_ED(Ins)%BladeLength
+            else
+               call SetErrStat(ErrID_Fatal, 'AeroDisk must be connected to an ElastoDyn or Simplified-ElastoDyn hub', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+
+            Init%InData_ADsk%defAirDens = p_FAST%AirDens
+            Init%InData_ADsk%Linearize = p_FAST%Linearize
+            Init%InData_ADsk%UseInputFile = .true.
+            IF (FlexTopo_Count(Module_IfW) > 0) Init%InData_ADsk%FlowField => Init%OutData_IfW%FlowField
+
+            dt_module = p_FAST%DT
+            CALL ADsk_Init( Init%InData_ADsk, ADsk%Input(1), ADsk%p, ADsk%x(STATE_CURR), ADsk%xd(STATE_CURR), ADsk%z(STATE_CURR), &
+                            ADsk%OtherSt(STATE_CURR), ADsk%y, ADsk%m, dt_module, Init%OutData_ADsk, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            call MV_AddModule(m_Glue%ModData, Module_ADsk, 'ADsk', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_ADsk%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
+            if (Failed()) return
+
+            AirDens = Init%OutData_ADsk%AirDens
+
+         !-------------------------------------------------------------------------
+         case (Module_SlD)     ! before SubDyn, which takes the soil stiffness from it
+
+            if (FlexTopo_Count(Module_SD) == 0) then
+               call SetErrStat(ErrID_Fatal, "SoilDyn requires a SubDyn instance", ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+
+            Init%InData_SlD%InputFile = FlexInst(iInst)%File
+            Init%InData_SlD%RootName = p_FAST%OutFileRoot
+            Init%InData_SlD%WtrDpth = p_FAST%WtrDpth
+
+            dt_module = p_FAST%DT
+            CALL SlD_Init(Init%InData_SlD, SlD%Input(1), SlD%p, &
+                          SlD%x(STATE_CURR), SlD%xd(STATE_CURR), &
+                          SlD%z(STATE_CURR), SlD%OtherSt(STATE_CURR), &
+                          SlD%y, SlD%m, dt_module, Init%OutData_SlD, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            Init%InData_SD%SlDNonLinear = SlD%p%UseREDWINinterface
+
+            CALL MV_AddModule(m_Glue%ModData, Module_SlD, 'SlD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_SlD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_SD)
+
+            Init%InData_SD%Linearize = p_FAST%Linearize
+            Init%InData_SD%g = p_FAST%Gravity
+            Init%InData_SD%SDInputFile = FlexInst(iInst)%File
+            Init%InData_SD%RootName = p_FAST%OutFileRoot
+
+            if (FlexTopo_Count(Module_SlD) > 0) then
+               if (allocated(SlD%p%Stiffness)) then
+                  Init%InData_SD%SoilStiffness = SlD%p%Stiffness
+               endif
+               if (SlD%Input(INPUT_CURR)%SoilMesh%Initialized) then
+                  call MeshCopy(SrcMesh  = SlD%y%SoilMesh, &
+                                DestMesh = Init%InData_SD%SoilMesh, &
+                                CtrlCode = MESH_COUSIN, &
+                                IOS      = COMPONENT_OUTPUT, &
+                                ErrStat  = ErrStat2, &
+                                ErrMess  = ErrMsg2)
+               endif
+            endif
+
+            if (FlexTopo_Count(Module_HD) > 0) then
+               Init%InData_SD%WtrDpth = Init%OutData_SeaSt%WaveField%WtrDpth
+            else
+               Init%InData_SD%WtrDpth = 0.0_ReKi
+            end if
+
+            Init%InData_SD%SubRotateZ = 0.0
+
+            ! Reference position of each transition piece from the source port it is connected to
+            nBl = 0
+            do kk = 1, 9
+               call FlexTopo_ConnSrc('SD1.TP('//TRIM(Num2LStr(kk))//')', Src, Found)
+               if (Found) nBl = kk
+            end do
+            if (nBl == 0) then
+               call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into a TP port', &
+                               ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+            Init%InData_SD%nTP = nBl
+            call AllocAry(Init%InData_SD%TP_RefPoint, 3, nBl, "TP_RefPoint", ErrStat2, ErrMsg2); if (Failed()) return
+            do kk = 1, nBl
+               call FlexTopo_ConnSrc('SD1.TP('//TRIM(Num2LStr(kk))//')', Src, Found)
+               if (.not. Found) then
+                  call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into TP('// &
+                                  TRIM(Num2LStr(kk))//')', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
+               call FlexSrcMesh(Src, Mesh); if (Failed()) return
+               Init%InData_SD%TP_RefPoint(:,kk) = Mesh%Position(:,1)
+            end do
+
+            dt_module = p_FAST%DT
+            CALL SD_Init(Init%InData_SD, SD%Input(1), SD%p, &
+                         SD%x(STATE_CURR), SD%xd(STATE_CURR), &
+                         SD%z(STATE_CURR), SD%OtherSt(STATE_CURR), &
+                         SD%y, SD%m, dt_module, Init%OutData_SD, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_SD, 'SD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_SD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            if (Init%OutData_SD%SDHasRBDoF) then
+               p_FAST%PlatformPosInit = Init%OutData_SD%PlatformPos
+            else if (.not.Init%OutData_SD%IsFloating) then
+               p_FAST%PlatformPosInit = 0.0_DbKi
+            end if
+
+         !-------------------------------------------------------------------------
+         case (Module_ExtPtfm)
+
+            Init%InData_ExtPtfm%InputFile = FlexInst(iInst)%File
+            Init%InData_ExtPtfm%RootName = trim(p_FAST%OutFileRoot)//'.'//y_FAST%Module_Abrev(Module_ExtPtfm)
+            Init%InData_ExtPtfm%Linearize = p_FAST%Linearize
+
+            ! Reference position from the source port of the platform
+            call FlexTopo_ConnSrc('EXTPTFM1.PLATFORM', Src, Found)
+            if (.not. Found) then
+               call SetErrStat(ErrID_Fatal, 'ExtPtfm instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into its Platform port', &
+                               ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+            call FlexSrcMesh(Src, Mesh); if (Failed()) return
+            Init%InData_ExtPtfm%PtfmRefxt = Mesh%Position(1,1)
+            Init%InData_ExtPtfm%PtfmRefyt = Mesh%Position(2,1)
+            Init%InData_ExtPtfm%PtfmRefzt = Mesh%Position(3,1)
+
+            dt_module = p_FAST%DT
+            CALL ExtPtfm_Init(Init%InData_ExtPtfm, ExtPtfm%Input(1), ExtPtfm%p, &
+                              ExtPtfm%x(STATE_CURR), ExtPtfm%xd(STATE_CURR), &
+                              ExtPtfm%z(STATE_CURR), ExtPtfm%OtherSt(STATE_CURR), &
+                              ExtPtfm%y, ExtPtfm%m, dt_module, Init%OutData_ExtPtfm, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, MODULE_ExtPtfm, 'ExtPtfm', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_ExtPtfm%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_HD)
+
+            Init%InData_HD%Gravity = p_FAST%Gravity
+            Init%InData_HD%UseInputFile = .TRUE.
+            Init%InData_HD%InputFile = FlexInst(iInst)%File
+            Init%InData_HD%OutRootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_HD))
+            Init%InData_HD%TMax = p_FAST%TMax
+            Init%InData_HD%Linearize = p_FAST%Linearize
+
+            ! Initial position of the platform from the instance that drives the reference point
+            call FlexTopo_ConnSrc('HD1.PRP', Src, Found)
+            if (.not. Found) call FlexTopo_ConnSrc('HD1.WAMIT', Src, Found)
+            if (.not. Found) call FlexTopo_ConnSrc('HD1.MORISON', Src, Found)
+            Pose6 = 0.0_DbKi
+            if (Found) then
+               call FlexSrcPose6(Src, Pose6); if (Failed()) return
+            end if
+            Init%InData_HD%PlatformPos = Pose6
+
+            if (p_FAST%WrVTK /= VTK_None) Init%InData_HD%VisMeshes = .true.
+
+            Init%InData_HD%InvalidWithSSExctn = Init%OutData_SeaSt%InvalidWithSSExctn
+            Init%InData_HD%WaveField => Init%OutData_SeaSt%WaveField
+
+            dt_module = p_FAST%DT
+            CALL HydroDyn_Init(Init%InData_HD, HD%Input(1), HD%p, &
+                               HD%x(STATE_CURR), HD%xd(STATE_CURR), &
+                               HD%z(STATE_CURR), HD%OtherSt(STATE_CURR), &
+                               HD%y, HD%m, dt_module, Init%OutData_HD, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_HD, 'HD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_HD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_MAP)
+
+            CALL WrScr(NewLine)
+
+            Init%InData_MAP%gravity = p_FAST%Gravity
+            Init%InData_MAP%sea_density = Init%OutData_SeaSt%WaveField%WtrDens
+            Init%InData_MAP%file_name = FlexInst(iInst)%File
+            Init%InData_MAP%summary_file_name = TRIM(p_FAST%OutFileRoot)//'.MAP.sum'
+            Init%InData_MAP%depth = -Init%OutData_SeaSt%WaveField%WtrDpth
+            Init%InData_MAP%Linearize = p_FAST%Linearize
+
+            dt_module = p_FAST%DT
+            CALL MAP_Init(Init%InData_MAP, MAPp%Input(1), MAPp%p, &
+                          MAPp%x(STATE_CURR), MAPp%xd(STATE_CURR), &
+                          MAPp%z(STATE_CURR), MAPp%OtherSt, &
+                          MAPp%y, MAPp%m, dt_module, Init%OutData_MAP, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_MAP, 'MAP', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_MAP%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_MD)
+
+            allocate(Init%InData_MD%PtfmInit (6,1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%PtfmInit")) return
+            allocate(Init%InData_MD%TurbineRefPos(3,1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%TurbineRefPos")) return
+
+            Init%InData_MD%FileName = FlexInst(iInst)%File
+            Init%InData_MD%RootName = p_FAST%OutFileRoot
+
+            ! Initial position of the platform from the instance that drives the coupled objects
+            call FlexTopo_ConnSrc('MD1.COUPLED(1)', Src, Found)
+            Pose6 = 0.0_DbKi
+            if (Found) then
+               call FlexSrcPose6(Src, Pose6); if (Failed()) return
+            end if
+            Init%InData_MD%PtfmInit(:,1) = Pose6
+            Init%InData_MD%FarmSize = 0
+            Init%InData_MD%TurbineRefPos(:,1) = 0.0_DbKi
+            Init%InData_MD%g = p_FAST%Gravity
+            Init%InData_MD%rhoW = Init%OutData_SeaSt%WaveField%WtrDens
+            Init%InData_MD%WtrDepth = Init%OutData_SeaSt%WaveField%WtrDpth
+            Init%InData_MD%Tmax = p_FAST%TMax
+            Init%InData_MD%Linearize = p_FAST%Linearize
+            if (p_FAST%WrVTK /= VTK_None) Init%InData_MD%VisMeshes = .true.
+
+            Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
+
+            ! RigidDyn hands over the initial motion of its coupling mesh
+            if (Found) then
+               call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+               if (TRIM(Abbr) == 'RD') then
+                  if (RD%y%CplMotion(RD_Cpl_MD)%Committed) then
+                     call MeshCopy(RD%y%CplMotion(RD_Cpl_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+                     if (Failed()) return
+                  end if
+               end if
+            end if
+
+            dt_module = p_FAST%DT
+            CALL MD_Init(Init%InData_MD, MD%Input(INPUT_CURR), MD%p, &
+                         MD%x(STATE_CURR), MD%xd(STATE_CURR), &
+                         MD%z(STATE_CURR), MD%OtherSt(STATE_CURR), &
+                         MD%y, MD%m, dt_module, Init%OutData_MD, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_MD, 'MD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_MD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_FEAM)
+
+            Init%InData_FEAM%InputFile = FlexInst(iInst)%File
+            Init%InData_FEAM%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_FEAM))
+
+            call FlexTopo_ConnSrc('FEAM1.FAIRLEADS', Src, Found)
+            Pose6 = 0.0_DbKi
+            if (Found) then
+               call FlexSrcPose6(Src, Pose6); if (Failed()) return
+            end if
+            Init%InData_FEAM%PtfmInit = Pose6
+            Init%InData_FEAM%NStepWave = 1
+            Init%InData_FEAM%gravity = p_FAST%Gravity
+            Init%InData_FEAM%WtrDens = Init%OutData_SeaSt%WaveField%WtrDens
+
+            dt_module = p_FAST%DT
+            CALL FEAM_Init(Init%InData_FEAM, FEAM%Input(INPUT_CURR), FEAM%p, &
+                           FEAM%x(STATE_CURR), FEAM%xd(STATE_CURR), FEAM%z(STATE_CURR), &
+                           FEAM%OtherSt(STATE_CURR), FEAM%y, FEAM%m, dt_module, &
+                           Init%OutData_FEAM, ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_FEAM, 'FEAM', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_FEAM%Vars, .false., ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_Orca)
+
+            Init%InData_Orca%InputFile = FlexInst(iInst)%File
+            Init%InData_Orca%RootName = p_FAST%OutFileRoot
+            Init%InData_Orca%TMax = p_FAST%TMax
+
+            dt_module = p_FAST%DT
+            CALL Orca_Init(Init%InData_Orca, Orca%Input(INPUT_CURR), Orca%p, &
+                           Orca%x(STATE_CURR), Orca%xd(STATE_CURR), &
+                           Orca%z(STATE_CURR), Orca%OtherSt(STATE_CURR), &
+                           Orca%y, Orca%m, dt_module, Init%OutData_Orca, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_Orca, 'Orca', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_Orca%Vars, .false., ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_IceF)
+
+            Init%InData_IceF%InputFile = FlexInst(iInst)%File
+            Init%InData_IceF%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_IceF))
+            Init%InData_IceF%simLength = p_FAST%TMax
+            Init%InData_IceF%MSL2SWL = Init%OutData_SeaSt%WaveField%MSL2SWL
+            Init%InData_IceF%gravity = p_FAST%Gravity
+
+            dt_module = p_FAST%DT
+            CALL IceFloe_Init( Init%InData_IceF, IceF%Input(INPUT_CURR), IceF%p, IceF%x(STATE_CURR), IceF%xd(STATE_CURR), IceF%z(STATE_CURR), &
+                               IceF%OtherSt(STATE_CURR), IceF%y, IceF%m, dt_module, Init%OutData_IceF, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_IceF, 'IceF', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_IceF%Vars, .false., ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+         !-------------------------------------------------------------------------
+         case (Module_IceD)    ! one row; one instance of the module for each leg of the support structure
+
+            Init%InData_IceD%InputFile = FlexInst(iInst)%File
+            Init%InData_IceD%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_IceD))//'1'
+            Init%InData_IceD%MSL2SWL = Init%OutData_SeaSt%WaveField%MSL2SWL
+            Init%InData_IceD%WtrDens = Init%OutData_SeaSt%WaveField%WtrDens
+            Init%InData_IceD%gravity = p_FAST%Gravity
+            Init%InData_IceD%TMax = p_FAST%TMax
+            Init%InData_IceD%LegNum = 1
+
+            dt_module = p_FAST%DT
+            CALL IceD_Init( Init%InData_IceD, IceD%Input(1,1), IceD%p(1), IceD%x(1,STATE_CURR), IceD%xd(1,STATE_CURR), IceD%z(1,STATE_CURR), &
+                            IceD%OtherSt(1,STATE_CURR), IceD%y(1), IceD%m(1), dt_module, Init%OutData_IceD, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            CALL MV_AddModule(m_Glue%ModData, Module_IceD, 'IceD', 1, dt_module, p_FAST%DT, &
+                              Init%OutData_IceD%Vars, .false., ErrStat2, ErrMsg2)
+            if (Failed()) return
+
+            dt_IceD = dt_module
+            p_FAST%numIceLegs = Init%OutData_IceD%numLegs
+
+            IF (p_FAST%numIceLegs > IceD_MaxLegs) THEN
+               CALL SetErrStat(ErrID_Fatal,'IceDyn-FAST coupling is supported for up to '//TRIM(Num2LStr(IceD_MaxLegs))//' legs, but ' &
+                               //TRIM(Num2LStr(p_FAST%numIceLegs))//' legs were specified.',ErrStat,ErrMsg,RoutineName)
+            END IF
+
+            DO ii = 2, p_FAST%numIceLegs
+               Init%InData_IceD%LegNum = ii
+               Init%InData_IceD%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_IceD))//TRIM(Num2LStr(ii))
+
+               dt_module = p_FAST%DT
+               CALL IceD_Init( Init%InData_IceD, IceD%Input(1,ii), IceD%p(ii), IceD%x(ii,STATE_CURR), IceD%xd(ii,STATE_CURR), IceD%z(ii,STATE_CURR), &
+                               IceD%OtherSt(ii,STATE_CURR), IceD%y(ii), IceD%m(ii), dt_IceD, Init%OutData_IceD, ErrStat2, ErrMsg2 )
+               if (Failed()) return
+
+               IF (.NOT. EqualRealNos(dt_module, dt_IceD)) THEN
+                  CALL SetErrStat(ErrID_Fatal,"All instances of IceDyn (one per support-structure leg) must be the same",ErrStat,ErrMsg,RoutineName)
+                  return
+               END IF
+
+               CALL MV_AddModule(m_Glue%ModData, Module_IceD, 'IceD', ii, dt_module, p_FAST%DT, &
+                                 Init%OutData_IceD%Vars, .false., ErrStat2, ErrMsg2)
+               if (Failed()) return
+            END DO
 
          !-------------------------------------------------------------------------
          case default
@@ -2436,6 +2996,49 @@ CONTAINS
       end do
 
    END SUBROUTINE FlexInitModules
+
+   !> Source port that drives a point of AeroDyn rotor r. A connection that carries motion only (Simplified-ElastoDyn
+   !! returns no loads at the hub and nacelle) is written with the mesh field in place of the port name.
+   SUBROUTINE FlexADSrc(r, Port, Field, Src, Found)
+      INTEGER(IntKi), INTENT(IN   ) :: r
+      CHARACTER(*),   INTENT(IN   ) :: Port, Field
+      CHARACTER(*),   INTENT(  OUT) :: Src
+      LOGICAL,        INTENT(  OUT) :: Found
+      call FlexTopo_ConnSrc('AD'//TRIM(Num2LStr(r))//'.'//Port, Src, Found)
+      if (.not. Found) call FlexTopo_ConnSrc('AD'//TRIM(Num2LStr(r))//'.[U%'//Field//']', Src, Found)
+   END SUBROUTINE FlexADSrc
+
+   !> Initial position of the rigid-body reference behind a source port (three displacements and three rotation angles),
+   !! as the module that owns the port reports it at initialization. A SubDyn instance without rigid-body states of its
+   !! own, and ExtPtfm, pass on the position of the instance that drives them.
+   RECURSIVE SUBROUTINE FlexSrcPose6(Spec, Pose)
+      CHARACTER(*), INTENT(IN   ) :: Spec
+      REAL(DbKi),   INTENT(  OUT) :: Pose(6)
+      CHARACTER(128)              :: Abbr, PortName, Src2
+      INTEGER(IntKi)              :: Ins, Idx
+      LOGICAL                     :: Found2
+
+      Pose = 0.0_DbKi
+      call FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+      if (ErrStat2 >= AbortErrLev) return
+
+      select case (TRIM(Abbr))
+      case ('ED')
+         Pose = Init%OutData_ED(Ins)%PlatformPos
+      case ('RD')
+         if (Init%OutData_RD%HDPRPBody > 0) Pose = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
+      case ('SD')
+         if (Init%OutData_SD%SDHasRBDoF) then
+            Pose = Init%OutData_SD%PlatformPos
+         else if (Init%OutData_SD%IsFloating) then
+            call FlexTopo_ConnSrc('SD1.TP(1)', Src2, Found2)
+            if (Found2) call FlexSrcPose6(Src2, Pose)
+         end if
+      case ('EXTPTFM')
+         call FlexTopo_ConnSrc('EXTPTFM1.PLATFORM', Src2, Found2)
+         if (Found2) call FlexSrcPose6(Src2, Pose)
+      end select
+   END SUBROUTINE FlexSrcPose6
 
    !> Motion mesh of a source port, given as "Module.Port" with the module abbreviation and instance number
    SUBROUTINE FlexSrcMesh(Spec, Mesh)
@@ -2463,6 +3066,14 @@ CONTAINS
          Mesh => ED_OutputMeshPointer(ED%y(Ins), MotionDL)
       case (Module_BD)
          Mesh => BD_OutputMeshPointer(BD%y(Ins), MotionDL)
+      case (Module_SED)
+         Mesh => SED_OutputMeshPointer(SED%y, MotionDL)
+      case (Module_RD)
+         Mesh => RD_OutputMeshPointer(RD%y, MotionDL)
+      case (Module_SD)
+         Mesh => SD_OutputMeshPointer(SD%y, MotionDL)
+      case (Module_ExtPtfm)
+         Mesh => ExtPtfm_OutputMeshPointer(ExtPtfm%y, MotionDL)
       end select
       if (.not. associated(Mesh)) then
          ErrStat2 = ErrID_Fatal
@@ -4198,6 +4809,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
          ! initialization (output channels, summary file, visualization, signal rules) still tests the module switches,
          ! so they are filled here as presence flags; the initialization and the wiring do not use them.
       p%NRotors = FlexTopo_Count(Module_ED)
+      IF (p%NRotors == 0) p%NRotors = MIN(1, FlexTopo_Count(Module_SED))
       call AllocAry(p%MirrorRotor, p%NRotors, "p%MirrorRotor", ErrStat2, ErrMsg2); if (Failed()) return
       call AllocAry(p%EDFile, max(1, p%NRotors), "p%EDFile", ErrStat2, ErrMsg2); if (Failed()) return
       call AllocAry(p%BDBldFile, MaxBladesBD, max(1, p%NRotors), "p%BDBldFile", ErrStat2, ErrMsg2); if (Failed()) return
@@ -4225,6 +4837,23 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
             p%AeroFile = FlexInst(i)%File
          CASE (Module_SrvD)
             p%ServoFile(FlexInst(i)%Ins) = FlexInst(i)%File
+         CASE (Module_SED, Module_RD)
+            p%EDFile(1) = FlexInst(i)%File
+            IF (FlexInst(i)%ModID == Module_SED) p%MirrorRotor(1) = FlexTopo_HasOpt(i, 'Mirror')
+         CASE (Module_ADsk)
+            p%AeroFile = FlexInst(i)%File
+         CASE (Module_SeaSt)
+            p%SeaStFile = FlexInst(i)%File
+         CASE (Module_HD)
+            p%HydroFile = FlexInst(i)%File
+         CASE (Module_SD, Module_ExtPtfm)
+            p%SubFile = FlexInst(i)%File
+         CASE (Module_MAP, Module_MD, Module_FEAM, Module_Orca)
+            p%MooringFile = FlexInst(i)%File
+         CASE (Module_IceF, Module_IceD)
+            p%IceFile = FlexInst(i)%File
+         CASE (Module_SlD)
+            p%SoilFile = FlexInst(i)%File
          END SELECT
       END DO
       IF (FlexTopo_Count(Module_ED) > 0) p%CompElast = Module_ED
@@ -4232,6 +4861,20 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
       IF (FlexTopo_Count(Module_IfW) > 0) p%CompInflow = Module_IfW
       IF (FlexTopo_Count(Module_AD) > 0) p%CompAero = Module_AD
       IF (FlexTopo_Count(Module_SrvD) > 0) p%CompServo = Module_SrvD
+      IF (FlexTopo_Count(Module_ED) == 0 .AND. FlexTopo_Count(Module_SED) > 0) p%CompElast = Module_SED
+      IF (FlexTopo_Count(Module_ED) == 0 .AND. FlexTopo_Count(Module_SED) == 0 .AND. FlexTopo_Count(Module_RD) > 0) p%CompElast = Module_RD
+      IF (FlexTopo_Count(Module_ADsk) > 0) p%CompAero = Module_ADsk
+      IF (FlexTopo_Count(Module_SeaSt) > 0) p%CompSeaSt = Module_SeaSt
+      IF (FlexTopo_Count(Module_HD) > 0) p%CompHydro = Module_HD
+      IF (FlexTopo_Count(Module_SD) > 0) p%CompSub = Module_SD
+      IF (FlexTopo_Count(Module_ExtPtfm) > 0) p%CompSub = Module_ExtPtfm
+      IF (FlexTopo_Count(Module_MAP) > 0) p%CompMooring = Module_MAP
+      IF (FlexTopo_Count(Module_MD) > 0) p%CompMooring = Module_MD
+      IF (FlexTopo_Count(Module_FEAM) > 0) p%CompMooring = Module_FEAM
+      IF (FlexTopo_Count(Module_Orca) > 0) p%CompMooring = Module_Orca
+      IF (FlexTopo_Count(Module_IceF) > 0) p%CompIce = Module_IceF
+      IF (FlexTopo_Count(Module_IceD) > 0) p%CompIce = Module_IceD
+      IF (FlexTopo_Count(Module_SlD) > 0) p%CompSoil = Module_SlD
    END IF
 
    !---------------------- OUTPUT --------------------------------------------------
@@ -4683,6 +5326,7 @@ SUBROUTINE FAST_ReadSteadyStateFile( InputFile, p, m_FAST, ErrStat, ErrMsg )
    p%CompSub = Module_NONE
    p%CompMooring = Module_NONE
    p%CompIce = Module_NONE
+   if (FlexFree) call FlexTopo_KeepTypes([Module_ED, Module_BD, Module_AD])
    if ( p%CompAero /= Module_AD) then
       p%CompAero = Module_AD
       call WrScr('Warning: AeroDyn must be used for generating AeroMaps. Check that variable "AeroFile" is set properly in the OpenFAST input file.')
