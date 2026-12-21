@@ -41,6 +41,25 @@ public :: FlexTopo_ReadInstances, FlexTopo_ParseSpec
 ! routines run for a pair of modules that the connection table wires; their variable and custom mappings are still created.
 logical, save :: FlexSuppressMesh = .false.
 
+! Experimental free-form primary input file (FlexModExp): the module instances and the connection table are read from the
+! primary input file; the module switches (Comp*) are not read. Single turbine only (module-level storage).
+integer(IntKi), parameter, public   :: FlexMaxInst = 64        !< Maximum number of module instances
+integer(IntKi), parameter, public   :: FlexMaxOpt = 8          !< Maximum number of option words on an instance row
+type, public :: FlexInstType
+   character(32)     :: Name = ''                              !< Name given by the user
+   integer(IntKi)    :: ModID = 0                              !< Module type
+   integer(IntKi)    :: Ins = 0                                !< Instance number within the module type
+   character(1024)   :: File = ''                              !< Input file
+   integer(IntKi)    :: nOpt = 0                               !< Number of option words
+   character(64)     :: Opt(FlexMaxOpt) = ''                   !< Option words
+end type
+logical, save, public               :: FlexFree = .false.      !< The primary input file is in the free-form format
+integer(IntKi), save, public        :: FlexNumInst = 0         !< Number of module instances
+type(FlexInstType), save, public    :: FlexInst(FlexMaxInst)   !< Module instances, in the order of the table
+character(128), allocatable, save   :: FlexFreeConn(:,:)       !< (3, n): source port, destination port, kind (canonical names)
+public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
+public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort
+
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
                               Xfr_Line2_to_Point = 2, &
@@ -416,7 +435,13 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    end if
 
    ! Experimental flexible topology: read the connection table, if there is one
-   call FlexTopo_ReadTable(trim(Turbine%p_FAST%OutFileRoot)//'.flex', Mods, FlexActive, FlexConn, FlexModIDs, ErrStat2, ErrMsg2)
+   if (FlexFree) then
+      call FlexTopo_UseFstTable(Mods, FlexActive, FlexConn, FlexModIDs)
+      ErrStat2 = ErrID_None
+      ErrMsg2 = ''
+   else
+      call FlexTopo_ReadTable(trim(Turbine%p_FAST%OutFileRoot)//'.flex', Mods, FlexActive, FlexConn, FlexModIDs, ErrStat2, ErrMsg2)
+   end if
    if (Failed()) return
 
    ! Loop through destination modules
@@ -673,6 +698,492 @@ contains
       call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
    end function
+end subroutine
+
+!> Free-form primary input file: read the MODULES and CONNECTIONS tables. The file is positioned at the MODULES section header.
+!!
+!!     ---------------------- MODULES ----------------
+!!     5   NumModules
+!!     Name    Type        InputFile       Options
+!!     (-)     (-)         (-)             (-)
+!!     Tower   ElastoDyn   "ed.dat"
+!!     Ctrl    ServoDyn    "srvd.dat"      Tower
+!!     ---------------------- CONNECTIONS ------------
+!!     2   NumConnections
+!!     Tower.BladeRoot(1)  ->  Bld1.Root
+!!
+!! Instances are numbered within their module type in the order of the rows, except ServoDyn, which takes the number of the
+!! ElastoDyn instance named in its options. Port names are stored with the instance name replaced by abbreviation and number.
+subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMsg)
+   integer(IntKi), intent(in)    :: UnIn, UnEc
+   character(*), intent(in)      :: InputFile, PriPath
+   integer(IntKi), intent(out)   :: ErrStat
+   character(*), intent(out)     :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_ReadFstTables'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: i, j, k, n, nWords, ios, nConn
+   character(1024)            :: Line
+   character(1024)            :: Words(3 + FlexMaxOpt)
+   character(64)              :: TypeUC
+   logical                    :: LoadOnly
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   FlexNumInst = 0
+
+   call ReadCom(UnIn, InputFile, 'Section Header: Modules', ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   call ReadVar(UnIn, InputFile, n, "NumModules", "Number of module instances (-)", ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   call ReadCom(UnIn, InputFile, 'Module table: column names', ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   call ReadCom(UnIn, InputFile, 'Module table: column units', ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   if (n < 1 .or. n > FlexMaxInst) then
+      call SetErrStat(ErrID_Fatal, 'NumModules must be between 1 and '//trim(Num2LStr(FlexMaxInst)), ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+
+   do i = 1, n
+      read (UnIn, '(A)', iostat=ios) Line
+      if (ios /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Error reading row '//trim(Num2LStr(i))//' of the module table', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      if (UnEc > 0) write (UnEc, '(A)') trim(Line)
+      k = index(Line, '!')
+      if (k > 0) Line(k:) = ''
+      nWords = min(CountWords(Line), size(Words))
+      if (nWords < 3) then
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table must hold a name, a module type '// &
+                         'and an input file: '//trim(Line), ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      Words = ''
+      call GetWords(Line, Words, nWords)
+      FlexInst(i)%Name = Words(1)
+      TypeUC = Words(2)
+      call Conv2UC(TypeUC)
+      select case (trim(TypeUC))
+      case ('ELASTODYN');        FlexInst(i)%ModID = Module_ED
+      case ('BEAMDYN');          FlexInst(i)%ModID = Module_BD
+      case ('AERODYN');          FlexInst(i)%ModID = Module_AD
+      case ('INFLOWWIND');       FlexInst(i)%ModID = Module_IfW
+      case ('SERVODYN');         FlexInst(i)%ModID = Module_SrvD
+      case ('SEASTATE');         FlexInst(i)%ModID = Module_SeaSt
+      case ('HYDRODYN');         FlexInst(i)%ModID = Module_HD
+      case ('SUBDYN');           FlexInst(i)%ModID = Module_SD
+      case ('MOORDYN');          FlexInst(i)%ModID = Module_MD
+      case ('MAP');              FlexInst(i)%ModID = Module_MAP
+      case ('FEAMOORING');       FlexInst(i)%ModID = Module_FEAM
+      case ('ORCAFLEX');         FlexInst(i)%ModID = Module_Orca
+      case ('ICEFLOE');          FlexInst(i)%ModID = Module_IceF
+      case ('ICEDYN');           FlexInst(i)%ModID = Module_IceD
+      case ('SOILDYN');          FlexInst(i)%ModID = Module_SlD
+      case ('EXTPTFM');          FlexInst(i)%ModID = Module_ExtPtfm
+      case ('RIGIDDYN');         FlexInst(i)%ModID = Module_RD
+      case ('AERODISK');         FlexInst(i)%ModID = Module_ADsk
+      case ('SIMPLEELASTODYN');  FlexInst(i)%ModID = Module_SED
+      case default
+         call SetErrStat(ErrID_Fatal, 'Unknown module type "'//trim(Words(2))//'" for module instance "'// &
+                         trim(Words(1))//'"', ErrStat, ErrMsg, RoutineName)
+         return
+      end select
+      do j = 1, i - 1
+         if (FlexTopo_Norm(FlexInst(j)%Name) == FlexTopo_Norm(FlexInst(i)%Name)) then
+            call SetErrStat(ErrID_Fatal, 'Module instance name "'//trim(Words(1))//'" is used twice', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end do
+      FlexInst(i)%File = Words(3)
+      if (PathIsRelative(FlexInst(i)%File)) FlexInst(i)%File = trim(PriPath)//trim(FlexInst(i)%File)
+      FlexInst(i)%nOpt = nWords - 3
+      FlexInst(i)%Opt = ''
+      do j = 1, FlexInst(i)%nOpt
+         FlexInst(i)%Opt(j) = Words(3 + j)
+      end do
+      FlexInst(i)%Ins = count(FlexInst(1:i)%ModID == FlexInst(i)%ModID)
+   end do
+   FlexNumInst = n
+
+   ! A ServoDyn instance takes the number of the ElastoDyn instance it is attached to
+   do i = 1, n
+      if (FlexInst(i)%ModID /= Module_SrvD) cycle
+      FlexInst(i)%Ins = 0
+      do j = 1, FlexInst(i)%nOpt
+         k = FlexTopo_FindInst(FlexInst(i)%Opt(j))
+         if (k == 0) cycle
+         if (FlexInst(k)%ModID == Module_ED .and. FlexInst(i)%Ins == 0) FlexInst(i)%Ins = FlexInst(k)%Ins
+      end do
+      if (FlexInst(i)%Ins == 0) then
+         call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" must name the ElastoDyn instance '// &
+                         'it is attached to in its options', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+   end do
+
+   call ReadCom(UnIn, InputFile, 'Section Header: Connections', ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   call ReadVar(UnIn, InputFile, nConn, "NumConnections", "Number of mesh connections (-)", ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   if (nConn < 0) then
+      call SetErrStat(ErrID_Fatal, 'NumConnections must not be negative', ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+   if (allocated(FlexFreeConn)) deallocate (FlexFreeConn)
+   allocate (FlexFreeConn(3, nConn))
+   do i = 1, nConn
+      read (UnIn, '(A)', iostat=ios) Line
+      if (ios /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Error reading row '//trim(Num2LStr(i))//' of the connection table', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      if (UnEc > 0) write (UnEc, '(A)') trim(Line)
+      k = index(Line, '!')
+      if (k > 0) Line(k:) = ''
+      k = index(Line, '~>')
+      LoadOnly = k > 0
+      if (.not. LoadOnly) k = index(Line, '->')
+      if (k == 0) then
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the connection table has no "->": '//trim(Line), &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      FlexFreeConn(1, i) = FlexTopo_Canon(adjustl(Line(:k - 1)))
+      FlexFreeConn(2, i) = FlexTopo_Canon(adjustl(Line(k + 2:)))
+      FlexFreeConn(3, i) = ''
+      if (LoadOnly) FlexFreeConn(3, i) = 'LOAD'
+   end do
+
+   call WrScr('')
+   call WrScr(' Free-form input file (experimental): '//trim(Num2LStr(n))//' module instances and '// &
+              trim(Num2LStr(nConn))//' connections.')
+
+contains
+   logical function Failed()
+      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      Failed = ErrStat >= AbortErrLev
+   end function
+end subroutine
+
+!> Abbreviation under which the glue code registers a module type
+function FlexTopo_Abbr(ModID) result(Abbr)
+   integer(IntKi), intent(in) :: ModID
+   character(8)               :: Abbr
+   select case (ModID)
+   case (Module_ED);       Abbr = 'ED'
+   case (Module_BD);       Abbr = 'BD'
+   case (Module_AD);       Abbr = 'AD'
+   case (Module_IfW);      Abbr = 'IfW'
+   case (Module_SrvD);     Abbr = 'SrvD'
+   case (Module_SeaSt);    Abbr = 'SEA'
+   case (Module_HD);       Abbr = 'HD'
+   case (Module_SD);       Abbr = 'SD'
+   case (Module_MD);       Abbr = 'MD'
+   case (Module_MAP);      Abbr = 'MAP'
+   case (Module_FEAM);     Abbr = 'FEAM'
+   case (Module_Orca);     Abbr = 'Orca'
+   case (Module_IceF);     Abbr = 'IceF'
+   case (Module_IceD);     Abbr = 'IceD'
+   case (Module_SlD);      Abbr = 'SlD'
+   case (Module_ExtPtfm);  Abbr = 'ExtPtfm'
+   case (Module_RD);       Abbr = 'RD'
+   case (Module_ADsk);     Abbr = 'ADsk'
+   case (Module_SED);      Abbr = 'SED'
+   case default;           Abbr = '?'
+   end select
+end function
+
+!> Upper case, without blanks
+function FlexTopo_Norm(Str) result(Out)
+   character(*), intent(in)   :: Str
+   character(128)             :: Out
+   integer(IntKi)             :: i, n
+   Out = ''
+   n = 0
+   do i = 1, len_trim(Str)
+      if (Str(i:i) == ' ' .or. Str(i:i) == achar(9)) cycle
+      n = n + 1
+      if (n > len(Out)) exit
+      Out(n:n) = Str(i:i)
+   end do
+   call Conv2UC(Out)
+end function
+
+!> Row of the module table with this name (0 if none)
+integer(IntKi) function FlexTopo_FindInst(Name) result(iInst)
+   character(*), intent(in)   :: Name
+   integer(IntKi)             :: i
+   iInst = 0
+   do i = 1, FlexNumInst
+      if (FlexTopo_Norm(FlexInst(i)%Name) == FlexTopo_Norm(Name)) then
+         iInst = i
+         return
+      end if
+   end do
+end function
+
+!> Number of instances of a module type
+integer(IntKi) function FlexTopo_Count(ModID) result(n)
+   integer(IntKi), intent(in) :: ModID
+   n = count(FlexInst(1:FlexNumInst)%ModID == ModID)
+end function
+
+!> Port name with the user's instance name replaced by the module abbreviation and instance number
+function FlexTopo_Canon(Spec) result(Out)
+   character(*), intent(in)   :: Spec
+   character(128)             :: Out
+   integer(IntKi)             :: i, k
+   Out = Spec
+   k = index(Spec, '.')
+   if (k <= 1) return
+   i = FlexTopo_FindInst(Spec(:k - 1))
+   if (i == 0) return
+   Out = trim(FlexTopo_Abbr(FlexInst(i)%ModID))//trim(Num2LStr(FlexInst(i)%Ins))//trim(Spec(k:))
+end function
+
+!> Source port of the connection whose destination is the given port
+subroutine FlexTopo_ConnSrc(Dst, Src, Found)
+   character(*), intent(in)   :: Dst
+   character(*), intent(out)  :: Src
+   logical, intent(out)       :: Found
+   integer(IntKi)             :: i
+   Found = .false.
+   Src = ''
+   if (.not. allocated(FlexFreeConn)) return
+   do i = 1, size(FlexFreeConn, 2)
+      if (trim(FlexFreeConn(3, i)) == 'LOAD') cycle
+      if (FlexTopo_Norm(FlexFreeConn(2, i)) == FlexTopo_Norm(Dst)) then
+         Src = FlexFreeConn(1, i)
+         Found = .true.
+         return
+      end if
+   end do
+end subroutine
+
+!> True if a connection has a source port that starts with SrcPrefix and a destination port that starts with DstPrefix
+logical function FlexTopo_HasConn(SrcPrefix, DstPrefix) result(Has)
+   character(*), intent(in)   :: SrcPrefix, DstPrefix
+   integer(IntKi)             :: i
+   character(128)             :: S, D, SP, DP
+   Has = .false.
+   if (.not. allocated(FlexFreeConn)) return
+   SP = FlexTopo_Norm(SrcPrefix)
+   DP = FlexTopo_Norm(DstPrefix)
+   do i = 1, size(FlexFreeConn, 2)
+      if (trim(FlexFreeConn(3, i)) == 'LOAD') cycle
+      S = FlexTopo_Norm(FlexFreeConn(1, i))
+      D = FlexTopo_Norm(FlexFreeConn(2, i))
+      if (index(S, trim(SP)) == 1 .and. index(D, trim(DP)) == 1) then
+         Has = .true.
+         return
+      end if
+   end do
+end function
+
+!> Option "at x y z" of a module instance: global reference position
+logical function FlexTopo_OptAt(iInst, Pos) result(HasAt)
+   integer(IntKi), intent(in) :: iInst
+   real(ReKi), intent(out)    :: Pos(3)
+   integer(IntKi)             :: j, k, ios
+   character(64)              :: Key
+   HasAt = .false.
+   Pos = 0.0_ReKi
+   do j = 1, FlexInst(iInst)%nOpt - 3
+      Key = FlexInst(iInst)%Opt(j)
+      call Conv2UC(Key)
+      if (trim(Key) /= 'AT') cycle
+      HasAt = .true.
+      do k = 1, 3
+         read (FlexInst(iInst)%Opt(j + k), *, iostat=ios) Pos(k)
+         if (ios /= 0) HasAt = .false.
+      end do
+      return
+   end do
+end function
+
+!> True if a module instance has this option word
+logical function FlexTopo_HasOpt(iInst, Key) result(Has)
+   integer(IntKi), intent(in) :: iInst
+   character(*), intent(in)   :: Key
+   integer(IntKi)             :: j
+   Has = .false.
+   do j = 1, FlexInst(iInst)%nOpt
+      if (FlexTopo_Norm(FlexInst(iInst)%Opt(j)) == FlexTopo_Norm(Key)) Has = .true.
+   end do
+end function
+
+!> Order in which the module instances are initialized. An instance is initialized after
+!!  - the instance that supplies the motion of each of its ports (a connection), unless the port takes no pose at
+!!    initialization (SoilDyn, which SubDyn needs first), and
+!!  - the instances its module type takes other initialization data from (fixed rules: environment data, ServoDyn last).
+!! Ties follow the fixed order of the legacy initialization. A circular dependency is a fatal error.
+!! All AeroDyn rotors are initialized together, at the first AeroDyn row.
+subroutine FlexTopo_InitOrder(Order, nOrder, ErrStat, ErrMsg)
+   integer(IntKi), intent(out)   :: Order(FlexMaxInst)
+   integer(IntKi), intent(out)   :: nOrder
+   integer(IntKi), intent(out)   :: ErrStat
+   character(*), intent(out)     :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_InitOrder'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: n, i, j, k, a, b, best, Ins, Idx, iEnd(2)
+   integer(IntKi)             :: Node(FlexMaxInst), Prio(FlexMaxInst)
+   logical                    :: Before(FlexMaxInst, FlexMaxInst), Placed(FlexMaxInst)
+   character(128)             :: Abbr, PortName
+   character(1024)            :: Msg
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   n = FlexNumInst
+   nOrder = 0
+   Order = 0
+   Before = .false.
+
+   ! All AeroDyn rows share the node of the first AeroDyn row
+   do i = 1, n
+      Node(i) = i
+      if (FlexInst(i)%ModID == Module_AD) then
+         do j = 1, i - 1
+            if (FlexInst(j)%ModID == Module_AD) then
+               Node(i) = j
+               exit
+            end if
+         end do
+      end if
+      Prio(i) = 1000*FlexTopo_Rank(FlexInst(i)%ModID) + FlexInst(i)%Ins
+   end do
+
+   ! Connections: the motion source before the destination
+   if (allocated(FlexFreeConn)) then
+      do k = 1, size(FlexFreeConn, 2)
+         if (trim(FlexFreeConn(3, k)) == 'LOAD') cycle
+         do i = 1, 2
+            iEnd(i) = 0
+            call FlexTopo_ParseSpec(FlexFreeConn(i, k), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+            do j = 1, n
+               if (FlexTopo_Norm(FlexTopo_Abbr(FlexInst(j)%ModID)) == FlexTopo_Norm(Abbr) .and. FlexInst(j)%Ins == Ins) iEnd(i) = j
+            end do
+            if (iEnd(i) == 0) then
+               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexFreeConn(1, k))//' -> '//trim(FlexFreeConn(2, k))// &
+                               '": "'//trim(FlexFreeConn(i, k))//'" does not name a module instance', ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end do
+         if (FlexInst(iEnd(2))%ModID == Module_SlD) cycle
+         a = Node(iEnd(1))
+         b = Node(iEnd(2))
+         if (a /= b) Before(a, b) = .true.
+      end do
+   end if
+
+   ! Fixed rules by module type
+   do a = 1, n
+      do b = 1, n
+         if (a == b .or. Node(a) /= a .or. Node(b) /= b) cycle
+         if (FlexTopo_RuleBefore(FlexInst(a)%ModID, FlexInst(b)%ModID)) Before(a, b) = .true.
+      end do
+   end do
+
+   ! Repeatedly take the instance of lowest rank whose predecessors have all been taken
+   do i = 1, n
+      Placed(i) = Node(i) /= i
+   end do
+   do
+      best = 0
+      do i = 1, n
+         if (Placed(i)) cycle
+         if (any(Before(1:n, i) .and. .not. Placed(1:n))) cycle
+         if (best == 0) then
+            best = i
+         else if (Prio(i) < Prio(best)) then
+            best = i
+         end if
+      end do
+      if (best == 0) exit
+      Placed(best) = .true.
+      nOrder = nOrder + 1
+      Order(nOrder) = best
+   end do
+
+   if (.not. all(Placed(1:n))) then
+      Msg = ''
+      do i = 1, n
+         if (.not. Placed(i)) Msg = trim(Msg)//' '//trim(FlexInst(i)%Name)
+      end do
+      call SetErrStat(ErrID_Fatal, 'Circular initialization: each of these module instances needs another of them to be '// &
+                      'initialized first:'//trim(Msg), ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+
+   Msg = ''
+   do i = 1, nOrder
+      Msg = trim(Msg)//' '//trim(FlexInst(Order(i))%Name)
+   end do
+   call WrScr(' Initialization order:'//trim(Msg))
+end subroutine
+
+!> Position of a module type in the legacy initialization order (used to break ties)
+integer(IntKi) function FlexTopo_Rank(ModID) result(Rank)
+   integer(IntKi), intent(in) :: ModID
+   select case (ModID)
+   case (Module_SED, Module_RD, Module_ED);              Rank = 1
+   case (Module_BD);                                     Rank = 2
+   case (Module_IfW);                                    Rank = 3
+   case (Module_SeaSt);                                  Rank = 4
+   case (Module_AD, Module_ADsk);                        Rank = 5
+   case (Module_SlD);                                    Rank = 7
+   case (Module_SD);                                     Rank = 8
+   case (Module_ExtPtfm);                                Rank = 9
+   case (Module_HD);                                     Rank = 10
+   case (Module_MAP, Module_MD, Module_FEAM, Module_Orca); Rank = 11
+   case (Module_IceF);                                   Rank = 12
+   case (Module_IceD);                                   Rank = 13
+   case (Module_SrvD);                                   Rank = 14
+   case default;                                         Rank = 20
+   end select
+end function
+
+!> Fixed rules: module type A is initialized before module type B because B takes initialization data from A
+logical function FlexTopo_RuleBefore(A, B) result(Rule)
+   integer(IntKi), intent(in) :: A, B
+   Rule = .false.
+   select case (B)
+   case (Module_IfW)       ! hub position and rotor radius
+      Rule = A == Module_ED .or. A == Module_SED .or. A == Module_BD
+   case (Module_SeaSt)     ! current field
+      Rule = A == Module_IfW
+   case (Module_AD, Module_ADsk)   ! flow field, wave field
+      Rule = A == Module_IfW .or. A == Module_SeaSt
+   case (Module_SD)        ! soil stiffness, water depth
+      Rule = A == Module_SlD .or. A == Module_SeaSt
+   case (Module_HD, Module_MAP, Module_MD, Module_FEAM, Module_Orca, Module_IceF, Module_IceD)   ! wave field, depth, density
+      Rule = A == Module_SeaSt
+   case (Module_SrvD)      ! ServoDyn takes data from the structure, the inflow, the substructure and the mooring
+      Rule = A /= Module_SrvD
+   end select
+end function
+
+!> Free-form primary input file: the connection table of the file is the wiring. Every mesh mapping of the rules is
+!! switched off, except those of ServoDyn, which stays attached by the rules.
+subroutine FlexTopo_UseFstTable(Mods, Active, Conn, ModIDs)
+   type(ModDataType), intent(in)                :: Mods(:)
+   logical, intent(out)                         :: Active
+   character(128), allocatable, intent(out)     :: Conn(:,:)
+   integer(IntKi), allocatable, intent(out)     :: ModIDs(:)
+   integer(IntKi)                               :: i
+
+   Active = .true.
+   if (allocated(FlexFreeConn)) then
+      allocate (Conn(3, size(FlexFreeConn, 2)))
+      Conn = FlexFreeConn
+   else
+      allocate (Conn(3, 0))
+   end if
+   allocate (ModIDs(0))
+   do i = 1, size(Mods)
+      if (Mods(i)%ID == Module_SrvD) cycle
+      if (.not. any(ModIDs == Mods(i)%ID)) ModIDs = [ModIDs, Mods(i)%ID]
+   end do
 end subroutine
 
 !===================================================================================================================================
