@@ -2939,6 +2939,20 @@ class InputReader_OpenFAST(object):
             self.fst_vt['SubDyn']['OutFEMModes'] = int_read(line.split()[0])
         else:
             f.seek(file_pos)
+        file_pos = f.tell()
+        line = f.readline()
+        if 'BUCKLMOD' in line.upper() and 'OUTBUCKLMODES' not in line.upper():
+            self.fst_vt['SubDyn']['BucklMod'] = int_read(line.split()[0])
+        else:
+            f.seek(file_pos)
+            self.fst_vt['SubDyn'].pop('BucklMod', None)
+        file_pos = f.tell()
+        line = f.readline()
+        if 'OUTBUCKLMODES' in line.upper():
+            self.fst_vt['SubDyn']['OutBucklModes'] = int_read(line.split()[0])
+        else:
+            f.seek(file_pos)
+            self.fst_vt['SubDyn'].pop('OutBucklModes', None)
         self.fst_vt['SubDyn']['OutCOSM']  = bool_read(f.readline().split()[0])
         self.fst_vt['SubDyn']['OutAll']   = bool_read(f.readline().split()[0])
         self.fst_vt['SubDyn']['OutSwtch'] = int_read(f.readline().split()[0])

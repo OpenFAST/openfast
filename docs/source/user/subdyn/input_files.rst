@@ -796,9 +796,12 @@ The optional single-line flags **BucklMod** and **OutBucklModes** may be placed
 after **OutFEMModes** (before **OutCOSM**); both default silently to 0 when
 omitted. Setting **BucklMod** = 1 enables a live global linear elastic
 buckling diagnostic (`(-K_G) phi = mu K_E phi`, `mu = 1/lambda`) on fixed-bottom
-or soil-supported structures (requires **SttcSolve** = 1 or retaining all
-internal modes), logging a single screen warning on first crossing `BucklU1 >= 1.0`
-and continuing. Values `> 1` are reserved and raise a fatal error. Setting
+or linear soil-supported structures (requires **SttcSolve** = 1 or retaining all
+internal modes; nonlinear SoilDyn with `SlDNonLinear = True` is rejected at init),
+updating on accepted/converged iterates (ignoring finite-difference Jacobian
+perturbations and backward-in-time calls), logging a single screen warning on
+first crossing `BucklU1 >= 1.0`, and continuing. Values `> 1` are reserved and
+raise a fatal error. Setting
 **OutBucklModes** = 1 (requires **BucklMod** = 1) writes the worst-case
 buckling mode shape and per-member energy shares to
 **OutRootName**.SD.BucklModes.json at simulation end.

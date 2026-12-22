@@ -381,6 +381,10 @@ typedef  ^    MiscVarType    ReKi           UL_SIM        {:}  -  -  "UL for SIM
 typedef  ^    MiscVarType    ReKi           UL_0m         {:}  -  -  "Intermediate UL term for SIM = PhiM qm0, size nL" 
 # --- Misc - Buckling
 typedef  ^    MiscVarType    R8Ki           BucklN        {:}  -  -  "Committed element axial forces (>0 tension, <0 compression)"  "N"
+typedef  ^    MiscVarType    R8Ki           BucklPrevN    {:}  -  -  "Element axial forces from last buckling evaluation at BucklLastT"  "N"
+typedef  ^    MiscVarType    LOGICAL        BucklHasPrevN -    -  -  "True when BucklPrevN holds axial forces for BucklLastT"  "-"
+typedef  ^    MiscVarType    LOGICAL        BucklInPerturb -   -  -  "True during finite-difference Jacobian perturbation calls (SD_Buckl_Step no-op)"  "-"
+typedef  ^    MiscVarType    LOGICAL        BucklConvWarned -  -  -  "True after first Lanczos non-convergence warning was logged"  "-"
 typedef  ^    MiscVarType    R8Ki           BucklPertQ    {:}  -  -  "Normalized deterministic perturbation vector KE^-1 r_fix in active DOFs"  "-"
 typedef  ^    MiscVarType    R8Ki           BucklPertP    {:}  -  -  "Dual vector KE * BucklPertQ = r_fix (normalized)"  "-"
 typedef  ^    MiscVarType    R8Ki           BucklWarmQ    {:}  -  -  "Warm-start direction vector in active DOFs"  "-"

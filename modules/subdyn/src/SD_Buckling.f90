@@ -30,9 +30,6 @@ MODULE SD_Buckling
 
    PRIVATE
 
-   INTEGER(IntKi), PARAMETER :: idOutputFormatNone = 0
-   INTEGER(IntKi), PARAMETER :: idOutputFormatJSON = 1
-
    PUBLIC :: SD_Buckl_Init
    PUBLIC :: SD_Buckl_Step
    PUBLIC :: SD_Buckl_Commit
@@ -68,8 +65,11 @@ SUBROUTINE SD_Buckl_Init(Init, p, m, ErrStat, ErrMsg)
    m%BucklMaxMem     = 0_IntKi
    m%BucklMaxShr     = 0.0_R8Ki
    m%BucklHasPending = .false.
+   m%BucklHasPrevN   = .false.
+   m%BucklInPerturb  = .false.
    m%BucklHasWarm    = .false.
    m%BucklWarned     = .false.
+   m%BucklConvWarned = .false.
    m%BucklUnSum      = -1_IntKi
    p%BucklNa         = 0_IntKi
    p%BucklMaxDisp    = 0.0_ReKi
@@ -78,6 +78,11 @@ SUBROUTINE SD_Buckl_Init(Init, p, m, ErrStat, ErrMsg)
 
    IF (p%Floating) THEN
       CALL SetErrStat(ErrID_Fatal, 'BucklMod = 1 is only supported for fixed-bottom/supported structures.', ErrStat, ErrMsg, 'SD_Buckl_Init')
+      RETURN
+   END IF
+
+   IF (p%SlDNonLinear) THEN
+      CALL SetErrStat(ErrID_Fatal, 'BucklMod = 1 is not supported with nonlinear SoilDyn (SlDNonLinear = True).', ErrStat, ErrMsg, 'SD_Buckl_Init')
       RETURN
    END IF
 
@@ -151,6 +156,7 @@ SUBROUTINE SD_Buckl_Init(Init, p, m, ErrStat, ErrMsg)
    p%BucklMaxDisp = max(dx, dy, dz) * 0.1_ReKi
 
    CALL AllocAry(m%BucklN,         size(p%ElemProps), 'BucklN',         ErrStat2, ErrMsg2); IF (Failed()) RETURN
+   CALL AllocAry(m%BucklPrevN,     size(p%ElemProps), 'BucklPrevN',     ErrStat2, ErrMsg2); IF (Failed()) RETURN
    CALL AllocAry(m%BucklPertQ,     Na,                'BucklPertQ',     ErrStat2, ErrMsg2); IF (Failed()) RETURN
    CALL AllocAry(m%BucklPertP,     Na,                'BucklPertP',     ErrStat2, ErrMsg2); IF (Failed()) RETURN
    CALL AllocAry(m%BucklWarmQ,     Na,                'BucklWarmQ',     ErrStat2, ErrMsg2); IF (Failed()) RETURN
@@ -162,6 +168,7 @@ SUBROUTINE SD_Buckl_Init(Init, p, m, ErrStat, ErrMsg)
    CALL AllocAry(m%BucklMaxShare,  p%NMembers,        'BucklMaxShare',  ErrStat2, ErrMsg2); IF (Failed()) RETURN
 
    m%BucklN         = 0.0_R8Ki
+   m%BucklPrevN     = 0.0_R8Ki
    m%BucklWarmQ     = 0.0_R8Ki
    m%BucklWarmP     = 0.0_R8Ki
    m%BucklLastMode  = 0.0_R8Ki
@@ -205,7 +212,7 @@ CONTAINS
 END SUBROUTINE SD_Buckl_Init
 
 !----------------------------------------------------------------------------------------------------------------------------------
-!> Evaluate buckling once per newly reached time step (t > m%BucklLastT), committing the prior step first.
+!> Evaluate buckling on new steps and changed converged iterates, committing the prior step on time advance.
 SUBROUTINE SD_Buckl_Step(t, p, m, ErrStat, ErrMsg)
    REAL(DbKi),             INTENT(IN   ) :: t
    TYPE(SD_ParameterType), INTENT(IN   ) :: p
@@ -215,19 +222,29 @@ SUBROUTINE SD_Buckl_Step(t, p, m, ErrStat, ErrMsg)
 
    INTEGER(IntKi)       :: ErrStat2
    CHARACTER(ErrMsgLen) :: ErrMsg2
-   LOGICAL              :: hasCompression
+   REAL(R8Ki)           :: maxN, maxDiff
+   LOGICAL              :: hasCompression, isNewStep
 
    ErrStat = ErrID_None
    ErrMsg  = ""
 
    IF (p%BucklMod == 0_IntKi) RETURN
-   IF (.not. (t > m%BucklLastT)) RETURN
+   IF (m%BucklInPerturb) RETURN
+   IF (t < m%BucklLastT) RETURN
 
-   IF (m%BucklHasPending) THEN
+   isNewStep = (t > m%BucklLastT)
+   IF (isNewStep .and. m%BucklHasPending) THEN
       CALL SD_Buckl_Commit(p, m)
    END IF
 
    CALL ExtractAxialForces(p, m, hasCompression)
+   IF ((.not. isNewStep) .and. m%BucklHasPrevN) THEN
+      IF (size(m%BucklN) == 0_IntKi) RETURN
+      maxN    = MAXVAL(ABS(m%BucklN))
+      maxDiff = MAXVAL(ABS(m%BucklN - m%BucklPrevN))
+      IF (maxDiff <= 1.0e-12_R8Ki * MAX(1.0_R8Ki, maxN)) RETURN
+   END IF
+
    IF (.not. hasCompression) THEN
       m%BucklLastU     = 0.0_R8Ki
       m%BucklLastMem   = 0_IntKi
@@ -241,6 +258,8 @@ SUBROUTINE SD_Buckl_Step(t, p, m, ErrStat, ErrMsg)
       IF (ErrStat >= AbortErrLev) RETURN
    END IF
 
+   m%BucklPrevN      = m%BucklN
+   m%BucklHasPrevN   = .true.
    m%BucklLastT      = t
    m%BucklHasPending = .true.
 END SUBROUTINE SD_Buckl_Step
@@ -640,6 +659,11 @@ SUBROUTINE SolveBucklingMode1(p, m, ErrStat, ErrMsg)
                END DO
                w = r_raw
                CALL LAPACK_getrs('N', Na, p%BucklKE_lu, p%BucklKE_ipiv, w, ErrStat2, ErrMsg2)
+               IF (ErrStat2 >= AbortErrLev) THEN
+                  CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SolveBucklingMode1')
+                  DEALLOCATE(Q, Pmat, H, Hwork, V, evals, q1, p1, w, r, r_raw, v_red, v_full, f_full, f_red)
+                  RETURN
+               END IF
                r = r_raw
                DO i = 1_IntKi, j
                   hij = DOT_PRODUCT(Pmat(:, i), w)
@@ -670,6 +694,12 @@ SUBROUTINE SolveBucklingMode1(p, m, ErrStat, ErrMsg)
 
       IF (converged) EXIT
    END DO
+
+   IF ((.not. converged) .and. evals(1) > 0.0_R8Ki .and. (.not. m%BucklConvWarned)) THEN
+      CALL SetErrStat(ErrID_Warn, 'SubDyn buckling Lanczos solver reached max restarts without meeting convTol (residual = '// &
+                      TRIM(Num2LStr(REAL(resNorm, ReKi)))//').', ErrStat, ErrMsg, 'SolveBucklingMode1')
+      m%BucklConvWarned = .true.
+   END IF
 
    IF (evals(1) > 0.0_R8Ki) THEN
       m%BucklLastU    = evals(1)

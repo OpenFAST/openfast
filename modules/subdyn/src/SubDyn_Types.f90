@@ -427,6 +427,10 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: UL_SIM      !< UL for SIM = PhiL qL0- PhiM qm0, size nL [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: UL_0m      !< Intermediate UL term for SIM = PhiM qm0, size nL [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklN      !< Committed element axial forces (>0 tension, <0 compression) [N]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPrevN      !< Element axial forces from last buckling evaluation at BucklLastT [N]
+    LOGICAL  :: BucklHasPrevN = .false.      !< True when BucklPrevN holds axial forces for BucklLastT [-]
+    LOGICAL  :: BucklInPerturb = .false.      !< True during finite-difference Jacobian perturbation calls (SD_Buckl_Step no-op) [-]
+    LOGICAL  :: BucklConvWarned = .false.      !< True after first Lanczos non-convergence warning was logged [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPertQ      !< Normalized deterministic perturbation vector KE^-1 r_fix in active DOFs [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPertP      !< Dual vector KE * BucklPertQ = r_fix (normalized) [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklWarmQ      !< Warm-start direction vector in active DOFs [-]
@@ -4786,6 +4790,21 @@ subroutine SD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%BucklN = SrcMiscData%BucklN
    end if
+   if (allocated(SrcMiscData%BucklPrevN)) then
+      LB(1:1) = lbound(SrcMiscData%BucklPrevN)
+      UB(1:1) = ubound(SrcMiscData%BucklPrevN)
+      if (.not. allocated(DstMiscData%BucklPrevN)) then
+         allocate(DstMiscData%BucklPrevN(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklPrevN.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklPrevN = SrcMiscData%BucklPrevN
+   end if
+   DstMiscData%BucklHasPrevN = SrcMiscData%BucklHasPrevN
+   DstMiscData%BucklInPerturb = SrcMiscData%BucklInPerturb
+   DstMiscData%BucklConvWarned = SrcMiscData%BucklConvWarned
    if (allocated(SrcMiscData%BucklPertQ)) then
       LB(1:1) = lbound(SrcMiscData%BucklPertQ)
       UB(1:1) = ubound(SrcMiscData%BucklPertQ)
@@ -5041,6 +5060,9 @@ subroutine SD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%BucklN)) then
       deallocate(MiscData%BucklN)
    end if
+   if (allocated(MiscData%BucklPrevN)) then
+      deallocate(MiscData%BucklPrevN)
+   end if
    if (allocated(MiscData%BucklPertQ)) then
       deallocate(MiscData%BucklPertQ)
    end if
@@ -5120,6 +5142,10 @@ subroutine SD_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%UL_SIM)
    call RegPackAlloc(RF, InData%UL_0m)
    call RegPackAlloc(RF, InData%BucklN)
+   call RegPackAlloc(RF, InData%BucklPrevN)
+   call RegPack(RF, InData%BucklHasPrevN)
+   call RegPack(RF, InData%BucklInPerturb)
+   call RegPack(RF, InData%BucklConvWarned)
    call RegPackAlloc(RF, InData%BucklPertQ)
    call RegPackAlloc(RF, InData%BucklPertP)
    call RegPackAlloc(RF, InData%BucklWarmQ)
@@ -5197,6 +5223,10 @@ subroutine SD_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%UL_SIM); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%UL_0m); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BucklN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklPrevN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklHasPrevN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklInPerturb); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklConvWarned); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BucklPertQ); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BucklPertP); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BucklWarmQ); if (RegCheckErr(RF, RoutineName)) return

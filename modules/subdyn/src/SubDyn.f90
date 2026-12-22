@@ -390,6 +390,9 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! Allocate miscellaneous variables, used only to avoid temporary copies of variables allocated/deallocated and sometimes recomputed each time
    CALL AllocMiscVars(p, m, ErrStat2, ErrMsg2); if(Failed()) return
 
+   ! Flag from glue code: if SoilDyn is returning nonlinear loads (needed by SD_Buckl_Init guard)
+   p%SlDNonLinear = InitInput%SlDNonLinear
+
    ! Initialize global linear elastic buckling check (validates guards and factors active KE once)
    CALL SD_Buckl_Init(Init, p, m, ErrStat2, ErrMsg2); if(Failed()) return
 
@@ -489,9 +492,6 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
 
    ! Initialize the outputs & Store mapping between nodes and elements
    CALL SDOUT_Init( Init, y, p, m, InitOut, InitInput%WtrDpth, ErrStat2, ErrMsg2 ); if(Failed()) return
-
-   ! Flag from glue code: if SoilDyn is returning nonlinear loads
-   p%SlDNonLinear = InitInput%SlDNonLinear
 
    ! Determine if we need to perform output file handling
    IF ( p%OutSwtch == 1 .OR. p%OutSwtch == 3 ) THEN
@@ -2432,7 +2432,8 @@ SUBROUTINE SD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
          call AllocAry(dYdu, m%Jac%Ny, m%Jac%Nu, 'dYdu', ErrStat2, ErrMsg2); if(Failed()) return
       end if
 
-      ! Loop through input variables
+      ! Loop through input variables (guard buckling diagnostic against FD perturbations)
+      m%BucklInPerturb = .true.
       do i = 1, size(Vars%u)
 
          ! Loop through number of linearization perturbations in variable
@@ -2457,6 +2458,7 @@ SUBROUTINE SD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
             call MV_ComputeCentralDiff(Vars%y, Vars%u(i)%Perturb, m%Jac%y_pos, m%Jac%y_neg, dYdu(:,col))
          end do
       end do
+      m%BucklInPerturb = .false.
    end if
 
    ! Calculate the partial derivative of the continuous state functions (X) with respect to the inputs (u) here:
@@ -2505,6 +2507,7 @@ contains
    logical function Failed()
       call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
+      if (Failed) m%BucklInPerturb = .false.
    end function Failed
 END SUBROUTINE SD_JacobianPInput
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -2552,7 +2555,8 @@ SUBROUTINE SD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
          call AllocAry(dYdx, m%Jac%Ny, m%Jac%Nx, 'dYdx', ErrStat2, ErrMsg2); if(Failed()) return
       end if
 
-      ! Loop through state variables
+      ! Loop through state variables (guard buckling diagnostic against FD perturbations)
+      m%BucklInPerturb = .true.
       do i = 1,size(Vars%x)
 
          ! Loop through number of linearization perturbations in variable
@@ -2577,6 +2581,7 @@ SUBROUTINE SD_JacobianPContState(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrS
             call MV_ComputeCentralDiff(Vars%y, Vars%x(i)%Perturb, m%Jac%y_pos, m%Jac%y_neg, dYdx(:,col))
          end do
       end do
+      m%BucklInPerturb = .false.
    end if
 
    ! Calculate the partial derivative of the continuous state functions (X) with respect to the continuous states (x) here:
@@ -2636,6 +2641,7 @@ contains
    logical function Failed()
         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
         Failed =  ErrStat >= AbortErrLev
+        if (Failed) m%BucklInPerturb = .false.
    end function Failed
 END SUBROUTINE SD_JacobianPContState
 

@@ -9186,6 +9186,11 @@ SubDyn['SSqm']                = False     # (-); ;
 SubDyn['SSqmd']               = False     # (1/s); ; 
 SubDyn['SSqmdd']              = False     # (1/s^2); ; 
 
+# Global Buckling Diagnostics (BucklMod = 1)
+SubDyn['BucklU1']             = False     # (-); Mode-1 global linear elastic buckling utilization (1/lambda_1)
+SubDyn['BucklMem1']           = False     # (-); User MemberID with the largest mode-1 compressive buckling energy share
+SubDyn['BucklShr1']           = False     # (-); Fraction of mode-1 compressive geometric strain energy carried by BucklMem1
+
 """ WAMIT """
 WAMIT = {}
 
