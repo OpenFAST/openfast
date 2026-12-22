@@ -15,11 +15,7 @@
 include   Registry_NWTC_Library.txt
 
 # ..... Constants .................................................................................................................
-param   RigidDyn/RD   -   IntKi   RD_NCpl        -   3   -   "Number of modules RigidDyn can couple to (size of coupling mesh arrays)"   -
-param   ^             -   IntKi   RD_Cpl_HD      -   1   -   "Coupling mesh index: HydroDyn"   -
-param   ^             -   IntKi   RD_Cpl_MD      -   2   -   "Coupling mesh index: MoorDyn"   -
-param   ^             -   IntKi   RD_Cpl_ED      -   3   -   "Coupling mesh index: ElastoDyn (reserved, not yet supported)"   -
-param   ^             -   IntKi   RD_Jnt_Spherical -  1   -   "Joint type: spherical"   -
+param   RigidDyn/RD   -   IntKi   RD_Jnt_Spherical -  1   -   "Joint type: spherical"   -
 param   ^             -   IntKi   RD_Jnt_Revolute  -  2   -   "Joint type: revolute"   -
 param   ^             -   IntKi   RD_Jnt_Universal -  3   -   "Joint type: universal"   -
 param   ^             -   IntKi   RD_Jnt_Fixed     -  4   -   "Joint type: fixed"   -
@@ -97,16 +93,16 @@ typedef  ^            ^              R8Ki      C            -     -  -  "Damping
 typedef  ^            ^              R8Ki      L0           -     -  -  "Unstretched length"   m
 typedef  ^            ^              LOGICAL   TensOnly     -     -  -  "Tension-only element"   -
 
-# Body-fixed point (coupling marker or sensor)
-typedef  RigidDyn/RD  RD_PointType   IntKi     ID           -     -  -  "Point ID (0 for automatic body RefPos markers)"   -
+# Body-fixed point (port point or sensor)
+typedef  RigidDyn/RD  RD_PointType   IntKi     ID           -     -  -  "Sensor ID, or row number in the port-point table"   -
 typedef  ^            ^              IntKi     iBody        -     -  -  "Owning body"   -
 typedef  ^            ^              R8Ki      PosRef       {3}   -  -  "Global position in the reference configuration"   m
 typedef  ^            ^              R8Ki      sBar         {3}   -  -  "Offset from the CoG of the owning body (body axes)"   m
-typedef  ^            ^              LOGICAL   CplFlag      {RD_NCpl} .false. - "Couples to module {HD, MD, ED}"   -
+typedef  ^            ^              IntKi     iPort        -     0  -  "Port the point belongs to (0 for a sensor)"   -
 
-# Coupling mesh bookkeeping
-typedef  RigidDyn/RD  RD_CplType     IntKi     nNode        -     0  -  "Number of nodes in this module's coupling mesh"   -
-typedef  ^            ^              IntKi     iMarker      {:}   -  -  "Marker index of each mesh node"   -
+# Port bookkeeping
+typedef  RigidDyn/RD  RD_PortType    IntKi     nNode        -     0  -  "Number of nodes in the mesh of this port"   -
+typedef  ^            ^              IntKi     iPt          {:}   -  -  "Port-point index of each mesh node"   -
 
 # ..... Input file data ...........................................................................................................
 typedef  RigidDyn/RD  RD_InputFile   LOGICAL   Echo         -     -  -  "Echo the input file"   -
@@ -133,13 +129,8 @@ typedef  ^            ^              IntKi     NJntSpr      -     -  -  "Number 
 typedef  ^            ^              R8Ki      JntSpr       {:}{:} -  -  "Joint spring-damper table: JointID K C X0 (4,NJntSpr)"   -
 typedef  ^            ^              IntKi     NJntDrv      -     -  -  "Number of joint drives"   -
 typedef  ^            ^              RD_DriveType JntDrv    {:}   -  -  "Joint drives (speeds in input units: deg/s or m/s)"   -
-typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP"   -
-typedef  ^            ^              LOGICAL   BodyCpl      {:}{:} -  -  "Body RefPos coupling flags (RD_NCpl,NBody)"   -
-typedef  ^            ^              IntKi     BodyED       {:}   -  -  "Body RefPos ElastoDyn rotor number, 0 = not coupled (NBody)"   -
-typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of extra coupling markers"   -
-typedef  ^            ^              R8Ki      Marker       {:}{:} -  -  "Marker table: MarkerID BodyID X Y Z (5,NMarker)"   -
-typedef  ^            ^              LOGICAL   MarkerCpl    {:}{:} -  -  "Marker coupling flags (RD_NCpl,NMarker)"   -
-typedef  ^            ^              IntKi     MarkerED     {:}   -  -  "Marker ElastoDyn rotor number, 0 = not coupled (NMarker)"   -
+typedef  ^            ^              IntKi     NPortPt      -     -  -  "Number of port points"   -
+typedef  ^            ^              R8Ki      PortPt       {:}{:} -  -  "Port-point table: PortID BodyID X Y Z (5,NPortPt)"   -
 typedef  ^            ^              IntKi     NSensor      -     -  -  "Number of sensors"   -
 typedef  ^            ^              R8Ki      Sensor       {:}{:} -  -  "Sensor table: ID BodyID X Y Z (5,NSensor)"   -
 typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a summary file"   -
@@ -159,10 +150,9 @@ typedef  ^            InitOutputType CHARACTER(ChanLen) WriteOutputHdr {:} - - "
 typedef  ^            ^              CHARACTER(ChanLen) WriteOutputUnt {:} - - "Units of the output-to-file channels"   -
 typedef  ^            ^              ProgDesc        Ver          -    -  -  "This module's name, version, and date"   -
 typedef  ^            ^              ModVarsType     Vars         -    -  -  "Module variables"   -
-typedef  ^            ^              LOGICAL         CplActive    {RD_NCpl} .false. - "Modules with at least one coupled marker {HD, MD, ED}"   -
+typedef  ^            ^              IntKi           NPort        -    0  -  "Number of ports"   -
 typedef  ^            ^              R8Ki            BodyRefPos   {:}{:} - -  "Body reference points (3,NBody)"   m
 typedef  ^            ^              R8Ki            BodyInitPose {:}{:} - -  "Initial pose of each body RefPos after projection: displacement and ZYX Euler angles (6,NBody)"   "m, rad"
-typedef  ^            ^              IntKi           HDPRPBody    -    -  -  "Body driving the HydroDyn PRP (0 if none)"   -
 
 # ..... States ....................................................................................................................
 typedef  RigidDyn/RD  ContinuousStateType R8Ki  u     {:}{:} - - "CoG translational displacement (3,NBody), global"   m
@@ -207,10 +197,10 @@ typedef  ^            ^              IntKi     NBushing     -     -  -  "Number 
 typedef  ^            ^              RD_BushType Bushing    {:}   -  -  "Linear bushings"   -
 typedef  ^            ^              IntKi     NAxial       -     -  -  "Number of axial springs"   -
 typedef  ^            ^              RD_AxialType Axial     {:}   -  -  "Axial springs"   -
-typedef  ^            ^              IntKi     NMarker      -     -  -  "Number of coupling markers (NBody RefPos markers + user markers)"   -
-typedef  ^            ^              RD_PointType Marker    {:}   -  -  "Coupling markers"   -
-typedef  ^            ^              RD_CplType Cpl         {RD_NCpl} - - "Coupling mesh bookkeeping per module"   -
-typedef  ^            ^              IntKi     HDPRPBody    -     -  -  "Body driving the HydroDyn PRP (0 if none)"   -
+typedef  ^            ^              IntKi     NPortPt      -     -  -  "Number of port points"   -
+typedef  ^            ^              RD_PointType PortPt    {:}   -  -  "Port points, in table order"   -
+typedef  ^            ^              IntKi     NPort        -     -  -  "Number of ports"   -
+typedef  ^            ^              RD_PortType Port       {:}   -  -  "Port bookkeeping (NPort)"   -
 typedef  ^            ^              IntKi     NSensor      -     -  -  "Number of sensors"   -
 typedef  ^            ^              RD_PointType Sensor    {:}   -  -  "Sensors"   -
 typedef  ^            ^              R8Ki      Lc           -     -  -  "Characteristic length (constraint scaling)"   m
@@ -225,12 +215,11 @@ typedef  ^            ^              LOGICAL   SumPrint     -     -  -  "Write a
 
 # ..... Inputs ....................................................................................................................
 typedef  RigidDyn/RD  InputType      MeshType  BodyLoads    -     -  -  "Loads at each body RefPos (driver)"   -
-typedef  ^            ^              MeshType  CplLoads     {RD_NCpl} - - "Loads from coupled modules {HD, MD, ED}"   -
+typedef  ^            ^              MeshType  PortLoads    {:}   -  -  "Loads on the points of each port (NPort)"   -
 
 # ..... Outputs ...................................................................................................................
 typedef  RigidDyn/RD  OutputType     MeshType  BodyMotion   -     -  -  "Motion of each body RefPos"   -
-typedef  ^            ^              MeshType  CplMotion    {RD_NCpl} - - "Motion of the coupling markers for {HD, MD, ED}"   -
-typedef  ^            ^              MeshType  HDPRPMotion  -     -  -  "Motion of the HydroDyn PRP body RefPos"   -
+typedef  ^            ^              MeshType  PortMotion   {:}   -  -  "Motion of the points of each port (NPort)"   -
 typedef  ^            ^              ReKi      WriteOutput  {:}   -  -  "Data to be written to an output file"   "see WriteOutputUnt"
 
 # ..... Misc/Optimization variables ...............................................................................................

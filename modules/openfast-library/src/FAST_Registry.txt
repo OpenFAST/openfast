@@ -45,6 +45,9 @@ usefrom	ExtPtfm_MCKF_Registry.txt
 param	FAST	-	INTEGER	LooseCoupling	-	1	-	"Loose Module Coupling"	-
 param	FAST	-	INTEGER	TightCouplingFixed	-	2	-	"Tight Module Coupling with fixed Jacobian updates (DT_UJac)"	-
 param	FAST	-	INTEGER	TightCouplingAdaptive	-	3	-	"Tight Module Coupling with adaptive Jacobian updates"	-
+
+param	^	-	INTEGER	RD_Port_HD	-	1	-	"RigidDyn port that exchanges motion and loads with HydroDyn"	-
+param	^	-	INTEGER	RD_Port_MD	-	2	-	"RigidDyn port that exchanges motion and loads with MoorDyn"	-
 # Module Identifiers
 param	^	-	INTEGER	Module_Unknown	-	-1	-	"Unknown"	-
 param	^	-	INTEGER	Module_None	-	0	-	"No module selected"	-

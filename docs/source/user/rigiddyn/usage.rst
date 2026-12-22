@@ -34,11 +34,12 @@ Input                 Setting
 The other BDBldFile, InflowFile, AeroFile, ServoFile, and SubFile entries are
 not used.
 
-A body exchanges loads with HydroDyn or MoorDyn only if it is flagged for that
-module in the RigidDyn input file (:ref:`rd-coupling-input`). OpenFAST stops
-with an error if a RigidDyn body is flagged for a module that is disabled in the
-``.fst`` file. It writes a warning if HydroDyn or MoorDyn is enabled but no body
-is flagged for it.
+A body exchanges loads with HydroDyn or MoorDyn only through the port points of
+the RigidDyn input file (:ref:`rd-coupling-input`): port 1 connects to HydroDyn
+and port 2 to MoorDyn (:ref:`rd-coupling`). OpenFAST stops with an error if a
+port is present while its module is disabled in the ``.fst`` file, or if the
+file has more than two ports. It writes a warning if HydroDyn or MoorDyn is
+enabled but its port is absent.
 
 Coupling method and time step
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -90,10 +91,10 @@ numerical drift, as with loose coupling in OpenFAST. It is useful for checking
 the mechanism, the joint conventions, and the initial conditions of a model
 before coupling it to other modules.
 
-The driver ignores the :ref:`module coupling flags <rd-coupling-input>`
+The driver ignores the :ref:`port points <rd-coupling-input>`
 (except for **JacCheck**, below), so a model set up for OpenFAST can be run as
-is. No coupled loads are applied in the
-driver, whatever the flags say. The only loads come from gravity, springs,
+is. No port loads are applied in the
+driver. The only loads come from gravity, springs,
 drives, and the driver's LOADS table.
 
 Driver input file
@@ -120,8 +121,8 @@ directions as the body moves.
 
 **JacCheck** is a developer check of RigidDyn's analytical input Jacobians
 against finite differences at *t* = 0. The result is written to
-``<OutRootName>.jac``. It needs at least one body or marker flagged for
-HydroDyn, because the Jacobians are taken with respect to the coupling loads.
+``<OutRootName>.jac``. It needs at least one port point, because the
+Jacobians are taken with respect to the port loads.
 Leave it FALSE for normal use.
 
 Driver output files

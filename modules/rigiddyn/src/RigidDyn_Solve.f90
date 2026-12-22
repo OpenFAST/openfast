@@ -163,13 +163,13 @@ subroutine RD_Loads(t, u, p, x, OtherSt, m)
          call AddPointLoad(k, pA, real(u%BodyLoads%Force(:,k), R8Ki), real(u%BodyLoads%Moment(:,k), R8Ki))
       end do
    end if
-   do ic = 1, RD_NCpl
-      if (.not. u%CplLoads(ic)%Committed) cycle
-      do n = 1, p%Cpl(ic)%nNode
-         im = p%Cpl(ic)%iMarker(n)
-         k  = p%Marker(im)%iBody
-         pA = m%rC(:,k) + matmul(m%R(:,:,k), p%Marker(im)%sBar)
-         call AddPointLoad(k, pA, real(u%CplLoads(ic)%Force(:,n), R8Ki), real(u%CplLoads(ic)%Moment(:,n), R8Ki))
+   do ic = 1, p%NPort
+      if (.not. u%PortLoads(ic)%Committed) cycle
+      do n = 1, p%Port(ic)%nNode
+         im = p%Port(ic)%iPt(n)
+         k  = p%PortPt(im)%iBody
+         pA = m%rC(:,k) + matmul(m%R(:,:,k), p%PortPt(im)%sBar)
+         call AddPointLoad(k, pA, real(u%PortLoads(ic)%Force(:,n), R8Ki), real(u%PortLoads(ic)%Moment(:,n), R8Ki))
       end do
    end do
 
