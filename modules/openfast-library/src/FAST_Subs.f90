@@ -3210,7 +3210,7 @@ CONTAINS
       REAL(ReKi),     INTENT(IN   ) :: Pos(3)
       REAL(R8Ki),     INTENT(  OUT) :: Disp(3)
       REAL(R8Ki),     INTENT(  OUT) :: Ori(3,3)
-      REAL(R8Ki),     INTENT(  OUT) :: Vel(6)
+      REAL(ReKi),     INTENT(  OUT) :: Vel(6)
       REAL(R8Ki),     INTENT(  OUT) :: Dist
       REAL(R8Ki)                    :: RefPosP(3), RefOriP(3,3), DispP(3), OriP(3,3), VelP(3), OmgP(3)
       REAL(R8Ki)                    :: R(3,3), r0(3), rr(3), d
@@ -3236,8 +3236,8 @@ CONTAINS
       rr = MATMUL(R, r0)
       Disp     = DispP + rr - r0
       Ori      = TRANSPOSE(R)
-      Vel(1:3) = VelP + cross_product(OmgP, rr)
-      Vel(4:6) = OmgP
+      Vel(1:3) = REAL(VelP + cross_product(OmgP, rr), ReKi)
+      Vel(4:6) = REAL(OmgP, ReKi)
    END SUBROUTINE FlexTopo_RigidLinkMotion
 
 END SUBROUTINE FAST_InitializeAll
