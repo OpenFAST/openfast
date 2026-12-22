@@ -16634,9 +16634,15 @@ module SubDyn_Output_Params
    INTEGER(IntKi), PARAMETER      :: RBRAYss   = 16574
    INTEGER(IntKi), PARAMETER      :: RBRAZss   = 16575
 
+   ! Buckling Diagnostics:
+
+   INTEGER(IntKi), PARAMETER      :: BucklU1   = 16576
+   INTEGER(IntKi), PARAMETER      :: BucklMem1 = 16577
+   INTEGER(IntKi), PARAMETER      :: BucklShr1 = 16578
+
 
    ! The maximum number of output channels which can be output by the code.
-   ! INTEGER(IntKi), PARAMETER    :: MaxOutPts = 16575
+   ! INTEGER(IntKi), PARAMETER    :: MaxOutPts = 16578
 
 
    INTEGER(IntKi), PARAMETER             :: MNfmKe(6,9,99) = reshape((/ &
@@ -18035,6 +18041,7 @@ module SubDyn_Output_Params
       INTEGER, PARAMETER             :: RBTRVss(6)     =  (/RBTVXss, RBTVYss, RBTVZss, RBRVXss, RBRVYss, RBRVZss/)
       INTEGER, PARAMETER             :: RBTRDss(6)     =  (/RBTDXss, RBTDYss, RBTDZss, RBRDXss, RBRDYss, RBRDZss/)
  
+   CHARACTER(OutStrLenM1), PARAMETER  :: ValidParamAry0(3) = (/ "BUCKLMEM1 ", "BUCKLSHR1 ", "BUCKLU1   " /)
    CHARACTER(OutStrLenM1), PARAMETER  :: ValidParamAry1(1275) =  (/ &                  ! This lists the names of the allowed parameters, which must be sorted alphabetically
                                "INTF1FXSS ","INTF1FYSS ","INTF1FZSS ","INTF1MXSS ","INTF1MYSS ","INTF1MZSS ","INTF1RAXSS", &
                                "INTF1RAYSS","INTF1RAZSS","INTF1RDXE ","INTF1RDXSS","INTF1RDYE ","INTF1RDYSS","INTF1RDZE ", &
@@ -20427,9 +20434,10 @@ module SubDyn_Output_Params
                                "SSQMDD85  ","SSQMDD86  ","SSQMDD87  ","SSQMDD88  ","SSQMDD89  ","SSQMDD90  ","SSQMDD91  ", &
                                "SSQMDD92  ","SSQMDD93  ","SSQMDD94  ","SSQMDD95  ","SSQMDD96  ","SSQMDD97  ","SSQMDD98  ", &
                                "SSQMDD99  "/)
-   CHARACTER(OutStrLenM1), PARAMETER  :: ValidParamAry(16575) = (/  &   ! This lists the names of the allowed parameters, which must be sorted alphabetically
-                ValidParamAry1, ValidParamAry2, ValidParamAry3, ValidParamAry4, ValidParamAry5, ValidParamAry6, ValidParamAry7, ValidParamAry8, ValidParamAry9, ValidParamAry10, ValidParamAry11, ValidParamAry12, ValidParamAry13/)
+   CHARACTER(OutStrLenM1), PARAMETER  :: ValidParamAry(16578) = (/  &   ! This lists the names of the allowed parameters, which must be sorted alphabetically
+                ValidParamAry0, ValidParamAry1, ValidParamAry2, ValidParamAry3, ValidParamAry4, ValidParamAry5, ValidParamAry6, ValidParamAry7, ValidParamAry8, ValidParamAry9, ValidParamAry10, ValidParamAry11, ValidParamAry12, ValidParamAry13/)
 
+   INTEGER(IntKi), PARAMETER :: ParamIndxAry0(3) = (/ BucklMem1, BucklShr1, BucklU1 /)
    INTEGER(IntKi), PARAMETER :: ParamIndxAry1(1275) =  (/ &                            ! This lists the index into AllOuts(:) of the allowed parameters ValidParamAry(:)
                                Intf1FXss  , Intf1FYss  , Intf1FZss  , Intf1MXss  , Intf1MYss  , Intf1MZss  , Intf1RAXss ,  &
                                Intf1RAYss , Intf1RAZss , Intf1RDXe  , Intf1RDXss , Intf1RDYe  , Intf1RDYss , Intf1RDZe  ,  &
@@ -22822,8 +22830,9 @@ module SubDyn_Output_Params
                                SSqmdd85   , SSqmdd86   , SSqmdd87   , SSqmdd88   , SSqmdd89   , SSqmdd90   , SSqmdd91   ,  &
                                SSqmdd92   , SSqmdd93   , SSqmdd94   , SSqmdd95   , SSqmdd96   , SSqmdd97   , SSqmdd98   ,  &
                                SSqmdd99   /)
-   INTEGER(IntKi), PARAMETER :: ParamIndxAry(16575) =  (/  &   ! This lists the index into AllOuts(:) of the allowed parameters ValidParamAry(:)
-                ParamIndxAry1, ParamIndxAry2, ParamIndxAry3, ParamIndxAry4, ParamIndxAry5, ParamIndxAry6, ParamIndxAry7, ParamIndxAry8, ParamIndxAry9, ParamIndxAry10, ParamIndxAry11, ParamIndxAry12, ParamIndxAry13/)
+   INTEGER(IntKi), PARAMETER :: ParamIndxAry(16578) =  (/  &   ! This lists the index into AllOuts(:) of the allowed parameters ValidParamAry(:)
+                ParamIndxAry0, ParamIndxAry1, ParamIndxAry2, ParamIndxAry3, ParamIndxAry4, ParamIndxAry5, ParamIndxAry6, ParamIndxAry7, ParamIndxAry8, ParamIndxAry9, ParamIndxAry10, ParamIndxAry11, ParamIndxAry12, ParamIndxAry13/)
+   CHARACTER(ChanLen), PARAMETER :: ParamUnitsAry0(3) = (/ "(-)       ", "(-)       ", "(-)       " /)
    CHARACTER(ChanLen), PARAMETER :: ParamUnitsAry1(1275) =  (/ character(ChanLen) :: &  ! This lists the units corresponding to the allowed parameters
                                "(N)       ","(N)       ","(N)       ","(N*m)     ","(N*m)     ","(N*m)     ","(rad/s^2) ", &
                                "(rad/s^2) ","(rad/s^2) ","(rad)     ","(rad)     ","(rad)     ","(rad)     ","(rad)     ", &
@@ -25216,8 +25225,8 @@ module SubDyn_Output_Params
                                "(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ", &
                                "(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ","(1/s^2)   ", &
                                "(1/s^2)   "/)
-   CHARACTER(ChanLen), PARAMETER :: ParamUnitsAry(16575) = (/  &   ! This lists the units corresponding to the allowed parameters
-                ParamUnitsAry1, ParamUnitsAry2, ParamUnitsAry3, ParamUnitsAry4, ParamUnitsAry5, ParamUnitsAry6, ParamUnitsAry7, ParamUnitsAry8, ParamUnitsAry9, ParamUnitsAry10, ParamUnitsAry11, ParamUnitsAry12, ParamUnitsAry13/)
+   CHARACTER(ChanLen), PARAMETER :: ParamUnitsAry(16578) = (/  &   ! This lists the units corresponding to the allowed parameters
+                ParamUnitsAry0, ParamUnitsAry1, ParamUnitsAry2, ParamUnitsAry3, ParamUnitsAry4, ParamUnitsAry5, ParamUnitsAry6, ParamUnitsAry7, ParamUnitsAry8, ParamUnitsAry9, ParamUnitsAry10, ParamUnitsAry11, ParamUnitsAry12, ParamUnitsAry13/)
 
 
 

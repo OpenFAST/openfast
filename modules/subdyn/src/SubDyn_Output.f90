@@ -23,12 +23,13 @@ MODULE SubDyn_Output
    USE SubDyn_Types
    USE SD_FEM
    USE SubDyn_Output_Params, only: MNfmKe, MNTDss, MNRDe, MNTRAe, IntfSS, IntfTRss, IntfTRAss, IntfTRe, ReactSS, RBTRDss, RBTRVss, RBTRAss
-   USE SubDyn_Output_Params, only: ParamIndxAry, ParamUnitsAry, ValidParamAry, SSqm01, SSqmd01, SSqmdd01, OutStrLenM1
+   USE SubDyn_Output_Params, only: ParamIndxAry, ParamUnitsAry, ValidParamAry, SSqm01, SSqmd01, SSqmdd01, OutStrLenM1, &
+                                   BucklU1, BucklMem1, BucklShr1
 
    IMPLICIT NONE
 
    ! The maximum number of output channels which can be output by the code.
-   INTEGER(IntKi),PUBLIC, PARAMETER      :: MaxOutPts = 16575
+   INTEGER(IntKi),PUBLIC, PARAMETER      :: MaxOutPts = 16578
 
    PRIVATE
       ! ..... Public Subroutines ...................................................................................................
@@ -564,6 +565,13 @@ SUBROUTINE SDOut_MapOutputs(u,p,x, y, m, AllOuts, ErrStat, ErrMsg )
       ENDIF
    ENDIF
    if (allocated(ReactNs)) deallocate(ReactNs)
+
+   ! Global linear elastic buckling diagnostics (committed-step values)
+   IF (p%BucklMod > 0_IntKi) THEN
+      AllOuts(BucklU1)   = REAL(m%BucklLastU,   ReKi)
+      AllOuts(BucklMem1) = REAL(m%BucklLastMem, ReKi)
+      AllOuts(BucklShr1) = REAL(m%BucklLastShr, ReKi)
+   END IF
 contains
 
    subroutine ElementForce(pLst, iiNode, JJ, FK_elm, sgn, DIRCOS, bUseInputDirCos)
@@ -908,6 +916,12 @@ SUBROUTINE SDOut_ChkOutLst( OutList, p, ErrStat, ErrMsg )
          InvalidOutput(IntfTRss(:,I))  = .true.
          InvalidOutput(IntfTRAss(:,I)) = .true.
       END DO
+   END IF
+
+   IF (p%BucklMod == 0_IntKi) THEN
+      InvalidOutput(BucklU1)   = .true.
+      InvalidOutput(BucklMem1) = .true.
+      InvalidOutput(BucklShr1) = .true.
    END IF
 
    !-------------------------------------------------------------------------------------------------

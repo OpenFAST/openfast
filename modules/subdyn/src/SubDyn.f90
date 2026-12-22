@@ -29,6 +29,7 @@ Module SubDyn
    USE SubDyn_Output
    USE SubDyn_Tests, only: SD_Tests
    USE SD_FEM
+   USE SD_Buckling
    USE FEM, only: FINDLOCI
 
    IMPLICIT NONE
@@ -217,6 +218,7 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    REAL(ReKi), dimension(:,:), allocatable :: TI2 ! For Equivalent mass matrix
 
    INTEGER(IntKi)       :: ErrStat2      ! Error status of the operation
+   CHARACTER(1024)      :: BucklFileName ! Filename for buckling modes JSON
    CHARACTER(ErrMsgLen) :: ErrMsg2       ! Error message if ErrStat /= ErrID_None
 
    ! Initialize variables
@@ -388,6 +390,9 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! Allocate miscellaneous variables, used only to avoid temporary copies of variables allocated/deallocated and sometimes recomputed each time
    CALL AllocMiscVars(p, m, ErrStat2, ErrMsg2); if(Failed()) return
 
+   ! Initialize global linear elastic buckling check (validates guards and factors active KE once)
+   CALL SD_Buckl_Init(Init, p, m, ErrStat2, ErrMsg2); if(Failed()) return
+
    ! Copy initial platform displacement and floating flag to initialization output
    InitOut%IsFloating = p%Floating
    InitOut%SDHasRBDoF = p%TP1IsRBRefPt
@@ -496,6 +501,13 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! Initialize module variables
    call SD_InitVars(InitOut%Vars, Init, u, p, x, y, m, InitOut, InitInput%Linearize .or. (p%IntMethod .eq. 4), ErrStat2, ErrMsg2); if(Failed()) return
    call NWTC_Library_CopyModVarsType(InitOut%Vars, p%Vars, MESH_NEWCOPY, ErrStat2, ErrMsg2); if(Failed()) return
+
+   ! Open <RootName>.BucklModes.json header before CleanUp destroys Init%Nodes
+   IF (p%BucklMod == 1_IntKi .and. p%OutBucklModes == idOutputFormatJSON) THEN
+      BucklFileName = TRIM(Init%RootName)//'.BucklModes.json'
+      CALL WriteJSONCommon(BucklFileName, Init, p, m, InitInput, 'BucklingModes', m%BucklUnSum, ErrStat2, ErrMsg2)
+      if (Failed()) return
+   END IF
 
    ! Tell GLUECODE the SubDyn timestep interval
    Interval = p%SDdeltaT
@@ -968,6 +980,9 @@ SUBROUTINE SD_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg )
             y%Y1Mesh(i)%Moment(:,1) = m%Y1((6*(i-1)+4):(6*(i-1)+6))
          enddo
       end if
+
+      ! Evaluate global buckling diagnostic on newly reached time steps (independent of OutSwtch)
+      CALL SD_Buckl_Step(t, p, m, ErrStat2, ErrMsg2); if(Failed()) return
 
       !________________________________________
       ! CALCULATE OUTPUT TO BE WRITTEN TO FILE
@@ -1632,6 +1647,8 @@ CALL ReadCom (UnIn, SDInputFile,               'OUTPUT'                         
 CALL ReadLVar(UnIn, SDInputFile, Init%SSSum  , 'SumPrint'  , 'Summary File Logic Variable'            ,ErrStat2, ErrMsg2, UnEc ); if(Failed()) return
 ! --- Reading OutCBModes and OutFEM Modes (temporary backward compatibility if missing)
 !CALL ReadIVar( UnIn, SDInputFile, p%OutCBModes  , 'OutCBModes'  , 'Output of CB Modes'  , ErrStat2 , ErrMsg2 , UnEc ); if(Failed()) return
+p%BucklMod      = 0_IntKi
+p%OutBucklModes = idOutputFormatNone
 read(UnIn,'(A)',iostat=ErrStat2) Line
 call Conv2UC(Line)  ! to uppercase
 if (index(Line, 'OUTCBMODES')>1) then
@@ -1640,7 +1657,31 @@ if (index(Line, 'OUTCBMODES')>1) then
    if(Failed()) return
 
    CALL ReadIVar( UnIn, SDInputFile, p%OutFEMModes , 'OutFEMModes' , 'Output of FEM Modes' , ErrStat2 , ErrMsg2 , UnEc ); if(Failed()) return
-   if(Failed()) return
+
+   ! Optional global buckling flags after OutFEMModes (silent default 0 if omitted)
+   read(UnIn,'(A)',iostat=ErrStat2) Line
+   if (ErrStat2 == 0) then
+      call Conv2UC(Line)
+      if (index(Line, 'BUCKLMOD') > 1 .and. index(Line, 'OUTBUCKLMODES') == 0) then
+         backspace(UnIn)
+         CALL ReadIVar( UnIn, SDInputFile, p%BucklMod, 'BucklMod', 'Global buckling check switch', ErrStat2, ErrMsg2, UnEc ); if(Failed()) return
+         read(UnIn,'(A)',iostat=ErrStat2) Line
+         if (ErrStat2 == 0) then
+            call Conv2UC(Line)
+            if (index(Line, 'OUTBUCKLMODES') > 1) then
+               backspace(UnIn)
+               CALL ReadIVar( UnIn, SDInputFile, p%OutBucklModes, 'OutBucklModes', 'Output of Buckling Modes', ErrStat2, ErrMsg2, UnEc ); if(Failed()) return
+            else
+               backspace(UnIn)
+            endif
+         endif
+      elseif (index(Line, 'OUTBUCKLMODES') > 1) then
+         backspace(UnIn)
+         CALL ReadIVar( UnIn, SDInputFile, p%OutBucklModes, 'OutBucklModes', 'Output of Buckling Modes', ErrStat2, ErrMsg2, UnEc ); if(Failed()) return
+      else
+         backspace(UnIn)
+      endif
+   endif
 
    CALL ReadLVar(UnIn, SDInputFile, Init%OutCOSM, 'OutCOSM', 'Cosine Matrix Logic Variable'           ,ErrStat2, ErrMsg2, UnEc ); if(Failed()) return !bjj: TODO: OutCOSM isn't used anywhere else.
 else
@@ -1653,6 +1694,9 @@ else
    if(Failed()) return
 
 endif
+IF (Check(p%BucklMod < 0_IntKi .or. p%BucklMod > 1_IntKi, 'BucklMod must be 0 or 1 (>1 reserved for future methods).')) return
+IF (Check(p%OutBucklModes /= idOutputFormatNone .and. p%OutBucklModes /= idOutputFormatJSON, 'OutBucklModes must be 0 or 1.')) return
+IF (Check(p%OutBucklModes > idOutputFormatNone .and. p%BucklMod == 0_IntKi, 'OutBucklModes cannot be enabled when BucklMod is 0.')) return
 ! --- Continue
 !CALL ReadLVar(UnIn, SDInputFile, Init%OutCOSM, 'OutCOSM', 'Cosine Matrix Logic Variable'           ,ErrStat2, ErrMsg2, UnEc ); if(Failed()) return !bjj: TODO: OutCOSM isn't used anywhere else.
 CALL ReadLVar(UnIn, SDInputFile, p%OutAll    , 'OutAll' , 'Output all Member Forces Logic Variable',ErrStat2, ErrMsg2, UnEc ); if(Failed()) return
@@ -1920,6 +1964,8 @@ SUBROUTINE SD_End( u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg )
       TYPE(SD_MiscVarType),         INTENT(INOUT)  :: m           !< Misc/optimization variables
       INTEGER(IntKi),               INTENT(  OUT)  :: ErrStat     !< Error status of the operation
       CHARACTER(*),                 INTENT(  OUT)  :: ErrMsg      !< Error message if ErrStat /= ErrID_None
+      INTEGER(IntKi)               :: ErrStat2    !< Temporary error status
+      CHARACTER(ErrMsgLen)         :: ErrMsg2     !< Temporary error message
       ! Initialize ErrStat
       ErrStat = ErrID_None
       ErrMsg  = ""
@@ -1928,20 +1974,27 @@ SUBROUTINE SD_End( u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg )
       IF ( p%OutSwtch == 1 .OR. p%OutSwtch == 3 ) THEN
          IF ((m%Decimat .EQ. p%OutDec) .OR. (m%Decimat .EQ. 0))  THEN
                ! Write out the last stored set of outputs before closing
-            CALL SDOut_WriteOutputs( p%UnJckF, m%LastOutTime, m%SDWrOutput, p, ErrStat, ErrMsg )
+            CALL SDOut_WriteOutputs( p%UnJckF, m%LastOutTime, m%SDWrOutput, p, ErrStat2, ErrMsg2 )
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
          ENDIF
-         CALL SDOut_CloseOutput( p, ErrStat, ErrMsg )
+         CALL SDOut_CloseOutput( p, ErrStat2, ErrMsg2 )
+         CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
       END IF
 
+      ! Finalize committed buckling state and optional BucklModes JSON before destroying params/misc
+      CALL SD_Buckl_Commit(p, m)
+      CALL SD_Buckl_WriteJSON(p, m, ErrStat2, ErrMsg2)
+      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+
       ! Destroy data
-      CALL SD_DestroyInput( u, ErrStat, ErrMsg )
-      CALL SD_DestroyParam( p, ErrStat, ErrMsg )
-      CALL SD_DestroyContState(   x,           ErrStat, ErrMsg )
-      CALL SD_DestroyDiscState(   xd,          ErrStat, ErrMsg )
-      CALL SD_DestroyConstrState( z,           ErrStat, ErrMsg )
-      CALL SD_DestroyOtherState(  OtherState,  ErrStat, ErrMsg )
-      CALL SD_DestroyMisc( m,  ErrStat, ErrMsg )
-      CALL SD_DestroyOutput( y, ErrStat, ErrMsg )
+      CALL SD_DestroyInput(       u,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyParam(       p,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyContState(   x,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyDiscState(   xd,         ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyConstrState( z,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyOtherState(  OtherState, ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyMisc(        m,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
+      CALL SD_DestroyOutput(      y,          ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'SD_End' )
 
 END SUBROUTINE SD_End
 
