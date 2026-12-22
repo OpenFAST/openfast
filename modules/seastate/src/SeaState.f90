@@ -301,11 +301,6 @@ SUBROUTINE SeaSt_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Init
                                 p%WaveField%VolGridParams, ErrStat2, ErrMsg2 )
       if(Failed()) return;
 
-
-      IF ( p%OutSwtch == 1 ) THEN ! Only SeaSt-level output writing
-         ! HACK  WE can tell FAST not to write any SeaState outputs by simply deallocating the WriteOutputHdr array!
-         DEALLOCATE ( InitOut%WriteOutputHdr )
-      END IF
       
       InitOut%WaveField => p%WaveField 
 
@@ -373,6 +368,12 @@ SUBROUTINE SeaSt_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Init
          call SeaSt_InitVars(InitOut%Vars, u, p, x, y, m, InitOut, InputFileData, InitInp%Linearize, ErrStat2, ErrMsg2)
          if (Failed()) return
       endif
+
+      ! SeaSt_InitVars reads WriteOutputHdr to name the output channels, so deallocate it only after that call.
+      ! FAST writes no SeaState channels to its own output file when WriteOutputHdr is not allocated.
+      IF ( p%OutSwtch == 1 ) THEN ! Only SeaSt-level output writing
+         DEALLOCATE ( InitOut%WriteOutputHdr )
+      END IF
 
          ! Destroy the local initialization data
       CALL CleanUp()
