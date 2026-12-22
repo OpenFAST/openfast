@@ -31,6 +31,7 @@ use BeamDyn
 use SubDyn
 use AeroDyn
 use ServoDyn
+use RigidDyn, only: RD_ProjectStates
 
 implicit none
 
@@ -156,6 +157,7 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
 
    ! Indices of all modules in Step 0 initialization order (SrvD inputs)
    p%iModInit = [pack(modInds, ModIDs == Module_SED), &
+                 pack(modInds, ModIDs == Module_RD), &
                  pack(modInds, ModIDs == Module_ED), &
                  pack(modInds, ModIDs == Module_BD), &
                  pack(modInds, ModIDs == Module_SD), &
@@ -165,6 +167,7 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
 
    ! Indices of tight coupling modules
    p%iModTC = [pack(modInds, ModIDs == Module_ED .and. p%ModCoupling /= LooseCoupling), &
+               pack(modInds, ModIDs == Module_RD .and. p%ModCoupling /= LooseCoupling), &
                pack(modInds, ModIDs == Module_BD .and. p%ModCoupling /= LooseCoupling), &
                pack(modInds, ModIDs == Module_SD .and. p%ModCoupling /= LooseCoupling), &
                pack(modInds, ModIDs == Module_ExtPtfm .and. p%ModCoupling /= LooseCoupling)]
@@ -172,6 +175,7 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
    ! Indices of Option 1 modules
    p%iModOpt1 = [pack(modInds, ModIDs == Module_SrvD .and. SrvDOpt1), &
                  pack(modInds, ModIDs == Module_ED .and. p%ModCoupling == LooseCoupling), &
+                 pack(modInds, ModIDs == Module_RD .and. p%ModCoupling == LooseCoupling), &
                  pack(modInds, ModIDs == Module_BD .and. p%ModCoupling == LooseCoupling), &
                  pack(modInds, ModIDs == Module_SD .and. p%ModCoupling == LooseCoupling), &
                  pack(modInds, ModIDs == Module_ExtPtfm .and. p%ModCoupling == LooseCoupling), &
@@ -185,6 +189,7 @@ subroutine FAST_SolverInit(p_FAST, p, m, GlueModData, GlueModMaps, Turbine, ErrS
    p%iModOpt2 = [pack(modInds, ModIDs == Module_SrvD), &
                  pack(modInds, ModIDs == Module_SED), &
                  pack(modInds, ModIDs == Module_ED), &
+                 pack(modInds, ModIDs == Module_RD), &
                  pack(modInds, ModIDs == Module_BD), &
                  pack(modInds, ModIDs == Module_SD), &
                  pack(modInds, ModIDs == Module_ExtPtfm), &
@@ -1447,6 +1452,18 @@ subroutine FAST_SolverStep(n_t_global, t_initial, p, m, GlueModData, GlueModMaps
                   ! Update the azimuth angle
                   call ED_UpdateAzimuth(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED), ModData%DT)
                   call ED_UpdateBlPitch(Turbine%ED%p(ModData%Ins), Turbine%ED%x(ModData%Ins, STATE_PRED)            )
+
+               case (Module_RD)
+
+                  ! Project positions and velocities onto the joint constraint manifold.
+                  ! This is done only here, in the prediction pass, on a fresh copy of
+                  ! the converged states of the last step (time t_n): never during the
+                  ! convergence iterations or in a correction pass. A restarted step
+                  ! repeats it from the same states.
+                  call RD_ProjectStates(t_initial + n_t_global*p%h, Turbine%RD%p, Turbine%RD%x(STATE_PRED), &
+                                        Turbine%RD%OtherSt(STATE_PRED), Turbine%RD%m, ErrStat2, ErrMsg2)
+                  if (Failed()) return
+
 
                case (Module_BD)
 

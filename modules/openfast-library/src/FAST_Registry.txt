@@ -17,6 +17,7 @@ include	Registry_NWTC_Library.txt
 usefrom Glue_Registry.txt
 usefrom	ElastoDyn_Registry.txt
 usefrom	SED_Registry.txt
+usefrom	RigidDyn_Registry.txt
 usefrom	Registry_BeamDyn.txt
 usefrom	ServoDyn_Registry.txt
 usefrom	AeroDyn_Registry.txt
@@ -68,7 +69,8 @@ param	^	-	INTEGER	Module_IceD	-	19	-	"IceDyn"	-
 param	^	-	INTEGER	Module_ADsk	-	20	-	"AeroDisk"	-
 param	^	-	INTEGER	Module_SED 	-	21	-	"Simplified-ElastoDyn" -
 param	^	-	INTEGER	Module_SlD	-	22	-	"SoilDyn"	-
-param	^	-	INTEGER	NumModules	-	22	-	"The number of modules available in FAST"	-
+param	^	-	INTEGER	Module_RD	-	23	-	"RigidDyn"	-
+param	^	-	INTEGER	NumModules	-	23	-	"The number of modules available in FAST"	-
 # Other Constants
 param	^	-	INTEGER	MaxBladesBD	-	3	-	"Maximum number of blades allowed on a turbine"	-
 param	^	-	INTEGER	IceD_MaxLegs	-	4	-	"because I don't know how many legs there are before calling IceD_Init and I don't want to copy the data because of sibling mesh issues, I'm going to allocate IceD based on this number"	-
@@ -141,7 +143,7 @@ typedef	^	FAST_ParameterType	IntKi	SizeJac_Opt1	{9}	-	-	"(1)=size of matrix; (2)
 typedef	^	FAST_ParameterType	IntKi	SolveOption	-	-	-	"Switch to determine which solve option we are going to use (see Solve_FullOpt1, etc)"	-
 # Feature switches and flags:
 typedef	^	FAST_ParameterType	IntKi	NRotors	-	-	-	"Number of rotors in turbine"	-
-typedef	^	FAST_ParameterType	IntKi	CompElast	-	-	-	"Compute blade loads (switch) {Module_ED; Module_BD; Module_SED}"	-
+typedef	^	FAST_ParameterType	IntKi	CompElast	-	-	-	"Compute structural dynamics (switch) {Module_ED; Module_BD; Module_SED; Module_RD}"	-
 typedef	^	FAST_ParameterType	IntKi	CompInflow	-	-	-	"Compute inflow wind conditions (switch) {Module_None; Module_IfW; Module_ExtInfw}"	-
 typedef	^	FAST_ParameterType	IntKi	CompAero	-	-	-	"Compute aerodynamic loads (switch) {Module_None; Module_ADsk; Module_AD}"	-
 typedef	^	FAST_ParameterType	IntKi	CompServo	-	-	-	"Compute control and electrical-drive dynamics (switch) {Module_None; Module_SrvD}"	-
@@ -207,7 +209,7 @@ typedef	^	FAST_ParameterType	INTEGER	VTK_tWidth	-	-	-	"Width of number of files 
 typedef	^	FAST_ParameterType	DbKi	VTK_fps	-	-	-	"number of frames per second to output VTK data" -
 typedef	^	FAST_ParameterType	FAST_VTK_SurfaceType	VTK_surface	-	-	-	"Data for VTK surface visualization"
 typedef	^	FAST_ParameterType	CHARACTER(4)	Tdesc	-	-	-	"description of turbine ID (for FAST.Farm) screen printing"	
-typedef	^	FAST_ParameterType	DbKi	PlatformPosInit	{6}	-	-	"Platform inital 6 DOF position from ED (this is different from TurbinePos)"	-
+typedef	^	FAST_ParameterType	DbKi	PlatformPosInit	{6}	-	-	"Platform initial 6 DOF position from ED or RD (this is different from TurbinePos)"	-
 
 #  Parameters for linearization
 typedef	^	FAST_ParameterType	LOGICAL	CalcSteady	-	-	-	"Calculate a steady-state periodic operating point before linearization [unused if Linearize=False]"	-
@@ -335,6 +337,17 @@ typedef	^	^	SED_ParameterType	p	-	-	-	"Parameters"
 typedef	^	^	SED_OutputType	y	-	-	-	"System outputs"
 typedef	^	^	SED_MiscVarType	m	-	-	-	"Misc (optimization) variables not associated with time"
 typedef	^	^	SED_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
+typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
+
+# ..... RigidDyn data .......................................................................................................
+typedef	FAST	RigidDyn_Data	RD_ContinuousStateType	x	{:}	-	-	"Continuous states"
+typedef	^	^	RD_DiscreteStateType	xd	{:}	-	-	"Discrete states"
+typedef	^	^	RD_ConstraintStateType	z	{:}	-	-	"Constraint states"
+typedef	^	^	RD_OtherStateType	OtherSt	{:}	-	-	"Other states"
+typedef	^	^	RD_ParameterType	p	-	-	-	"Parameters"
+typedef	^	^	RD_OutputType	y	-	-	-	"System outputs"
+typedef	^	^	RD_MiscVarType	m	-	-	-	"Misc (optimization) variables not associated with time"
+typedef	^	^	RD_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
 typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
 
 
@@ -543,6 +556,8 @@ typedef   ^   FAST_InitData    ED_InitInputType             InData_ED       -  -
 typedef   ^   FAST_InitData    ED_InitOutputType           OutData_ED       :  -  -  "ED Initialization output data"
 typedef   ^   FAST_InitData    SED_InitInputType            InData_SED      -  -  -  "SED Initialization input data"
 typedef   ^   FAST_InitData    SED_InitOutputType          OutData_SED      -  -  -  "SED Initialization output data"
+typedef   ^   FAST_InitData    RD_InitInputType             InData_RD       -  -  -  "RD Initialization input data"
+typedef   ^   FAST_InitData    RD_InitOutputType           OutData_RD       -  -  -  "RD Initialization output data"
 typedef   ^   FAST_InitData    BD_InitInputType             InData_BD       -  -  -  "BD Initialization input data"
 typedef   ^   FAST_InitData    BD_InitOutputType           OutData_BD       :  -  -  "BD Initialization output data"
 typedef   ^   FAST_InitData    SrvD_InitInputType           InData_SrvD     -  -  -  "SrvD Initialization input data"
@@ -610,6 +625,7 @@ typedef	^	FAST_TurbineType	Glue_OutputFileType	y_Glue	-	-	-	"Output variables fo
 typedef	^	FAST_TurbineType	Glue_MiscVarType	m_Glue	-	-	-	"Miscellaneous variables"	-
 typedef	^	FAST_TurbineType	ElastoDyn_Data	ED	-	-	-	"Data for the ElastoDyn module"	-
 typedef	^	FAST_TurbineType	SED_Data	SED	-	-	-	"Data for the Simplified-ElastoDyn module"	-
+typedef	^	FAST_TurbineType	RigidDyn_Data	RD	-	-	-	"Data for the RigidDyn module"	-
 typedef	^	FAST_TurbineType	BeamDyn_Data	BD	-	-	-	"Data for the BeamDyn module"	-
 typedef	^	FAST_TurbineType	ServoDyn_Data	SrvD	-	-	-	"Data for the ServoDyn module"	-
 typedef	^	FAST_TurbineType	AeroDyn_Data	AD	-	-	-	"Data for the AeroDyn module"	-

@@ -49,6 +49,7 @@ typedef   ^           ^                CHARACTER(ChanLen)    OutList        {:} 
 typedef   ^           ^                Logical               Linearize      -   .FALSE. -  "Flag that tells this module if the glue code wants to linearize." -
 typedef   ^           ^                Logical               VisMeshes      -   .FALSE. -  "Glue code requesting visualization meshes" -
 typedef   ^           ^                SeaSt_WaveFieldType   *WaveField     -     -     -  "Pointer to SeaState wave field" -
+typedef   ^           ^                MeshType              CplInitMotion  -     -     -  "Optional point mesh at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); when committed, it is mapped onto the coupled objects and replaces PtfmInit (not used in FAST.Farm farm-level mode)" -
 
 # nvm # Farm-level simulation inputs - these are passed by FAST.Farm - the arrays are populated from the individual turbine-level MoorDyn instances
 # nvm typedef   ^       ^                    MeshType     FarmCoupledKinematics  {:}    -    -   "array of input kinematics meshes from each of the turbine-level MoorDyn instances"  "[m, m/s]"
