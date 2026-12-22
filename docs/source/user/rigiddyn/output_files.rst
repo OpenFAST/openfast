@@ -38,8 +38,8 @@ intended. It contains:
   independent and redundant rows are given, and each redundant (inactive) row
   is listed (:ref:`rd-redundant`).
 - Bushings and axial springs.
-- For each coupled module: the coupling points (mesh nodes), each with its
-  body, marker ID, and position. The HydroDyn PRP body is also listed.
+- For each port: its points (mesh nodes), each with its body, its row in the
+  port-point table, and its position.
 - The list of output channels with their units.
 
 .. _rd-output-channels:
@@ -191,8 +191,8 @@ Visualization
 
 With **WrVTK** > 0 in the OpenFAST input file, RigidDyn writes point meshes to
 the VTK output: ``<RootName>.RD_Body``, with one node per body at the
-reference point, and ``<RootName>.RD_Cpl1`` (HydroDyn) and
-``<RootName>.RD_Cpl2`` (MoorDyn), with one node per coupling point. Each node
+reference point, and ``<RootName>.RD_Port1`` (port 1, HydroDyn) and
+``<RootName>.RD_Port2`` (port 2, MoorDyn), with one node per port point. Each node
 carries the orientation of its body, and the loads applied at it. RigidDyn has
 no surface geometry; the HydroDyn and MoorDyn visualization shows the shape of
 the structure.
@@ -214,6 +214,5 @@ six DOFs of every body, so the state matrix includes the directions that the
 joints constrain. Their eigenvalues are not physical modes and must be
 separated from the physical ones (:ref:`rd-linearization`).
 
-The linearized inputs are the loads at the coupling points, and the outputs are
-the motions of the coupling points, the HydroDyn PRP motion, and the requested
-output channels.
+The linearized inputs are the loads at the port points, and the outputs are
+the motions of the port points and the requested output channels.

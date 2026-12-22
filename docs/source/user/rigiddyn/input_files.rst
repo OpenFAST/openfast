@@ -19,10 +19,10 @@ Primary input file
 The file is read line by line. Do not add or remove lines, except table rows,
 whose number is set by the count above each table. Every table has two header
 lines (column names and units) before its rows. Tables with one row per body
-(BODIES, INERTIA, INITIAL CONDITIONS, BODY DOFS, BODY DAMPING, and MODULE
-COUPLING) must list the bodies in order, 1 to **NBody**. Body 0 is the ground.
+(BODIES, INERTIA, INITIAL CONDITIONS, BODY DOFS, and BODY DAMPING) must list
+the bodies in order, 1 to **NBody**. Body 0 is the ground.
 
-Bushings, axial springs, joints, coupling markers, and sensors each have an
+Bushings, axial springs, joints, and sensors each have an
 **ID** of their own, which can be any positive integer but must be unique among
 elements of the same kind. Output channels and other tables refer to these
 elements by their ID. An ID of 0 is reserved, like body 0 for the ground.
@@ -307,31 +307,27 @@ the first or last value outside the table. For example:
 
 .. _rd-coupling-input:
 
-Module coupling
-~~~~~~~~~~~~~~~
+Port points
+~~~~~~~~~~~
 
-These inputs select the points at which HydroDyn and MoorDyn exchange motions
-and loads with the bodies. See :ref:`rd-coupling` for how to choose them.
+A port is a set of points, fixed to the bodies, at which another module
+exchanges motions and loads with RigidDyn. OpenFAST connects each port to one
+module. See :ref:`rd-coupling` for which module each port connects to and for
+how to choose the points.
 
-**HDPRPBody** is the body whose reference point drives the HydroDyn platform
-reference point (PRP). It is required, between 1 and **NBody**, when any body
-or marker is coupled to HydroDyn. Otherwise it may be 0.
+**NPortPt** is the number of port points. The table has one row per point,
+with the **PortID** of the port it belongs to, the **BodyID** of the body it
+is fixed to (1 to **NBody**), and its location **X**, **Y**, **Z** (m) in the
+reference configuration.
 
-The table that follows has one row per body, with the flags **HD** and **MD**
-and the integer **ED**. A TRUE flag makes the body's reference point a coupling
-point for HydroDyn (**HD**) or MoorDyn (**MD**). **ED** is reserved for
-coupling to ElastoDyn, which is planned next: 0 means not coupled, and *k*
-will couple the point to ElastoDyn rotor *k*. It must be 0 for now.
+Ports are numbered from 1 without gaps: if the highest **PortID** is *N*, each
+of the ports 1 to *N* must have at least one point. The rows may be listed in
+any order. A point that belongs to two ports is entered twice, once for each
+port. A body's reference point is a port point only if it is entered in this
+table.
 
-Coupling markers
-~~~~~~~~~~~~~~~~
-
-Coupling markers are extra coupling points rigidly attached to a body.
-**NMarker** is the number of markers. Each row has a **MarkerID** (positive, unique),
-the **BodyID** (1 to **NBody**), the marker location **X**, **Y**, **Z** (m),
-and **HD**, **MD**, and **ED** as in the module coupling table. A body may
-couple to a module through markers only, with its reference point flag set to
-FALSE.
+Each port has one mesh for motions and one for loads. Their nodes are the
+points of the port, in the order of the rows.
 
 Sensors
 ~~~~~~~

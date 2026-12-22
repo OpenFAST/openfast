@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ParseSpec, &
                            FlexInstNum, FlexInst, FlexInstMax, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
-                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot, &
+                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot, FlexTopo_CheckRDPorts, &
                            InputFormat, InputFormat_Standard, InputFormat_FreeForm
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
@@ -468,29 +468,39 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
                     RD%y, RD%m, dt_module, Init%OutData_RD, ErrStat2, ErrMsg2 )
       if (Failed()) return
 
-      ! Bodies coupled to a disabled module would get no loads from it; an enabled module with no coupled body
-      ! exchanges no loads with RigidDyn
-      if (RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro /= Module_HD) &
-         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to HydroDyn, but CompHydro = 0.', ErrStat, ErrMsg, RoutineName)
-      if (RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring /= Module_MD) &
-         call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to MoorDyn, but CompMooring /= 3.', ErrStat, ErrMsg, RoutineName)
+      ! RigidDyn ports: port 1 exchanges motion and loads with HydroDyn and port 2 with MoorDyn. A port whose module is
+      ! disabled, or that has no module assigned yet, would get no loads; an enabled module without its port exchanges
+      ! no loads with RigidDyn
+      if (RD%p%NPort >= RD_Port_HD .and. p_FAST%CompHydro /= Module_HD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn port '//trim(Num2LStr(RD_Port_HD))//' couples to HydroDyn, but CompHydro = 0.', &
+                         ErrStat, ErrMsg, RoutineName)
+      if (RD%p%NPort >= RD_Port_MD .and. p_FAST%CompMooring /= Module_MD) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn port '//trim(Num2LStr(RD_Port_MD))//' couples to MoorDyn, but CompMooring /= 3.', &
+                         ErrStat, ErrMsg, RoutineName)
+      if (RD%p%NPort > max(RD_Port_HD, RD_Port_MD)) &
+         call SetErrStat(ErrID_Fatal, 'RigidDyn has '//trim(Num2LStr(RD%p%NPort))//' ports. Port '//trim(Num2LStr(RD_Port_HD))// &
+                         ' couples to HydroDyn and port '//trim(Num2LStr(RD_Port_MD))//' to MoorDyn; no module is '// &
+                         'assigned to further ports yet.', ErrStat, ErrMsg, RoutineName)
       if (ErrStat >= AbortErrLev) return
       ! (written to screen: warnings returned from FAST_InitializeAll are overwritten by FAST_InitMappings)
-      if (.not. RD%y%CplMotion(RD_Cpl_HD)%Committed .and. p_FAST%CompHydro == Module_HD) &
-         call WrScr(' Warning: HydroDyn is enabled, but no RigidDyn body or marker couples to it.')
-      if (.not. RD%y%CplMotion(RD_Cpl_MD)%Committed .and. p_FAST%CompMooring == Module_MD) &
-         call WrScr(' Warning: MoorDyn is enabled, but no RigidDyn body or marker couples to it.')
+      if (RD%p%NPort < RD_Port_HD .and. p_FAST%CompHydro == Module_HD) &
+         call WrScr(' Warning: HydroDyn is enabled, but RigidDyn has no port '//trim(Num2LStr(RD_Port_HD))//' to couple to it.')
+      if (RD%p%NPort < RD_Port_MD .and. p_FAST%CompMooring == Module_MD) &
+         call WrScr(' Warning: MoorDyn is enabled, but RigidDyn has no port '//trim(Num2LStr(RD_Port_MD))//' to couple to it.')
 
       ! Add module to array of modules, return if errors occurred
       CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
                         Init%OutData_RD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
       if (Failed()) return
 
-      ! Initial pose of the body driving the HydroDyn PRP (surge, sway, heave, and ZYX Euler angles), for HD and MD initialization
-      if (Init%OutData_RD%HDPRPBody > 0) then
-         p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
-      else
-         p_FAST%PlatformPosInit = 0.0_DbKi
+      ! Initial pose of the body driving the HydroDyn PRP (surge, sway, heave, and ZYX Euler angles), for HD and MD
+      ! initialization. The PRP is at the origin and maps to the nearest point of the HydroDyn port, so that body is the
+      ! one owning the port point nearest the origin
+      p_FAST%PlatformPosInit = 0.0_DbKi
+      if (RD%p%NPort >= RD_Port_HD) then
+         associate (Port => RD%p%Port(RD_Port_HD), Pos => RD%y%PortMotion(RD_Port_HD)%Position)
+            p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt(minloc(sum(Pos**2, dim=1), dim=1)))%iBody)
+         end associate
       end if
 
    case (Module_ED, Module_BD) ! ElastoDyn
@@ -1357,11 +1367,11 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       ! Assign the seastate pointer here
       Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
 
-      ! RigidDyn: the coupled objects may sit on different bodies, so pass the MD coupling mesh at its initial pose
+      ! RigidDyn: the coupled objects may sit on different bodies, so pass the mesh of the MoorDyn port at its initial pose
       ! instead of relying on the single platform pose in PtfmInit
       if (allocated(RD%Input)) then
-         if (RD%y%CplMotion(RD_Cpl_MD)%Committed) then
-            call MeshCopy(RD%y%CplMotion(RD_Cpl_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+         if (RD%p%NPort >= RD_Port_MD) then
+            call MeshCopy(RD%y%PortMotion(RD_Port_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
             if (Failed()) return
          end if
       end if
@@ -2585,25 +2595,22 @@ CONTAINS
                           RD%y, RD%m, dt_module, Init%OutData_RD, ErrStat2, ErrMsg2 )
             if (Failed()) return
 
-            if (RD%y%CplMotion(RD_Cpl_HD)%Committed .and. FlexTopo_Count(Module_HD) == 0) &
-               call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to HydroDyn, but the model has no HydroDyn instance.', ErrStat, ErrMsg, RoutineName)
-            if (RD%y%CplMotion(RD_Cpl_MD)%Committed .and. FlexTopo_Count(Module_MD) == 0) &
-               call SetErrStat(ErrID_Fatal, 'RigidDyn couples bodies to MoorDyn, but the model has no MoorDyn instance.', ErrStat, ErrMsg, RoutineName)
-            if (ErrStat >= AbortErrLev) return
-
-            if (.not. RD%y%CplMotion(RD_Cpl_HD)%Committed .and. FlexTopo_Count(Module_HD) > 0) &
-               call WrScr(' Warning: HydroDyn is enabled, but no RigidDyn body or marker couples to it.')
-            if (.not. RD%y%CplMotion(RD_Cpl_MD)%Committed .and. FlexTopo_Count(Module_MD) > 0) &
-               call WrScr(' Warning: MoorDyn is enabled, but no RigidDyn body or marker couples to it.')
+            ! The connection table says what each port couples to; here only the port numbers are checked
+            call FlexTopo_CheckRDPorts(RD%p%NPort, ErrStat2, ErrMsg2)
+            if (Failed()) return
 
             CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
                               Init%OutData_RD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
             if (Failed()) return
 
-            if (Init%OutData_RD%HDPRPBody > 0) then
-               p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
-            else
-               p_FAST%PlatformPosInit = 0.0_DbKi
+            ! Initial position of the platform: the body behind the port that drives HydroDyn's reference point
+            p_FAST%PlatformPosInit = 0.0_DbKi
+            call FlexTopo_ConnSrc('HD1.PRP', Src, Found)
+            if (Found) then
+               call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+               if (TRIM(Abbr) == 'RD') then
+                  call FlexTopo_SrcPose6(Src, p_FAST%PlatformPosInit); if (Failed()) return
+               end if
             end if
 
          !-------------------------------------------------------------------------
@@ -2909,14 +2916,12 @@ CONTAINS
 
             Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
 
-            ! RigidDyn hands over the initial motion of its coupling mesh
+            ! RigidDyn hands over the initial motion of the port that drives the coupled objects
             if (Found) then
                call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
-               if (TRIM(Abbr) == 'RD') then
-                  if (RD%y%CplMotion(RD_Cpl_MD)%Committed) then
-                     call MeshCopy(RD%y%CplMotion(RD_Cpl_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
-                     if (Failed()) return
-                  end if
+               if (TRIM(Abbr) == 'RD' .and. TRIM(PortName) == 'PORT' .and. Idx >= 1 .and. Idx <= RD%p%NPort) then
+                  call MeshCopy(RD%y%PortMotion(Idx), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+                  if (Failed()) return
                end if
             end if
 
@@ -3114,7 +3119,8 @@ CONTAINS
 
    !> Initial position of the rigid-body reference behind a source port (three displacements and three rotation angles),
    !! as the module that owns the port reports it at initialization. A SubDyn instance without rigid-body states of its
-   !! own, and ExtPtfm, pass on the position of the instance that drives them.
+   !! own, and ExtPtfm, pass on the position of the instance that drives them. For a RigidDyn port it is the initial
+   !! position of the body that owns the point of that port nearest the global origin.
    RECURSIVE SUBROUTINE FlexTopo_SrcPose6(Spec, Pose)
       CHARACTER(*), INTENT(IN   ) :: Spec
       REAL(DbKi),   INTENT(  OUT) :: Pose(6)
@@ -3130,7 +3136,11 @@ CONTAINS
       case ('ED')
          Pose = Init%OutData_ED(Ins)%PlatformPos
       case ('RD')
-         if (Init%OutData_RD%HDPRPBody > 0) Pose = Init%OutData_RD%BodyInitPose(:, Init%OutData_RD%HDPRPBody)
+         if (TRIM(PortName) == 'PORT' .and. Idx >= 1 .and. Idx <= RD%p%NPort) then
+            associate (Port => RD%p%Port(Idx), Pos => RD%y%PortMotion(Idx)%Position)
+               Pose = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt(minloc(sum(Pos**2, dim=1), dim=1)))%iBody)
+            end associate
+         end if
       case ('SD')
          if (Init%OutData_SD%SDHasRBDoF) then
             Pose = Init%OutData_SD%PlatformPos
@@ -7650,10 +7660,10 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    if (p_FAST%CompElast == Module_RD .and. allocated(RD%Input)) then
       call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%BodyLoads, trim(p_FAST%VTK_OutFileRoot)//'.RD_Body', &
                      y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%BodyMotion)
-      do k = 1, size(RD%y%CplMotion)
-         if (.not. RD%y%CplMotion(k)%Committed) cycle
-         call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%CplLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.RD_Cpl'//trim(Num2LStr(k)), &
-                        y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%CplMotion(k))
+      do k = 1, size(RD%y%PortMotion)
+         if (.not. RD%y%PortMotion(k)%Committed) cycle
+         call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%PortLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.RD_Port'//trim(Num2LStr(k)), &
+                        y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%PortMotion(k))
       end do
    end if
 

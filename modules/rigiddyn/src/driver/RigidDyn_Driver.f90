@@ -203,7 +203,7 @@ contains
       real(R8Ki)              :: eX, eY, sX, sY
       integer(IntKi)          :: UnJ
       if (InitOut%Vars%Nu == 0) then
-         call WrScr('JacCheck: the model has no coupling inputs (no HD markers); nothing to check.')
+         call WrScr('JacCheck: the model has no port inputs (no port points); nothing to check.')
          return
       end if
       call RD_JacobianPInput(InitOut%Vars, 0.0_DbKi, u(1), p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg, &

@@ -61,7 +61,7 @@ type(FlexInstType), save, public    :: FlexInst(FlexInstMax)   !< Module instanc
 character(128), allocatable, save   :: FlexTopo_Conn(:,:)      !< (3, n): source port, destination port, kind (canonical names)
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
-public :: FlexTopo_OptRot, FlexTopo_MotionOrder
+public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckRDPorts
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -980,6 +980,42 @@ logical function FlexTopo_HasConn(SrcPrefix, DstPrefix) result(Has)
    end do
 end function
 
+!> Check the connections that name a RigidDyn port against the ports RigidDyn has, and report ports without a connection
+subroutine FlexTopo_CheckRDPorts(NPort, ErrStat, ErrMsg)
+   integer(IntKi), intent(in)    :: NPort       !< number of ports of the RigidDyn instance
+   integer(IntKi), intent(out)   :: ErrStat
+   character(*), intent(out)     :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_CheckRDPorts'
+   integer(IntKi)             :: ErrStat2
+   character(ErrMsgLen)       :: ErrMsg2
+   integer(IntKi)             :: i, j, Ins, Idx
+   character(128)             :: Abbr, PortName
+   logical                    :: Used(NPort)
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   Used = .false.
+   if (allocated(FlexTopo_Conn)) then
+      do i = 1, size(FlexTopo_Conn, 2)
+         do j = 1, 2
+            call FlexTopo_ParseSpec(FlexTopo_Conn(j, i), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            if (ErrStat2 >= AbortErrLev) cycle     ! reported where the connection is made
+            if (trim(Abbr) /= 'RD' .or. trim(PortName) /= 'PORT') cycle
+            if (Idx < 1 .or. Idx > NPort) then
+               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_Conn(1, i))//' -> '//trim(FlexTopo_Conn(2, i))// &
+                               '": RigidDyn has '//trim(Num2LStr(NPort))//' port(s) in its PORT POINTS table.', ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+            Used(Idx) = .true.
+         end do
+      end do
+   end if
+   do i = 1, NPort
+      if (.not. Used(i)) call WrScr(' Warning: RigidDyn port '//trim(Num2LStr(i))//' has no connection. No loads act on its points.')
+   end do
+end subroutine
+
 !> Option "at x y z" of a module instance: global reference position
 logical function FlexTopo_OptAt(iInst, Pos) result(HasAt)
    integer(IntKi), intent(in) :: iInst
@@ -1570,7 +1606,7 @@ subroutine FlexTopo_PortNames(ModID, Names)
    case (Module_SD)
       Names = [character(16) :: 'TP', 'Nodes', 'HydroNodes', 'Ref']
    case (Module_RD)
-      Names = [character(16) :: 'Cpl', 'HDPRP']
+      Names = [character(16) :: 'Port']
    case (Module_HD)
       Names = [character(16) :: 'Morison', 'WAMIT', 'PRP']
    case (Module_MD)
@@ -1831,8 +1867,7 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
    case (Module_RD)
       IsSrc = .true.
       select case (trim(PortName))
-      case ('CPL');       MotionDL = DatLoc(RD_y_CplMotion, Idx);       LoadDL = DatLoc(RD_u_CplLoads, Idx)
-      case ('HDPRP');     MotionDL = DatLoc(RD_y_HDPRPMotion);          HasLoad = .false.
+      case ('PORT');      MotionDL = DatLoc(RD_y_PortMotion, Idx);      LoadDL = DatLoc(RD_u_PortLoads, Idx)
       case default;       Found = .false.
       end select
 
@@ -2702,7 +2737,7 @@ subroutine InitMappings_RD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
    ErrStat = ErrID_None
    ErrMsg = ''
 
-   ! Meshes that RigidDyn did not commit (no bodies or markers coupled to a module) are skipped by the mapping routines
+   ! A mapping is active only if RigidDyn has the port of that module (port RD_Port_HD for HydroDyn, RD_Port_MD for MoorDyn)
 
    select case (SrcMod%ID)
 
@@ -2711,25 +2746,28 @@ subroutine InitMappings_RD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
       call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                        SrcDL=DatLoc(HydroDyn_y_Morison_Mesh), &        ! HD%y%Morison%Mesh
                        SrcDispDL=DatLoc(HydroDyn_u_Morison_Mesh), &    ! HD%u%Morison%Mesh
-                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_HD), &       ! RD%u%CplLoads(RD_Cpl_HD)
-                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &  ! RD%y%CplMotion(RD_Cpl_HD)
-                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+                       DstDL=DatLoc(RD_u_PortLoads, RD_Port_HD), &     ! RD%u%PortLoads(RD_Port_HD)
+                       DstDispDL=DatLoc(RD_y_PortMotion, RD_Port_HD), & ! RD%y%PortMotion(RD_Port_HD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                       Active=Turbine%RD%p%NPort >= RD_Port_HD); if (Failed()) return
 
       call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                        SrcDL=DatLoc(HydroDyn_y_WAMITMesh), &           ! HD%y%WAMITMesh
                        SrcDispDL=DatLoc(HydroDyn_u_WAMITMesh), &       ! HD%u%WAMITMesh
-                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_HD), &       ! RD%u%CplLoads(RD_Cpl_HD)
-                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &  ! RD%y%CplMotion(RD_Cpl_HD)
-                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+                       DstDL=DatLoc(RD_u_PortLoads, RD_Port_HD), &     ! RD%u%PortLoads(RD_Port_HD)
+                       DstDispDL=DatLoc(RD_y_PortMotion, RD_Port_HD), & ! RD%y%PortMotion(RD_Port_HD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                       Active=Turbine%RD%p%NPort >= RD_Port_HD); if (Failed()) return
 
    case (Module_MD)
 
       call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                        SrcDL=DatLoc(MD_y_CoupledLoads, 1), &           ! MD%y%CoupledLoads(1)
                        SrcDispDL=DatLoc(MD_u_CoupledKinematics, 1), &  ! MD%u%CoupledKinematics(1)
-                       DstDL=DatLoc(RD_u_CplLoads, RD_Cpl_MD), &       ! RD%u%CplLoads(RD_Cpl_MD)
-                       DstDispDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &  ! RD%y%CplMotion(RD_Cpl_MD)
-                       ErrStat=ErrStat2, ErrMsg=ErrMsg2); if (Failed()) return
+                       DstDL=DatLoc(RD_u_PortLoads, RD_Port_MD), &     ! RD%u%PortLoads(RD_Port_MD)
+                       DstDispDL=DatLoc(RD_y_PortMotion, RD_Port_MD), & ! RD%y%PortMotion(RD_Port_MD)
+                       ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                       Active=Turbine%RD%p%NPort >= RD_Port_MD); if (Failed()) return
 
    end select
 
@@ -3104,20 +3142,25 @@ subroutine InitMappings_HD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_RD)
 
+      ! The HydroDyn port drives every HydroDyn mesh. The platform reference point (PRP) is at the origin, so it follows
+      ! the body that owns the port point nearest the origin
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                         SrcDL=DatLoc(RD_y_HDPRPMotion), &             ! RD%y%HDPRPMotion
+                         SrcDL=DatLoc(RD_y_PortMotion, RD_Port_HD), &  ! RD%y%PortMotion(RD_Port_HD)
                          DstDL=DatLoc(HydroDyn_u_PRPMesh), &           ! HD%u%PRPMesh
-                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                         Active=Turbine%RD%p%NPort >= RD_Port_HD); if(Failed()) return
 
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &    ! RD%y%CplMotion(RD_Cpl_HD)
+                         SrcDL=DatLoc(RD_y_PortMotion, RD_Port_HD), &  ! RD%y%PortMotion(RD_Port_HD)
                          DstDL=DatLoc(HydroDyn_u_Morison_Mesh), &      ! HD%u%Morison%Mesh
-                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                         Active=Turbine%RD%p%NPort >= RD_Port_HD); if(Failed()) return
 
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_HD), &    ! RD%y%CplMotion(RD_Cpl_HD)
+                         SrcDL=DatLoc(RD_y_PortMotion, RD_Port_HD), &  ! RD%y%PortMotion(RD_Port_HD)
                          DstDL=DatLoc(HydroDyn_u_WAMITMesh), &         ! HD%u%WAMITMesh
-                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                         Active=Turbine%RD%p%NPort >= RD_Port_HD); if(Failed()) return
 
    case (Module_SeaSt)
 
@@ -3374,9 +3417,10 @@ subroutine InitMappings_MD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
    case (Module_RD)
 
       call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                         SrcDL=DatLoc(RD_y_CplMotion, RD_Cpl_MD), &    ! RD%y%CplMotion(RD_Cpl_MD)
+                         SrcDL=DatLoc(RD_y_PortMotion, RD_Port_MD), &  ! RD%y%PortMotion(RD_Port_MD)
                          DstDL=DatLoc(MD_u_CoupledKinematics, 1), &    ! MD%u%CoupledKinematics(1)
-                         ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+                         ErrStat=ErrStat2, ErrMsg=ErrMsg2, &
+                         Active=Turbine%RD%p%NPort >= RD_Port_MD); if(Failed()) return
 
    case (Module_ExtPtfm)
 
