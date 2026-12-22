@@ -348,10 +348,20 @@ IMPLICIT NONE
     LOGICAL  :: OutAll = .false.      !< Flag to output or not all joint forces [-]
     INTEGER(IntKi)  :: OutCBModes = 0_IntKi      !< Flag to output CB and Guyan modes to a given format [-]
     INTEGER(IntKi)  :: OutFEMModes = 0_IntKi      !< Flag to output FEM modes to a given format [-]
+    INTEGER(IntKi)  :: BucklMod = 0_IntKi      !< Global buckling check switch (0=none, 1=live global elastic buckling) [-]
+    INTEGER(IntKi)  :: OutBucklModes = 0_IntKi      !< Flag to output worst-case buckling mode shape to a given format [-]
     LOGICAL  :: OutReact = .false.      !< Flag to check whether reactions are requested [-]
     INTEGER(IntKi)  :: OutAllInt = 0_IntKi      !< Integer version of OutAll [-]
     INTEGER(IntKi)  :: OutAllDims = 0_IntKi      !< Integer version of OutAll [-]
     INTEGER(IntKi)  :: OutDec = 0_IntKi      !< Output Decimation for Requested Channels [-]
+    INTEGER(IntKi)  :: BucklNa = 0_IntKi      !< Number of active unconstrained DOFs for buckling solve [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BucklAct2Red      !< Active-to-reduced DOF map (1:BucklNa) [-]
+    REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: BucklKE_lu      !< LU factors of active elastic stiffness matrix KE [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BucklKE_ipiv      !< LU pivot indices for BucklKE_lu [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BucklMemberIDs      !< User MemberID for each member (1:Nmembers) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BucklMemElStart      !< First element index for each member (1:Nmembers) [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BucklMemNDiv      !< Number of elements per member (1:Nmembers) [-]
+    REAL(ReKi)  :: BucklMaxDisp = 0.0_ReKi      !< Reference mode visualization scale (10% of max dimension) [m]
   END TYPE SD_ParameterType
 ! =======================
 ! =========  SD_InputType  =======
@@ -416,6 +426,32 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: FG      !< Gravity force vector (without initial cable force T0) based on the instantaneous platform orientation, not reduced (floating only) [N]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: UL_SIM      !< UL for SIM = PhiL qL0- PhiM qm0, size nL [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: UL_0m      !< Intermediate UL term for SIM = PhiM qm0, size nL [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklN      !< Committed element axial forces (>0 tension, <0 compression) [N]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPrevN      !< Element axial forces from last buckling evaluation at BucklLastT [N]
+    LOGICAL  :: BucklHasPrevN = .false.      !< True when BucklPrevN holds axial forces for BucklLastT [-]
+    LOGICAL  :: BucklInPerturb = .false.      !< True during finite-difference Jacobian perturbation calls (SD_Buckl_Step no-op) [-]
+    LOGICAL  :: BucklConvWarned = .false.      !< True after first Lanczos non-convergence warning was logged [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPertQ      !< Normalized deterministic perturbation vector KE^-1 r_fix in active DOFs [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklPertP      !< Dual vector KE * BucklPertQ = r_fix (normalized) [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklWarmQ      !< Warm-start direction vector in active DOFs [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklWarmP      !< Dual vector KE * BucklWarmQ in active DOFs [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklLastMode      !< Most recent active buckling eigenvector [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklLastP      !< Dual vector KE * BucklLastMode [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklLastShare      !< Most recent member buckling energy shares [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklMaxMode      !< Worst-case active buckling eigenvector [-]
+    REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: BucklMaxShare      !< Worst-case member buckling energy shares [-]
+    REAL(DbKi)  :: BucklLastT = 0.0_R8Ki      !< Last simulation time processed by buckling solver [s]
+    REAL(DbKi)  :: BucklMaxTime = 0.0_R8Ki      !< Simulation time of worst-case buckling utilization [s]
+    REAL(R8Ki)  :: BucklLastU = 0.0_R8Ki      !< Last computed mode-1 buckling utilization [-]
+    REAL(R8Ki)  :: BucklLastShr = 0.0_R8Ki      !< Last computed governing member buckling energy share [-]
+    INTEGER(IntKi)  :: BucklLastMem = 0_IntKi      !< Last computed governing MemberID [-]
+    REAL(R8Ki)  :: BucklMaxU = 0.0_R8Ki      !< Maximum committed mode-1 buckling utilization [-]
+    INTEGER(IntKi)  :: BucklMaxMem = 0_IntKi      !< Governing MemberID at BucklMaxTime [-]
+    REAL(R8Ki)  :: BucklMaxShr = 0.0_R8Ki      !< Governing member buckling energy share at BucklMaxTime [-]
+    LOGICAL  :: BucklHasPending = .false.      !< True when a step buckling evaluation awaits commit [-]
+    LOGICAL  :: BucklHasWarm = .false.      !< True when BucklWarmQ holds a previous converged mode [-]
+    LOGICAL  :: BucklWarned = .false.      !< True after first BucklU1 >= 1.0 warning was logged [-]
+    INTEGER(IntKi)  :: BucklUnSum = 0_IntKi      !< File unit for <RootName>.BucklModes.json [-]
   END TYPE SD_MiscVarType
 ! =======================
    integer(IntKi), public, parameter :: SD_x_qm                          =   1 ! SD%qm
@@ -3208,10 +3244,86 @@ subroutine SD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%OutAll = SrcParamData%OutAll
    DstParamData%OutCBModes = SrcParamData%OutCBModes
    DstParamData%OutFEMModes = SrcParamData%OutFEMModes
+   DstParamData%BucklMod = SrcParamData%BucklMod
+   DstParamData%OutBucklModes = SrcParamData%OutBucklModes
    DstParamData%OutReact = SrcParamData%OutReact
    DstParamData%OutAllInt = SrcParamData%OutAllInt
    DstParamData%OutAllDims = SrcParamData%OutAllDims
    DstParamData%OutDec = SrcParamData%OutDec
+   DstParamData%BucklNa = SrcParamData%BucklNa
+   if (allocated(SrcParamData%BucklAct2Red)) then
+      LB(1:1) = lbound(SrcParamData%BucklAct2Red)
+      UB(1:1) = ubound(SrcParamData%BucklAct2Red)
+      if (.not. allocated(DstParamData%BucklAct2Red)) then
+         allocate(DstParamData%BucklAct2Red(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklAct2Red.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklAct2Red = SrcParamData%BucklAct2Red
+   end if
+   if (allocated(SrcParamData%BucklKE_lu)) then
+      LB(1:2) = lbound(SrcParamData%BucklKE_lu)
+      UB(1:2) = ubound(SrcParamData%BucklKE_lu)
+      if (.not. allocated(DstParamData%BucklKE_lu)) then
+         allocate(DstParamData%BucklKE_lu(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklKE_lu.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklKE_lu = SrcParamData%BucklKE_lu
+   end if
+   if (allocated(SrcParamData%BucklKE_ipiv)) then
+      LB(1:1) = lbound(SrcParamData%BucklKE_ipiv)
+      UB(1:1) = ubound(SrcParamData%BucklKE_ipiv)
+      if (.not. allocated(DstParamData%BucklKE_ipiv)) then
+         allocate(DstParamData%BucklKE_ipiv(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklKE_ipiv.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklKE_ipiv = SrcParamData%BucklKE_ipiv
+   end if
+   if (allocated(SrcParamData%BucklMemberIDs)) then
+      LB(1:1) = lbound(SrcParamData%BucklMemberIDs)
+      UB(1:1) = ubound(SrcParamData%BucklMemberIDs)
+      if (.not. allocated(DstParamData%BucklMemberIDs)) then
+         allocate(DstParamData%BucklMemberIDs(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklMemberIDs.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklMemberIDs = SrcParamData%BucklMemberIDs
+   end if
+   if (allocated(SrcParamData%BucklMemElStart)) then
+      LB(1:1) = lbound(SrcParamData%BucklMemElStart)
+      UB(1:1) = ubound(SrcParamData%BucklMemElStart)
+      if (.not. allocated(DstParamData%BucklMemElStart)) then
+         allocate(DstParamData%BucklMemElStart(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklMemElStart.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklMemElStart = SrcParamData%BucklMemElStart
+   end if
+   if (allocated(SrcParamData%BucklMemNDiv)) then
+      LB(1:1) = lbound(SrcParamData%BucklMemNDiv)
+      UB(1:1) = ubound(SrcParamData%BucklMemNDiv)
+      if (.not. allocated(DstParamData%BucklMemNDiv)) then
+         allocate(DstParamData%BucklMemNDiv(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BucklMemNDiv.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BucklMemNDiv = SrcParamData%BucklMemNDiv
+   end if
+   DstParamData%BucklMaxDisp = SrcParamData%BucklMaxDisp
 end subroutine
 
 subroutine SD_DestroyParam(ParamData, ErrStat, ErrMsg)
@@ -3494,6 +3606,24 @@ subroutine SD_DestroyParam(ParamData, ErrStat, ErrMsg)
       end do
       deallocate(ParamData%OutParam)
    end if
+   if (allocated(ParamData%BucklAct2Red)) then
+      deallocate(ParamData%BucklAct2Red)
+   end if
+   if (allocated(ParamData%BucklKE_lu)) then
+      deallocate(ParamData%BucklKE_lu)
+   end if
+   if (allocated(ParamData%BucklKE_ipiv)) then
+      deallocate(ParamData%BucklKE_ipiv)
+   end if
+   if (allocated(ParamData%BucklMemberIDs)) then
+      deallocate(ParamData%BucklMemberIDs)
+   end if
+   if (allocated(ParamData%BucklMemElStart)) then
+      deallocate(ParamData%BucklMemElStart)
+   end if
+   if (allocated(ParamData%BucklMemNDiv)) then
+      deallocate(ParamData%BucklMemNDiv)
+   end if
 end subroutine
 
 subroutine SD_PackParam(RF, Indata)
@@ -3677,10 +3807,20 @@ subroutine SD_PackParam(RF, Indata)
    call RegPack(RF, InData%OutAll)
    call RegPack(RF, InData%OutCBModes)
    call RegPack(RF, InData%OutFEMModes)
+   call RegPack(RF, InData%BucklMod)
+   call RegPack(RF, InData%OutBucklModes)
    call RegPack(RF, InData%OutReact)
    call RegPack(RF, InData%OutAllInt)
    call RegPack(RF, InData%OutAllDims)
    call RegPack(RF, InData%OutDec)
+   call RegPack(RF, InData%BucklNa)
+   call RegPackAlloc(RF, InData%BucklAct2Red)
+   call RegPackAlloc(RF, InData%BucklKE_lu)
+   call RegPackAlloc(RF, InData%BucklKE_ipiv)
+   call RegPackAlloc(RF, InData%BucklMemberIDs)
+   call RegPackAlloc(RF, InData%BucklMemElStart)
+   call RegPackAlloc(RF, InData%BucklMemNDiv)
+   call RegPack(RF, InData%BucklMaxDisp)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -3895,10 +4035,20 @@ subroutine SD_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%OutAll); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutCBModes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutFEMModes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMod); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%OutBucklModes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutReact); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutAllInt); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutAllDims); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutDec); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklNa); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklAct2Red); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklKE_lu); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklKE_ipiv); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklMemberIDs); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklMemElStart); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklMemNDiv); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMaxDisp); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine SD_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
@@ -4628,6 +4778,153 @@ subroutine SD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%UL_0m = SrcMiscData%UL_0m
    end if
+   if (allocated(SrcMiscData%BucklN)) then
+      LB(1:1) = lbound(SrcMiscData%BucklN)
+      UB(1:1) = ubound(SrcMiscData%BucklN)
+      if (.not. allocated(DstMiscData%BucklN)) then
+         allocate(DstMiscData%BucklN(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklN.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklN = SrcMiscData%BucklN
+   end if
+   if (allocated(SrcMiscData%BucklPrevN)) then
+      LB(1:1) = lbound(SrcMiscData%BucklPrevN)
+      UB(1:1) = ubound(SrcMiscData%BucklPrevN)
+      if (.not. allocated(DstMiscData%BucklPrevN)) then
+         allocate(DstMiscData%BucklPrevN(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklPrevN.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklPrevN = SrcMiscData%BucklPrevN
+   end if
+   DstMiscData%BucklHasPrevN = SrcMiscData%BucklHasPrevN
+   DstMiscData%BucklInPerturb = SrcMiscData%BucklInPerturb
+   DstMiscData%BucklConvWarned = SrcMiscData%BucklConvWarned
+   if (allocated(SrcMiscData%BucklPertQ)) then
+      LB(1:1) = lbound(SrcMiscData%BucklPertQ)
+      UB(1:1) = ubound(SrcMiscData%BucklPertQ)
+      if (.not. allocated(DstMiscData%BucklPertQ)) then
+         allocate(DstMiscData%BucklPertQ(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklPertQ.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklPertQ = SrcMiscData%BucklPertQ
+   end if
+   if (allocated(SrcMiscData%BucklPertP)) then
+      LB(1:1) = lbound(SrcMiscData%BucklPertP)
+      UB(1:1) = ubound(SrcMiscData%BucklPertP)
+      if (.not. allocated(DstMiscData%BucklPertP)) then
+         allocate(DstMiscData%BucklPertP(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklPertP.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklPertP = SrcMiscData%BucklPertP
+   end if
+   if (allocated(SrcMiscData%BucklWarmQ)) then
+      LB(1:1) = lbound(SrcMiscData%BucklWarmQ)
+      UB(1:1) = ubound(SrcMiscData%BucklWarmQ)
+      if (.not. allocated(DstMiscData%BucklWarmQ)) then
+         allocate(DstMiscData%BucklWarmQ(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklWarmQ.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklWarmQ = SrcMiscData%BucklWarmQ
+   end if
+   if (allocated(SrcMiscData%BucklWarmP)) then
+      LB(1:1) = lbound(SrcMiscData%BucklWarmP)
+      UB(1:1) = ubound(SrcMiscData%BucklWarmP)
+      if (.not. allocated(DstMiscData%BucklWarmP)) then
+         allocate(DstMiscData%BucklWarmP(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklWarmP.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklWarmP = SrcMiscData%BucklWarmP
+   end if
+   if (allocated(SrcMiscData%BucklLastMode)) then
+      LB(1:1) = lbound(SrcMiscData%BucklLastMode)
+      UB(1:1) = ubound(SrcMiscData%BucklLastMode)
+      if (.not. allocated(DstMiscData%BucklLastMode)) then
+         allocate(DstMiscData%BucklLastMode(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklLastMode.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklLastMode = SrcMiscData%BucklLastMode
+   end if
+   if (allocated(SrcMiscData%BucklLastP)) then
+      LB(1:1) = lbound(SrcMiscData%BucklLastP)
+      UB(1:1) = ubound(SrcMiscData%BucklLastP)
+      if (.not. allocated(DstMiscData%BucklLastP)) then
+         allocate(DstMiscData%BucklLastP(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklLastP.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklLastP = SrcMiscData%BucklLastP
+   end if
+   if (allocated(SrcMiscData%BucklLastShare)) then
+      LB(1:1) = lbound(SrcMiscData%BucklLastShare)
+      UB(1:1) = ubound(SrcMiscData%BucklLastShare)
+      if (.not. allocated(DstMiscData%BucklLastShare)) then
+         allocate(DstMiscData%BucklLastShare(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklLastShare.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklLastShare = SrcMiscData%BucklLastShare
+   end if
+   if (allocated(SrcMiscData%BucklMaxMode)) then
+      LB(1:1) = lbound(SrcMiscData%BucklMaxMode)
+      UB(1:1) = ubound(SrcMiscData%BucklMaxMode)
+      if (.not. allocated(DstMiscData%BucklMaxMode)) then
+         allocate(DstMiscData%BucklMaxMode(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklMaxMode.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklMaxMode = SrcMiscData%BucklMaxMode
+   end if
+   if (allocated(SrcMiscData%BucklMaxShare)) then
+      LB(1:1) = lbound(SrcMiscData%BucklMaxShare)
+      UB(1:1) = ubound(SrcMiscData%BucklMaxShare)
+      if (.not. allocated(DstMiscData%BucklMaxShare)) then
+         allocate(DstMiscData%BucklMaxShare(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%BucklMaxShare.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%BucklMaxShare = SrcMiscData%BucklMaxShare
+   end if
+   DstMiscData%BucklLastT = SrcMiscData%BucklLastT
+   DstMiscData%BucklMaxTime = SrcMiscData%BucklMaxTime
+   DstMiscData%BucklLastU = SrcMiscData%BucklLastU
+   DstMiscData%BucklLastShr = SrcMiscData%BucklLastShr
+   DstMiscData%BucklLastMem = SrcMiscData%BucklLastMem
+   DstMiscData%BucklMaxU = SrcMiscData%BucklMaxU
+   DstMiscData%BucklMaxMem = SrcMiscData%BucklMaxMem
+   DstMiscData%BucklMaxShr = SrcMiscData%BucklMaxShr
+   DstMiscData%BucklHasPending = SrcMiscData%BucklHasPending
+   DstMiscData%BucklHasWarm = SrcMiscData%BucklHasWarm
+   DstMiscData%BucklWarned = SrcMiscData%BucklWarned
+   DstMiscData%BucklUnSum = SrcMiscData%BucklUnSum
 end subroutine
 
 subroutine SD_DestroyMisc(MiscData, ErrStat, ErrMsg)
@@ -4760,6 +5057,39 @@ subroutine SD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%UL_0m)) then
       deallocate(MiscData%UL_0m)
    end if
+   if (allocated(MiscData%BucklN)) then
+      deallocate(MiscData%BucklN)
+   end if
+   if (allocated(MiscData%BucklPrevN)) then
+      deallocate(MiscData%BucklPrevN)
+   end if
+   if (allocated(MiscData%BucklPertQ)) then
+      deallocate(MiscData%BucklPertQ)
+   end if
+   if (allocated(MiscData%BucklPertP)) then
+      deallocate(MiscData%BucklPertP)
+   end if
+   if (allocated(MiscData%BucklWarmQ)) then
+      deallocate(MiscData%BucklWarmQ)
+   end if
+   if (allocated(MiscData%BucklWarmP)) then
+      deallocate(MiscData%BucklWarmP)
+   end if
+   if (allocated(MiscData%BucklLastMode)) then
+      deallocate(MiscData%BucklLastMode)
+   end if
+   if (allocated(MiscData%BucklLastP)) then
+      deallocate(MiscData%BucklLastP)
+   end if
+   if (allocated(MiscData%BucklLastShare)) then
+      deallocate(MiscData%BucklLastShare)
+   end if
+   if (allocated(MiscData%BucklMaxMode)) then
+      deallocate(MiscData%BucklMaxMode)
+   end if
+   if (allocated(MiscData%BucklMaxShare)) then
+      deallocate(MiscData%BucklMaxShare)
+   end if
 end subroutine
 
 subroutine SD_PackMisc(RF, Indata)
@@ -4811,6 +5141,32 @@ subroutine SD_PackMisc(RF, Indata)
    call RegPackAlloc(RF, InData%FG)
    call RegPackAlloc(RF, InData%UL_SIM)
    call RegPackAlloc(RF, InData%UL_0m)
+   call RegPackAlloc(RF, InData%BucklN)
+   call RegPackAlloc(RF, InData%BucklPrevN)
+   call RegPack(RF, InData%BucklHasPrevN)
+   call RegPack(RF, InData%BucklInPerturb)
+   call RegPack(RF, InData%BucklConvWarned)
+   call RegPackAlloc(RF, InData%BucklPertQ)
+   call RegPackAlloc(RF, InData%BucklPertP)
+   call RegPackAlloc(RF, InData%BucklWarmQ)
+   call RegPackAlloc(RF, InData%BucklWarmP)
+   call RegPackAlloc(RF, InData%BucklLastMode)
+   call RegPackAlloc(RF, InData%BucklLastP)
+   call RegPackAlloc(RF, InData%BucklLastShare)
+   call RegPackAlloc(RF, InData%BucklMaxMode)
+   call RegPackAlloc(RF, InData%BucklMaxShare)
+   call RegPack(RF, InData%BucklLastT)
+   call RegPack(RF, InData%BucklMaxTime)
+   call RegPack(RF, InData%BucklLastU)
+   call RegPack(RF, InData%BucklLastShr)
+   call RegPack(RF, InData%BucklLastMem)
+   call RegPack(RF, InData%BucklMaxU)
+   call RegPack(RF, InData%BucklMaxMem)
+   call RegPack(RF, InData%BucklMaxShr)
+   call RegPack(RF, InData%BucklHasPending)
+   call RegPack(RF, InData%BucklHasWarm)
+   call RegPack(RF, InData%BucklWarned)
+   call RegPack(RF, InData%BucklUnSum)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -4866,6 +5222,32 @@ subroutine SD_UnPackMisc(RF, OutData)
    call RegUnpackAlloc(RF, OutData%FG); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%UL_SIM); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%UL_0m); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklPrevN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklHasPrevN); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklInPerturb); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklConvWarned); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklPertQ); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklPertP); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklWarmQ); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklWarmP); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklLastMode); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklLastP); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklLastShare); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklMaxMode); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BucklMaxShare); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklLastT); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMaxTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklLastU); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklLastShr); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklLastMem); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMaxU); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMaxMem); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklMaxShr); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklHasPending); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklHasWarm); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklWarned); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%BucklUnSum); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine SD_Input_ExtrapInterp(u, t, u_out, t_out, ErrStat, ErrMsg)

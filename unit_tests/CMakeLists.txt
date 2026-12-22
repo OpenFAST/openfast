@@ -70,6 +70,14 @@ add_executable(beamdyn_utest
 target_link_libraries(beamdyn_utest beamdynlib versioninfolib testdrivelib)
 add_test(NAME beamdyn_utest COMMAND beamdyn_utest)
 
+# SubDyn Unit Tests
+add_executable(subdyn_utest
+  ${PROJECT_SOURCE_DIR}/modules/subdyn/tests/subdyn_utest.F90
+  ${PROJECT_SOURCE_DIR}/modules/subdyn/tests/test_SD_Buckling.F90
+)
+target_link_libraries(subdyn_utest subdynlib versioninfolib testdrivelib)
+add_test(NAME subdyn_utest COMMAND subdyn_utest)
+
 # InflowWind Unit Tests
 add_executable(inflowwind_utest 
   ${PROJECT_SOURCE_DIR}/modules/inflowwind/tests/inflowwind_utest.F90
@@ -135,6 +143,7 @@ add_custom_target(
     nwtc_library_utest 
     versioninfo_utest
     beamdyn_utest 
+    subdyn_utest
     aerodyn_utest 
     inflowwind_utest 
     externalinflow_utest

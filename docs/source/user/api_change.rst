@@ -52,6 +52,8 @@ SED driver                                    10       MirrorRotor          Fals
 MoorDyn                                       \*                            ---------------------- SLIP SUPPORTS ------------------------------------------------
 MoorDyn                                       \*                              ID   Point   Line   Width     K     Zeta    MuS    MuK    VTol      VS    StickDisp
 MoorDyn                                       \*                              (-)   (-)    (-)     (h)    (N/m)    (-)    (-)    (-)    (m/s)    (m/s)     (m)
+SubDyn                                        \*       BucklMod                   0  BucklMod      - Global buckling check {0: none, 1: live global elastic buckling} (switch) [optional line after OutFEMModes; defaults to 0 when omitted]
+SubDyn                                        \*       OutBucklModes              0  OutBucklModes - Output worst-case buckling mode shape {0: no output, 1: JSON output} (switch) [optional line after BucklMod or OutFEMModes; defaults to 0 when omitted]
 ============================================= ======== ==================== ==========================================================================================================================================================================================================================================================================================================
 
 The meaning of the HydroDyn ``WaveDisp`` input has changed, although its valid values (0 and 1) are unchanged.
