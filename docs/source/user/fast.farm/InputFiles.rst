@@ -1206,7 +1206,9 @@ for **Mod_AmbWind** = 2 or 3.
 
 **Partial reading of the low-resolution domain.** With **Mod_AmbWind** =
 4, FAST.Farm reads only the part of each low-resolution plot file that the
-wakes need at that time step. Before each read, it marks the low-resolution
+wakes need at that time step. This is always on for **Mod_AmbWind** = 4;
+there is no input to turn it off, and it is not used for the other ambient
+wind models. Before each read, it marks the low-resolution
 grid chunks that a wake plane reaches and the sampling region around each
 wake plane (in *X* and *Y*, plus one grid cell). The grid cells around each
 wind-velocity output point (**WindVelX**, **WindVelY**, **WindVelZ**) are
@@ -1224,8 +1226,9 @@ usually is) and the wakes do not reach the whole domain, for example early in
 a simulation. The results are the same as reading the full domain. Cells in
 boxes that are not read are set to NaN, so they appear as NaN in the
 low-resolution disturbed wind visualization output (see
-:numref:`FF:Output:Vis`). Whether partial reading is on is reported in the
-summary file.
+:numref:`FF:Output:Vis`). The summary file states that partial reading is on.
+If the precursor wrote the low-resolution domain as a single box, that box is
+read in full at every step, so partial reading is still on but saves nothing.
 
 **Size of the low-resolution chunks and of the AMReX boxes.** Two separate
 partitions of the low-resolution domain in *X* and *Y* are involved, and

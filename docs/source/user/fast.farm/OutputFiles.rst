@@ -38,7 +38,8 @@ various model components; and the name units and order of the outputs
 that have been selected. For AMReX precursor data (**Mod_AmbWind** = 4),
 it also lists the start directory index, the number of low- and
 high-resolution time steps with their first and last directory indices,
-and whether partial reading of the low-resolution domain is on.
+and a line stating that partial reading of the low-resolution domain is on
+(it is always on for **Mod_AmbWind** = 4; see :numref:`FF:AmbWindAMReX`).
 
 .. _FF:Output:Vis:
 
