@@ -3140,7 +3140,9 @@ CONTAINS
       case ('RD')
          if (TRIM(PortName) == 'PORT' .and. Idx >= 1 .and. Idx <= RD%p%NPort) then
             associate (Port => RD%p%Port(Idx), Pos => RD%y%PortMotion(Idx)%Position)
-               Pose = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt(minloc(sum(Pos**2, dim=1), dim=1)))%iBody)
+               ! The distance is computed as the mesh mapping does (CreateMapping_NearestNeighbor), so that both pick the same point
+               Pose = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt( &
+                      minloc(sqrt(Pos(1,:)**2 + Pos(2,:)**2 + Pos(3,:)**2), dim=1)))%iBody)
             end associate
          end if
       case ('SD')
