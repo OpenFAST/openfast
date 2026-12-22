@@ -263,14 +263,6 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
 
    !------ PORT POINTS: one row per node of a port
    call SkipLines(1)
-   if (CurLine <= FileInfo%NumLines) then
-      if (index(FileInfo%Lines(CurLine), 'HDPRPBody') > 0) then
-         call SetErrStat(ErrID_Fatal, 'This input file has the MODULE COUPLING and COUPLING MARKERS tables of an earlier '// &
-                         'RigidDyn version. They are replaced by the PORT POINTS table (PortID BodyID X Y Z); see the '// &
-                         'RigidDyn documentation.', ErrStat, ErrMsg, RoutineName)
-         return
-      end if
-   end if
    call ParseVar(FileInfo, CurLine, 'NPortPt', F%NPortPt, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
    if (CountError('NPortPt', F%NPortPt)) return
    allocate(F%PortPt(5, F%NPortPt))
