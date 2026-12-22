@@ -499,7 +499,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       p_FAST%PlatformPosInit = 0.0_DbKi
       if (RD%p%NPort >= RD_Port_HD) then
          associate (Port => RD%p%Port(RD_Port_HD), Pos => RD%y%PortMotion(RD_Port_HD)%Position)
-            p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt(minloc(sum(Pos**2, dim=1), dim=1)))%iBody)
+            ! The distance is computed as the mesh mapping does (CreateMapping_NearestNeighbor), so that both pick the same point
+            p_FAST%PlatformPosInit = Init%OutData_RD%BodyInitPose(:, RD%p%PortPt(Port%iPt( &
+                                     minloc(sqrt(Pos(1,:)**2 + Pos(2,:)**2 + Pos(3,:)**2), dim=1)))%iBody)
          end associate
       end if
 
