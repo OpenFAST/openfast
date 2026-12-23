@@ -2871,10 +2871,16 @@ CONTAINS
             CALL WrScr(NewLine)
 
             Init%InData_MAP%gravity = p_FAST%Gravity
-            Init%InData_MAP%sea_density = Init%OutData_SeaSt%WaveField%WtrDens
             Init%InData_MAP%file_name = FlexInst(iInst)%File
             Init%InData_MAP%summary_file_name = TRIM(p_FAST%OutFileRoot)//'.MAP.sum'
-            Init%InData_MAP%depth = -Init%OutData_SeaSt%WaveField%WtrDpth
+            ! Water density and depth from SeaState if the model has one, else from the primary input file
+            if (FlexTopo_Count(Module_SeaSt) > 0) then
+               Init%InData_MAP%sea_density = Init%OutData_SeaSt%WaveField%WtrDens
+               Init%InData_MAP%depth = -Init%OutData_SeaSt%WaveField%WtrDpth
+            else
+               Init%InData_MAP%sea_density = p_FAST%WtrDens
+               Init%InData_MAP%depth = -p_FAST%WtrDpth
+            end if
             Init%InData_MAP%Linearize = p_FAST%Linearize
 
             dt_module = p_FAST%DT
@@ -2910,13 +2916,21 @@ CONTAINS
             Init%InData_MD%FarmSize = 0
             Init%InData_MD%TurbineRefPos(:,1) = 0.0_DbKi
             Init%InData_MD%g = p_FAST%Gravity
-            Init%InData_MD%rhoW = Init%OutData_SeaSt%WaveField%WtrDens
-            Init%InData_MD%WtrDepth = Init%OutData_SeaSt%WaveField%WtrDpth
+            ! Water density and depth from SeaState if the model has one, else from the primary input file
+            if (FlexTopo_Count(Module_SeaSt) > 0) then
+               Init%InData_MD%rhoW = Init%OutData_SeaSt%WaveField%WtrDens
+               Init%InData_MD%WtrDepth = Init%OutData_SeaSt%WaveField%WtrDpth
+            else
+               Init%InData_MD%rhoW = p_FAST%WtrDens
+               Init%InData_MD%WtrDepth = p_FAST%WtrDpth
+            end if
             Init%InData_MD%Tmax = p_FAST%TMax
             Init%InData_MD%Linearize = p_FAST%Linearize
             if (p_FAST%WrVTK /= VTK_None) Init%InData_MD%VisMeshes = .true.
 
-            Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
+            ! Without SeaState MoorDyn has no wave field; its water-kinematics options that need one stop with a message
+            nullify(Init%InData_MD%WaveField)
+            if (FlexTopo_Count(Module_SeaSt) > 0) Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
 
             ! RigidDyn hands over the initial motion of the port that drives the coupled objects
             if (Found) then
@@ -2936,51 +2950,6 @@ CONTAINS
 
             CALL MV_AddModule(m_Glue%ModData, Module_MD, 'MD', 1, dt_module, p_FAST%DT, &
                               Init%OutData_MD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
-            if (Failed()) return
-
-         !-------------------------------------------------------------------------
-         case (Module_FEAM)
-
-            Init%InData_FEAM%InputFile = FlexInst(iInst)%File
-            Init%InData_FEAM%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_FEAM))
-
-            call FlexTopo_ConnSrc('FEAM1.FAIRLEADS', Src, Found)
-            Pose6 = 0.0_DbKi
-            if (Found) then
-               call FlexTopo_SrcPose6(Src, Pose6); if (Failed()) return
-            end if
-            Init%InData_FEAM%PtfmInit = Pose6
-            Init%InData_FEAM%NStepWave = 1
-            Init%InData_FEAM%gravity = p_FAST%Gravity
-            Init%InData_FEAM%WtrDens = Init%OutData_SeaSt%WaveField%WtrDens
-
-            dt_module = p_FAST%DT
-            CALL FEAM_Init(Init%InData_FEAM, FEAM%Input(INPUT_CURR), FEAM%p, &
-                           FEAM%x(STATE_CURR), FEAM%xd(STATE_CURR), FEAM%z(STATE_CURR), &
-                           FEAM%OtherSt(STATE_CURR), FEAM%y, FEAM%m, dt_module, &
-                           Init%OutData_FEAM, ErrStat2, ErrMsg2)
-            if (Failed()) return
-
-            CALL MV_AddModule(m_Glue%ModData, Module_FEAM, 'FEAM', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_FEAM%Vars, .false., ErrStat2, ErrMsg2)
-            if (Failed()) return
-
-         !-------------------------------------------------------------------------
-         case (Module_Orca)
-
-            Init%InData_Orca%InputFile = FlexInst(iInst)%File
-            Init%InData_Orca%RootName = p_FAST%OutFileRoot
-            Init%InData_Orca%TMax = p_FAST%TMax
-
-            dt_module = p_FAST%DT
-            CALL Orca_Init(Init%InData_Orca, Orca%Input(INPUT_CURR), Orca%p, &
-                           Orca%x(STATE_CURR), Orca%xd(STATE_CURR), &
-                           Orca%z(STATE_CURR), Orca%OtherSt(STATE_CURR), &
-                           Orca%y, Orca%m, dt_module, Init%OutData_Orca, ErrStat2, ErrMsg2 )
-            if (Failed()) return
-
-            CALL MV_AddModule(m_Glue%ModData, Module_Orca, 'Orca', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_Orca%Vars, .false., ErrStat2, ErrMsg2)
             if (Failed()) return
 
          !-------------------------------------------------------------------------
@@ -3584,96 +3553,13 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    IF ( p%n_ChkptTime < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'ChkptTime must be greater than 0 seconds.', ErrStat, ErrMsg, RoutineName )
    IF ( p%KMax        < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'KMax must be greater than 0.', ErrStat, ErrMsg, RoutineName )
 
-   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), 3 (Simplified-ElastoDyn), or 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompAero    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompAero must be 0 (None), 1 (AeroDisk), 2 (AeroDyn), or 3 (ExtLoads).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompServo   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompServo must be 0 (None) or 1 (ServoDyn).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompSeaSt   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSeaSt must be 0 (None) or 1 (SeaState).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompHydro   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompHydro must be 0 (None) or 1 (HydroDyn).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompSub     == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSub must be 0 (None), 1 (SubDyn), or 2 (ExtPtfm_MCKF).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompMooring == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompMooring must be 0 (None), 1 (MAP), 2 (FEAMooring), 3 (MoorDyn), or 4 (OrcaFlex).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompIce     == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompIce must be 0 (None) or 1 (IceFloe).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompSoil    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSoil must be 0 (None) or 1 (coupled to SubDyn).', ErrStat, ErrMsg, RoutineName )
-
-      ! NOTE: If future modules consume SeaState data, then their checks should be added to this routine. 12/1/21 GJH
-   if (p%CompHydro == Module_HD .and. p%CompSeaSt == Module_None) then
-      CALL SetErrStat( ErrID_Fatal, 'SeaState must be used when HydroDyn is used. Set CompSeaSt = 1 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   ! Rules on which modules can be used together. The Standard format assumes the wind-turbine topology. In the free-form
+   ! format the connection table defines the topology, so only what a module or a feature itself needs is checked.
+   if (InputFormat == InputFormat_FreeForm) then
+      call FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
+   else
+      call ValidateModules_Standard(p, ErrStat, ErrMsg)
    end if
-
-   IF (p%CompSoil == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSoil must be 0 (None) or 1 (coupled to SubDyn).', ErrStat, ErrMsg, RoutineName )
-   IF (p%CompHydro /= Module_HD) THEN
-      IF (p%CompMooring == Module_MAP) THEN
-         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when MAP is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ELSEIF (p%CompMooring == Module_FEAM) THEN
-         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when FEAMooring is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ELSEIF (p%CompMooring == Module_MD) THEN
-         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when MoorDyn is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      END IF
-   ELSE
-      IF (p%CompMooring == Module_Orca) CALL SetErrStat( ErrID_Fatal, 'HydroDyn cannot be used if OrcaFlex is used. Set CompHydro = 0 or CompMooring < 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! IF (p%CompSub == Module_ExtPtfm) CALL SetErrStat( ErrID_Fatal, 'HydroDyn cannot be used if ExtPtfm_MCKF is used. Set CompHydro = 0 or CompSub < 2 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-   END IF
-
-   ! SED cannot be used with certain modules
-   if (p%CompElast == Module_SED) then
-      if (p%CompSub == Module_SD)         call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with SubDyn.  Set CompSub == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      if (p%CompHydro == Module_HD)       call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with HydroDyn.  Set CompHydro == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      if (p%CompMooring /= Module_None)   call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with any mooring modules.  Set CompMooring == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      if (p%MHK == 1 .or. p%MHK == 2)     call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with an MHK turbine. Set MHK == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-   endif
-
-   ! A turbine without a rotor is only possible with RigidDyn
-   if (p%NRotors == 0 .and. p%CompElast /= Module_RD) call SetErrStat( ErrID_Fatal, 'NRotors == 0 requires CompElast == 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
-
-   ! RigidDyn replaces the turbine structure with rigid bodies: no rotor, tower, or substructure
-   if (p%CompElast == Module_RD) then
-      ! AeroDyn/AeroDisk/ExtLoads attach to the ED rotor, nacelle and tower meshes; RD has none (the RD AeroDisk coupling mesh exists but is not mapped yet)
-      if (p%CompAero /= Module_None)      call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an aerodynamics module.  Set CompAero == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! ServoDyn controls and StCs act on ED rotor, nacelle, tower and platform quantities
-      if (p%CompServo /= Module_None)     call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ServoDyn.  Set CompServo == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! SubDyn/ExtPtfm connect to the ED platform reference point; RD bodies already model the platform
-      if (p%CompSub /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with SubDyn or ExtPtfm.  Set CompSub == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! IceFloe/IceDyn require SubDyn, which is rejected above
-      if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! MAP++, FEAMooring and OrcaFlex take one platform pose (ED PlatformPtMesh); only MoorDyn maps to RD's coupling points
-      if (p%CompMooring /= Module_None .and. p%CompMooring /= Module_MD) &
-                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) can only be used with MoorDyn.  Set CompMooring == 0 or 3, or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! ExtInfw exchanges velocities at the ED/AD rotor and tower points with an external CFD code
-      if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! RD has no rotor, so no rotor-indexed module instances (ED, BD, AD, SrvD) should be set up
-      if (p%NRotors /= 0)                 call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) has no rotor.  Set NRotors == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! MHK options (rotor buoyancy, cavitation check, submerged rotor inflow) assume an ED/AD rotor
-      if (p%MHK /= MHK_None)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an MHK turbine.  Set MHK == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! FAST.Farm needs the hub position and rotor-disk quantities from ED/AD
-      if (p%FarmIntegration)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName )
-      ! CalcSteady trims rotor speed and blade pitch using ED rotor states
-      if (p%CalcSteady)                   call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with CalcSteady.  Set CalcSteady == False or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      ! The old VTK writer reads the ED input meshes directly
-      if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
-                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with the old VTK format.  Set VTK_type /= 4 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-   endif
-   IF (p%CompMooring == Module_Orca .and. p%CompSub /= Module_None) CALL SetErrStat( ErrID_Fatal, 'SubDyn and ExtPtfm cannot be used if OrcaFlex is used. Set CompSub = 0 or CompMooring < 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-
-
-   IF (p%CompIce == Module_IceF) THEN
-      IF (p%CompSub   /= Module_SD) CALL SetErrStat( ErrID_Fatal, 'SubDyn must be used when IceFloe is used. Set CompSub = 1 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      IF (p%CompHydro /= Module_HD) CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when IceFloe is used. Set CompHydro > 0 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-   ELSEIF (p%CompIce == Module_IceD) THEN
-      IF (p%CompSub   /= Module_SD) CALL SetErrStat( ErrID_Fatal, 'SubDyn must be used when IceDyn is used. Set CompSub = 1 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-      IF (p%CompHydro /= Module_HD) CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when IceDyn is used. Set CompHydro > 0 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-   END IF
-
-   IF (p%CompElast == Module_BD .and. p%CompAero == Module_ADsk) CALL SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used when BeamDyn is used. Change CompAero or CompElast in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-
-   IF ((p%CompSoil == Module_SlD) .and. (p%CompSub /= Module_SD)) CALL SetErrStat( ErrID_Fatal, 'SoilDyn cannot be used without SubDyn.  Change CompSub or CompSoil in the FAST input file.', ErrStat, ErrMsg, RoutineName )
-
-   ! No method at the moment for getting disk average velocity from ExtInfw
-   if (p%CompAero == Module_ADsk .and. p%CompInflow == MODULE_ExtInfw) call SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used with ExtInflow or the library interface', ErrStat, ErrMsg, RoutineName ) 
-
-   if ((p%CompAero == Module_ExtLd) .and. (p%CompInflow /= Module_IfW) ) call SetErrStat(ErrID_Fatal, 'Inflow module must be used when ExtLoads is used. Change CompAero or CompInflow in the OpenFAST input file.', ErrStat, ErrMsg, RoutineName)
-
-   IF (p%CompAero == Module_ADsk .and. p%MHK /= MHK_None) CALL SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used with an MHK turbine. Change CompAero or MHK in the FAST input file.', ErrStat, ErrMsg, RoutineName )
 
    IF (p%MHK /= MHK_None .and. p%MHK /= MHK_FixedBottom .and. p%MHK /= MHK_Floating) CALL SetErrStat( ErrID_Fatal, 'MHK switch is invalid. Set MHK to 0, 1, or 2 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
 
@@ -3692,15 +3578,6 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    IF ( p%NumCrctn < 0_IntKi ) THEN
       CALL SetErrStat( ErrID_Fatal, 'NumCrctn must be 0 or greater.', ErrStat, ErrMsg, RoutineName )
    END IF
-
-   if (p%NRotors > 1) then
-      if (p%CompSub /= Module_SD) then
-         call SetErrStat(ErrID_Fatal, 'SubDyn must be used when multiple rotors are present. Set CompSub = 1 in the FAST input file.', ErrStat, ErrMsg, RoutineName)
-      end if
-      if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_None .and. p%CompAero /= Module_AD) then
-         call SetErrStat(ErrID_Fatal, 'CompAero must be 0 (None) or 2 (AeroDyn) when multiple rotors are present.', ErrStat, ErrMsg, RoutineName)
-      end if
-   end if
 
    if ( p%WrVTK == VTK_Unknown ) then
       call SetErrStat(ErrID_Fatal, 'WrVTK must be 0 (none), 1 (initialization only), 2 (animation), or 3 (mode shapes).', ErrStat, ErrMsg, RoutineName)
@@ -3813,6 +3690,170 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    end if
 
 END SUBROUTINE ValidateInputData
+
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> This routine holds the rules of the Standard input format on which modules can be used together. The rules are those
+!! of ValidateInputData, moved here without change; errors are reported under that routine's name.
+SUBROUTINE ValidateModules_Standard(p, ErrStat, ErrMsg)
+
+   TYPE(FAST_ParameterType), INTENT(IN   )         :: p                 !< The parameter data for the FAST (glue-code) simulation
+   INTEGER(IntKi),           INTENT(INOUT)         :: ErrStat           !< Error status
+   CHARACTER(*),             INTENT(INOUT)         :: ErrMsg            !< Error message
+
+   CHARACTER(*), PARAMETER                         :: RoutineName='ValidateInputData'
+
+   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), 3 (Simplified-ElastoDyn), or 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompAero    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompAero must be 0 (None), 1 (AeroDisk), 2 (AeroDyn), or 3 (ExtLoads).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompServo   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompServo must be 0 (None) or 1 (ServoDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompSeaSt   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSeaSt must be 0 (None) or 1 (SeaState).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompHydro   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompHydro must be 0 (None) or 1 (HydroDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompSub     == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSub must be 0 (None), 1 (SubDyn), or 2 (ExtPtfm_MCKF).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompMooring == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompMooring must be 0 (None), 1 (MAP), 2 (FEAMooring), 3 (MoorDyn), or 4 (OrcaFlex).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompIce     == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompIce must be 0 (None) or 1 (IceFloe).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompSoil    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSoil must be 0 (None) or 1 (coupled to SubDyn).', ErrStat, ErrMsg, RoutineName )
+
+      ! NOTE: If future modules consume SeaState data, then their checks should be added to this routine. 12/1/21 GJH
+   if (p%CompHydro == Module_HD .and. p%CompSeaSt == Module_None) then
+      CALL SetErrStat( ErrID_Fatal, 'SeaState must be used when HydroDyn is used. Set CompSeaSt = 1 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   end if
+
+   IF (p%CompSoil == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSoil must be 0 (None) or 1 (coupled to SubDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompHydro /= Module_HD) THEN
+      IF (p%CompMooring == Module_MAP) THEN
+         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when MAP is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ELSEIF (p%CompMooring == Module_FEAM) THEN
+         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when FEAMooring is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ELSEIF (p%CompMooring == Module_MD) THEN
+         CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when MoorDyn is used. Set CompHydro > 0 or CompMooring = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      END IF
+   ELSE
+      IF (p%CompMooring == Module_Orca) CALL SetErrStat( ErrID_Fatal, 'HydroDyn cannot be used if OrcaFlex is used. Set CompHydro = 0 or CompMooring < 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! IF (p%CompSub == Module_ExtPtfm) CALL SetErrStat( ErrID_Fatal, 'HydroDyn cannot be used if ExtPtfm_MCKF is used. Set CompHydro = 0 or CompSub < 2 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   END IF
+
+   ! SED cannot be used with certain modules
+   if (p%CompElast == Module_SED) then
+      if (p%CompSub == Module_SD)         call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with SubDyn.  Set CompSub == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      if (p%CompHydro == Module_HD)       call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with HydroDyn.  Set CompHydro == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      if (p%CompMooring /= Module_None)   call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with any mooring modules.  Set CompMooring == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      if (p%MHK == 1 .or. p%MHK == 2)     call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with an MHK turbine. Set MHK == 0 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'Simplified-ElastoDyn (SED) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 3 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   endif
+
+   ! A turbine without a rotor is only possible with RigidDyn
+   if (p%NRotors == 0 .and. p%CompElast /= Module_RD) call SetErrStat( ErrID_Fatal, 'NRotors == 0 requires CompElast == 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
+
+   ! RigidDyn replaces the turbine structure with rigid bodies: no rotor, tower, or substructure
+   if (p%CompElast == Module_RD) then
+      ! AeroDyn/AeroDisk/ExtLoads attach to the ED rotor, nacelle and tower meshes; RD has none (the RD AeroDisk coupling mesh exists but is not mapped yet)
+      if (p%CompAero /= Module_None)      call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an aerodynamics module.  Set CompAero == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! ServoDyn controls and StCs act on ED rotor, nacelle, tower and platform quantities
+      if (p%CompServo /= Module_None)     call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ServoDyn.  Set CompServo == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! SubDyn/ExtPtfm connect to the ED platform reference point; RD bodies already model the platform
+      if (p%CompSub /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with SubDyn or ExtPtfm.  Set CompSub == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! IceFloe/IceDyn require SubDyn, which is rejected above
+      if (p%CompIce /= Module_None)       call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with any ice modules.  Set CompIce == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! MAP++, FEAMooring and OrcaFlex take one platform pose (ED PlatformPtMesh); only MoorDyn maps to RD's coupling points
+      if (p%CompMooring /= Module_None .and. p%CompMooring /= Module_MD) &
+                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) can only be used with MoorDyn.  Set CompMooring == 0 or 3, or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! ExtInfw exchanges velocities at the ED/AD rotor and tower points with an external CFD code
+      if (p%CompInflow == Module_ExtInfw) call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with ExtInfw.  Set CompInflow /= 2 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! RD has no rotor, so no rotor-indexed module instances (ED, BD, AD, SrvD) should be set up
+      if (p%NRotors /= 0)                 call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) has no rotor.  Set NRotors == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! MHK options (rotor buoyancy, cavitation check, submerged rotor inflow) assume an ED/AD rotor
+      if (p%MHK /= MHK_None)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with an MHK turbine.  Set MHK == 0 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! FAST.Farm needs the hub position and rotor-disk quantities from ED/AD
+      if (p%FarmIntegration)              call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName )
+      ! CalcSteady trims rotor speed and blade pitch using ED rotor states
+      if (p%CalcSteady)                   call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with CalcSteady.  Set CalcSteady == False or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      ! The old VTK writer reads the ED input meshes directly
+      if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
+                                          call SetErrStat( ErrID_Fatal, 'RigidDyn (RD) cannot be used with the old VTK format.  Set VTK_type /= 4 or CompElast /= 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   endif
+   IF (p%CompMooring == Module_Orca .and. p%CompSub /= Module_None) CALL SetErrStat( ErrID_Fatal, 'SubDyn and ExtPtfm cannot be used if OrcaFlex is used. Set CompSub = 0 or CompMooring < 4 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+
+
+   IF (p%CompIce == Module_IceF) THEN
+      IF (p%CompSub   /= Module_SD) CALL SetErrStat( ErrID_Fatal, 'SubDyn must be used when IceFloe is used. Set CompSub = 1 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      IF (p%CompHydro /= Module_HD) CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when IceFloe is used. Set CompHydro > 0 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   ELSEIF (p%CompIce == Module_IceD) THEN
+      IF (p%CompSub   /= Module_SD) CALL SetErrStat( ErrID_Fatal, 'SubDyn must be used when IceDyn is used. Set CompSub = 1 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+      IF (p%CompHydro /= Module_HD) CALL SetErrStat( ErrID_Fatal, 'HydroDyn must be used when IceDyn is used. Set CompHydro > 0 or CompIce = 0 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+   END IF
+
+   IF (p%CompElast == Module_BD .and. p%CompAero == Module_ADsk) CALL SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used when BeamDyn is used. Change CompAero or CompElast in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+
+   IF ((p%CompSoil == Module_SlD) .and. (p%CompSub /= Module_SD)) CALL SetErrStat( ErrID_Fatal, 'SoilDyn cannot be used without SubDyn.  Change CompSub or CompSoil in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+
+   ! No method at the moment for getting disk average velocity from ExtInfw
+   if (p%CompAero == Module_ADsk .and. p%CompInflow == MODULE_ExtInfw) call SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used with ExtInflow or the library interface', ErrStat, ErrMsg, RoutineName ) 
+
+   if ((p%CompAero == Module_ExtLd) .and. (p%CompInflow /= Module_IfW) ) call SetErrStat(ErrID_Fatal, 'Inflow module must be used when ExtLoads is used. Change CompAero or CompInflow in the OpenFAST input file.', ErrStat, ErrMsg, RoutineName)
+
+   IF (p%CompAero == Module_ADsk .and. p%MHK /= MHK_None) CALL SetErrStat( ErrID_Fatal, 'AeroDisk cannot be used with an MHK turbine. Change CompAero or MHK in the FAST input file.', ErrStat, ErrMsg, RoutineName )
+
+   if (p%NRotors > 1) then
+      if (p%CompSub /= Module_SD) then
+         call SetErrStat(ErrID_Fatal, 'SubDyn must be used when multiple rotors are present. Set CompSub = 1 in the FAST input file.', ErrStat, ErrMsg, RoutineName)
+      end if
+      if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_None .and. p%CompAero /= Module_AD) then
+         call SetErrStat(ErrID_Fatal, 'CompAero must be 0 (None) or 2 (AeroDyn) when multiple rotors are present.', ErrStat, ErrMsg, RoutineName)
+      end if
+   end if
+
+END SUBROUTINE ValidateModules_Standard
+!----------------------------------------------------------------------------------------------------------------------------------
+!> This routine holds the rules of the free-form input format on which modules can be used together. The connection table
+!! defines the topology, so the rules of the Standard format that assume the wind-turbine topology (ValidateModules_Standard)
+!! do not apply. Only what a module or a feature itself needs is checked; a module instance that nothing is connected to
+!! is an independent part of the model.
+SUBROUTINE FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
+
+   TYPE(FAST_ParameterType), INTENT(IN   )         :: p                 !< The parameter data for the FAST (glue-code) simulation
+   INTEGER(IntKi),           INTENT(INOUT)         :: ErrStat           !< Error status
+   CHARACTER(*),             INTENT(INOUT)         :: ErrMsg            !< Error message
+
+   LOGICAL                                         :: HasRotor          ! The model has an ElastoDyn or Simplified-ElastoDyn instance
+   CHARACTER(*), PARAMETER                         :: RoutineName='FlexTopo_ValidateModules'
+
+   HasRotor = FlexTopo_Count(Module_ED) + FlexTopo_Count(Module_SED) > 0
+
+   ! Module types that the free-form format does not support
+   if (FlexTopo_Count(Module_FEAM) > 0) call SetErrStat(ErrID_Fatal, 'FEAMooring is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_Orca) > 0) call SetErrStat(ErrID_Fatal, 'OrcaFlex is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
+
+   ! A model needs a structural module that defines its own motion
+   if (.not. HasRotor .and. FlexTopo_Count(Module_RD) == 0) &
+      call SetErrStat(ErrID_Fatal, 'The module table needs at least one ElastoDyn, Simplified-ElastoDyn or RigidDyn instance.', ErrStat, ErrMsg, RoutineName)
+
+   ! Modules that take data from another module at initialization
+   if (FlexTopo_Count(Module_SeaSt) == 0) then
+      if (FlexTopo_Count(Module_HD)   > 0) call SetErrStat(ErrID_Fatal, 'HydroDyn needs a SeaState instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (FlexTopo_Count(Module_IceF) > 0) call SetErrStat(ErrID_Fatal, 'IceFloe needs a SeaState instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (FlexTopo_Count(Module_IceD) > 0) call SetErrStat(ErrID_Fatal, 'IceDyn needs a SeaState instance in the module table.', ErrStat, ErrMsg, RoutineName)
+   end if
+   if (FlexTopo_Count(Module_SlD) > 0 .and. FlexTopo_Count(Module_SD) == 0) &
+      call SetErrStat(ErrID_Fatal, 'SoilDyn needs a SubDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+
+   ! Features that use the rotor of an ElastoDyn or Simplified-ElastoDyn instance
+   if (.not. HasRotor) then
+      if (p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'An MHK turbine (MHK /= 0) needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (p%CalcSteady)      call SetErrStat(ErrID_Fatal, 'CalcSteady needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
+                             call SetErrStat(ErrID_Fatal, 'The old VTK format needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+   end if
+
+   ! Limits of single modules
+   if (FlexTopo_Count(Module_SED)  > 0 .and. p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'Simplified-ElastoDyn cannot be used with an MHK turbine (MHK /= 0).', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_ADsk) > 0 .and. p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'AeroDisk cannot be used with an MHK turbine (MHK /= 0).', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_ADsk) > 0 .and. p%NRotors > 1)     call SetErrStat(ErrID_Fatal, 'AeroDisk cannot be used with more than one ElastoDyn instance.', ErrStat, ErrMsg, RoutineName)
+
+   ! FAST.Farm reads the hub and rotor-disk quantities of the Standard wind-turbine topology
+   if (p%FarmIntegration) call SetErrStat(ErrID_Fatal, 'The free-form input format cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName)
+
+END SUBROUTINE FlexTopo_ValidateModules
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine initializes the output for the glue code, including writing the header for the primary output file.
 SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
