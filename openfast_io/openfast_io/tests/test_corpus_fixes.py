@@ -200,43 +200,13 @@ def test_fst_lintimes_zero_count_placeholder_still_truncates_to_empty(tmp_path):
     case is not itself a bug (it was never in the 10 reported failures,
     and must keep behaving exactly as before the fix).
     """
-    import tempfile
+    with open(osp.join(FST_MAIN_FIXTURE_DIR, FST_MAIN_FIXTURE_NAME)) as f:
+        text = f.read()
+    text = text.replace("36   NLinTimes", " 0   NLinTimes").replace("30,         60    LinTimes", "0   LinTimes")
+    (tmp_path / "zero.fst").write_text(text)
 
-    fst_text = (
-        "------- OpenFAST EXAMPLE INPUT FILE -------------------------------------------\n"
-        "minimal LinTimes=0-placeholder fixture\n"
-        "---------------------- LINEARIZATION -------------------------------------------\n"
-        "true          Linearize       - flag\n"
-        "false         CalcSteady      - flag\n"
-        "          1   TrimCase        - -\n"
-        "     0.0001   TrimTol         - -\n"
-        "      0.001   TrimGain        - -\n"
-        "          0   Twr_Kdmp        - -\n"
-        "          0   Bld_Kdmp        - -\n"
-        "          0   NLinTimes       - -\n"
-        "          0   LinTimes        - List of times at which to linearize (s)\n"
-    )
-    with tempfile.TemporaryDirectory() as d:
-        fst_path = osp.join(d, "mini.fst")
-        with open(fst_path, "w") as f:
-            f.write(fst_text)
-
-        fst_vt = {"Fst": {}, "outlist": {}}
-        f = open(fst_path)
-        f.readline()
-        f.readline()
-        f.readline()
-        from openfast_io.parsing import float_read, read_array
-        fst_vt["Fst"]["Linearize"] = f.readline().split()[0]
-        fst_vt["Fst"]["CalcSteady"] = f.readline().split()[0]
-        fst_vt["Fst"]["TrimCase"] = f.readline().split()[0]
-        fst_vt["Fst"]["TrimTol"] = f.readline().split()[0]
-        fst_vt["Fst"]["TrimGain"] = f.readline().split()[0]
-        fst_vt["Fst"]["Twr_Kdmp"] = f.readline().split()[0]
-        fst_vt["Fst"]["Bld_Kdmp"] = f.readline().split()[0]
-        fst_vt["Fst"]["NLinTimes"] = int(f.readline().split()[0])
-        fst_vt["Fst"]["LinTimes"] = read_array(f, None, split_val="LinTimes", array_type=float)[: fst_vt["Fst"]["NLinTimes"]]
-        f.close()
+    fst_vt = {"Fst": {}, "outlist": {}}
+    read_MainInput(fst_vt, FAST_directory=str(tmp_path), FAST_InputFile="zero.fst")
 
     assert fst_vt["Fst"]["NLinTimes"] == 0
     assert fst_vt["Fst"]["LinTimes"] == []
