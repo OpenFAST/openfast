@@ -115,7 +115,7 @@ Modules that appear in the linearization variable ordering (set in
 ``ModGlue_Init``) are:
 
 InflowWind → SeaState → ServoDyn → ElastoDyn → BeamDyn → AeroDyn →
-HydroDyn → SubDyn → MAP++ → MoorDyn
+HydroDyn → SubDyn → ExtPtfm → MAP++ → MoorDyn
 
 A module that is not in this ordered list causes a fatal error if
 ``Linearize=True``.

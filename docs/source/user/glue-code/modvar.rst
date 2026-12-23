@@ -80,6 +80,10 @@ Holds all variables for one module, partitioned into three groups:
      TYPE(ModVarType), ALLOCATABLE :: y(:)   ! Outputs
    END TYPE ModVarsType
 
+Discrete states, constraint states, miscellaneous variables, and parameters
+are not included in ``ModVarsType`` because the glue code never manipulates
+them directly; they are managed internally by each module.
+
 ``ModDataType``
 ~~~~~~~~~~~~~~~
 
@@ -168,9 +172,9 @@ Used in the ``Field`` member of ``ModVarType`` and in ``MV_AddMeshVar``'s
    * - Constant
      - Meaning
    * - ``FieldForce``
-     - Nodal force (3 components per node, N)
+     - Nodal force (N)
    * - ``FieldMoment``
-     - Nodal moment (3 components per node, N·m)
+     - Nodal moment (N·m)
    * - ``FieldTransDisp``
      - Translational displacement (m)
    * - ``FieldOrientation``
@@ -446,6 +450,11 @@ unit-quaternion parameterization is used:
 .. math::
 
    \mathbf{q}_p = [q_1, q_2, q_3] \quad \text{where } q_0 = \sqrt{1 - q_1^2 - q_2^2 - q_3^2}
+
+Because :math:`[q_0, q_1, q_2, q_3]` is a unit quaternion
+(:math:`q_0^2 + q_1^2 + q_2^2 + q_3^2 = 1`) and :math:`q_0` is taken as the
+non-negative root, the components are bounded by :math:`0 \le q_0 \le 1` and
+:math:`-1 \le q_1, q_2, q_3 \le 1`.
 
 This parameterization avoids the redundancy in a full DCM and enables
 straightforward finite-differencing via quaternion composition

@@ -232,6 +232,12 @@ its coupling category flags are the combination of the arrays it is in:
      - SED, ElastoDyn, BeamDyn, SubDyn, ExtPtfm, InflowWind, ExtLoads
        (Step 0 initialisation only)
 
+``iModInit`` is used only at the initial time, in ``FAST_SolverStep0``.  Before
+the first full input-output solve, each module in this list gets an input solve
+and a ``CalcOutput``, in the order listed.  Running the structural and inflow
+modules first, in this order, makes the outputs that ServoDyn's inputs depend on
+available at the initial time.
+
 ``iModOpt2`` intentionally includes the tight-coupling modules (and the
 structural modules that are Option 1 when ``ModCoupling = 1``).  In the
 Option 2 step, every module in ``iModOpt2`` gets an input solve and a
