@@ -243,6 +243,13 @@ CONTAINS
       m%PtfmInit = InitInp%PtfmInit(:,1)   ! is this copying necssary in case this is an individual instance in FAST.Farm?
 
       ! Check if this MoorDyn instance is being run from FAST.Farm (indicated by FarmSize > 0)
+      !
+      ! NOTE: p%nTurbines is the number of coupling meshes (u%CoupledKinematics, y%CoupledLoads) and is reused for two
+      ! applications. With FAST.Farm (p%FarmMode) it is the number of turbines. Otherwise it is the number of ports,
+      ! i.e., the highest N among the Port<N> attachments of the input file (1 if there are none). The same holds for
+      ! everything indexed by it (iTurb loops, p%nCpldBodies, p%nCpldRods, p%nCpldPoints, m%Cpld*Is). The variable may
+      ! be renamed later to something that fits both applications. Use p%FarmMode, not p%nTurbines > 1, to test for
+      ! FAST.Farm.
       p%FarmMode = InitInp%FarmSize > 0
       if (p%FarmMode) then
          CALL WrScr('   >>> MoorDyn is running in array mode <<< ')
