@@ -18,8 +18,13 @@ on:
 
   pull_request:
     types: [opened, synchronize, reopened] #labeled, assigned]
-    # Pull request event triggers are unrelated to paths
-    # paths-ignore:
+    # Skip PRs that only change these paths (evaluated over the whole PR diff)
+    paths-ignore:
+      - 'LICENSE'
+      - 'README.rst'
+      - 'docs/**'
+      - 'share/**'
+      - 'vs-build/**'
 
 env:
   FORTRAN_COMPILER: gfortran-14
