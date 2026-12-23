@@ -89,19 +89,42 @@ and also Option 1 when structural controllers are present.
 Time-stepping loop (overview)
 ------------------------------
 
-Each call to ``FAST_SolverStep`` follows this sequence:
+Each time step advances the solution from :math:`t_n` to :math:`t_{n+1}`
+following the tight-coupling algorithm:
 
-1. **Prediction and correction passes** (outer loop) – one prediction pass
-   followed by ``NumCrctn`` correction passes.  The prediction pass predicts
-   the states of the tight-coupling modules from the current step; a
-   correction pass keeps the converged states and inputs of the previous pass.
-2. **Option 2** – input solve + state update + ``CalcOutput`` for loosely coupled modules.
-3. **Option 1** – input solve + state update for semi-implicit modules.
-4. **TC input solve** – gather inputs for the tight-coupling modules.
-5. **Convergence iterations** (inner loop) – Newton-Raphson updates of TC
-   states and inputs until the update norm falls below ``ConvTol`` or the
-   iteration limit is reached.
-6. **Post-solve input solves** – ServoDyn, ExternalInflow.
+1. **Extrapolate inputs** of all modules to :math:`t_{n+1}`
+   (``FAST_ExtrapInterp``, called before ``FAST_SolverStep``).
+2. **Predict tight-coupling states** – use the generalized-alpha (Newmark)
+   predictor to predict the states and algorithmic accelerations of the
+   tight-coupling modules at :math:`t_{n+1}` (see :ref:`glue-code-solver`).
+3. **Advance loosely coupled modules and solve explicit IO** at
+   :math:`t_{n+1}`, in module order:
+
+   a. Option 2 modules – input solve, state update (except tight-coupling
+      modules), and ``CalcOutput``.  Tight-coupling module outputs are
+      calculated from the predicted states.
+   b. Option 1 modules – input solve, and state update unless already
+      advanced in step 3a.
+   c. Tight-coupling modules – input solve.
+
+4. **Newton iteration** at :math:`t_{n+1}` (inner loop, at most
+   ``MaxConvIter`` iterations) to jointly:
+
+   a. calculate the outputs of the tight-coupling and Option 1 modules,
+   b. correct the states and algorithmic accelerations of the tight-coupling
+      modules from the acceleration increments, and
+   c. correct the inputs of the tight-coupling and Option 1 modules from the
+      input increments,
+
+   until the update norm falls below ``ConvTol``.
+5. **Solve remaining explicit IO** – post-solve input solves for ServoDyn and
+   ExternalInflow.
+6. **Correct the** :math:`t_{n+1}` **solution** – repeat from step 3
+   ``NumCrctn`` times, keeping the converged states and inputs of the previous
+   pass.  With ``ModCoupling = 3``, a convergence failure with an out-of-date
+   Jacobian instead restarts the step from step 2 with a new Jacobian.
+7. **Advance time** to :math:`t_{n+1}` – the predicted states become the
+   current states (``FAST_AdvanceToNextTimeStep_T``).
 
 Module registration and variable ordering are described in detail in
 :ref:`glue-code-modvar`.  How the per-module variables are assembled into
