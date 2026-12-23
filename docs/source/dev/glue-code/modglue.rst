@@ -168,24 +168,40 @@ found; a load mesh mapping also needs its displacement variables.
 ``dUdy``, and by the AeroMap solver to limit its input solves to the
 mappings between its own modules.
 
-The ``iLoc`` index range
--------------------------
+The ``iLoc`` and ``iGlu`` index ranges
+--------------------------------------
 
-After ``ModGlue_CombineModules`` returns, each variable in
-``ModGlue%Vars%x / %u / %y`` carries an ``iLoc(1:2)`` range that locates it
-inside the *glue-level* data vectors.  Specifically, for a variable at position
-*k* in ``ModGlue%Vars%x``:
+Each ``ModVarType`` carries two index ranges, ``iLoc(1:2)`` and ``iGlu(1:2)``,
+whose meaning depends on which array the descriptor is in:
 
-* ``iLoc(1)`` – index of its first scalar value in a length-``Vars%Nx`` array.
-* ``iLoc(2)`` – index of its last scalar value.
+.. list-table::
+   :header-rows: 1
+   :widths: 30 35 35
 
-This is the *glue-local* index after filtration; the corresponding
-per-module position is still available through the variable's ``iGlu`` range
-(set earlier by ``FAST_SolverInit → CalcVarGlobalIndices``).
-The ``iLoc / iGlu`` separation means the same variable descriptor can live
-simultaneously in the per-module ``ModData`` view, the solver ``m%Mod``
-view, and the linearization ``m%ModGlue`` view with consistent, non-overlapping
-index ranges in each context.
+   * - Descriptor in
+     - ``iLoc``
+     - ``iGlu``
+   * - A module's own ``ModData%Vars``
+     - Position in the module's own value arrays (set by ``MV_AddVar`` /
+       ``MV_InitVarsJac``)
+     - Not used
+   * - ``ModGlue%ModData(i)%Vars``
+     - Position in the module's own value arrays (unchanged)
+     - Position in the glue-level arrays (length ``ModGlue%Vars%Nx / Nu / Ny``)
+   * - ``ModGlue%Vars`` (combined)
+     - Position in the glue-level arrays (copied from ``iGlu``)
+     - Set to 0
+
+The per-module copies in ``ModGlue%ModData`` therefore map between the two
+layouts: ``iLoc`` indexes the module's arrays and ``iGlu`` indexes the glue
+arrays.  ``ModGlue%ModData(i)%Vars%Nx / Nu / Ny`` keep the module's original
+totals, so ``iLoc`` stays valid even though only the filtered variables are
+copied.  The combined ``ModGlue%Vars`` arrays describe the glue-level vectors
+directly, so their ``iLoc`` is the glue position.
+
+The solver instance ``m%Mod`` is then re-indexed by ``CalcVarGlobalIndices``
+(see :ref:`glue-code-modglue-solver`), so its glue-level layout differs from
+the one produced by ``ModGlue_CombineModules``.
 
 What ``ModGlue_CombineModules`` does
 --------------------------------------
@@ -233,21 +249,22 @@ The subroutine signature is:
      - Human-readable label stored in ``ModGlue%Name`` (e.g. ``'Solver'``,
        ``'Lin'``).
 
-The four main steps performed internally are:
+The main steps performed internally are:
 
-1. **Count and allocate**.  Iterate over each module in ``iModAry`` and count
-   how many variable descriptors (and how many total scalar values) pass the
-   ``FlagFilter`` test for each of the *x*, *u*, *y* groups.  Allocate
-   ``ModGlue%Vars%x / %u / %y`` to exactly those sizes.
+1. **Copy and index the filtered variables**.  For each module in ``iModAry``,
+   copy the variable descriptors that pass the ``FlagFilter`` test into
+   ``ModGlue%ModData(i)%Vars``, keeping their module ``iLoc`` and assigning
+   ``iGlu`` ranges that are consecutive across all modules.  The totals of
+   these ranges give ``ModGlue%Vars%Nx / Nu / Ny``.  When ``Linearize`` is
+   false, ``LinNames`` are deallocated from the copies.
 
-2. **Copy and re-index**.  For each module, copy the filtered
-   ``ModVarType`` descriptors into ``ModGlue%Vars`` and assign contiguous
-   ``iLoc`` ranges so the glue-level index is consecutive across all
-   modules.  The per-module ``ModGlue%ModData(i)%Vars`` sub-arrays receive
-   the same descriptors with the same ``iLoc`` so that
-   scatter/gather routines can operate directly on global vectors.
-   Linear name prefixes (e.g. ``"ED "``, ``"BD_1 "``) are prepended to
-   ``LinNames`` at this step to produce globally unique channel labels.
+2. **Build the combined arrays**.  Copy each module's filtered descriptors
+   into ``ModGlue%Vars%x / %u / %y``, setting ``iLoc`` to the glue position
+   and ``iGlu`` to 0, and prepend a module prefix to each ``LinNames`` entry
+   so that channel labels are unique.  The prefix is the module abbreviation
+   (e.g. ``"ED"``), or the abbreviation and instance number (e.g. ``"BD_1"``)
+   for BeamDyn and for any module with more than one instance; in that case
+   ``ModGlue%ModData(i)%Abbr`` also becomes e.g. ``BD1``.
 
 3. **Filter mappings**.  Iterate over the full ``Mappings`` array and retain
    only those where both ``iModSrc`` and ``iModDst`` appear in ``iModAry``.
@@ -257,14 +274,19 @@ The four main steps performed internally are:
 
 4. **Allocate linearization storage** (only when ``Linearize=.true.``).
    Allocate the ``Lin`` operating-point vectors (``x``, ``dx``, ``u``, ``y``)
-   and all six Jacobian matrices (``dXdx``, ``dXdu``, ``dYdx``, ``dYdu``,
-   ``dUdu``, ``dUdy``) dimensioned by ``Vars%Nx`` and ``Vars%Nu / Ny``.
+   and the six Jacobian matrices (``dXdx``, ``dXdu``, ``dYdx``, ``dYdu``,
+   ``dUdu``, ``dUdy``) dimensioned by ``Vars%Nx``, ``Vars%Nu``, and
+   ``Vars%Ny``.  Each array is only allocated if all of its dimensions are
+   greater than zero.  ``Lin%J`` and ``Lin%dXdy`` are not allocated here;
+   the solver and AeroMap allocate them themselves.
 
 Where ``ModGlue_CombineModules`` is called
 ------------------------------------------
 
-The routine is called twice during OpenFAST initialisation, producing two
-distinct ``ModGlueType`` instances with different variable selections:
+The routine is called three times during OpenFAST initialisation, producing
+distinct ``ModGlueType`` instances with different variable selections.
+
+.. _glue-code-modglue-solver:
 
 ``m%Mod`` – the Solver glue module (in ``FAST_SolverInit``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -279,21 +301,27 @@ distinct ``ModGlueType`` instances with different variable selections:
 
 * **Modules included**: tight-coupling (TC) modules plus Option-1 modules.
 * **Variable filter**: ``VF_Solve``.  This flag is set by
-  ``FAST_SolverInit → SetVarSolveFlags`` on every variable that must appear
-  in the Newton iteration: TC continuous states, motion/load mesh
-  inputs/outputs involved in inter-module couplings, and any
-  variable-to-variable mapped inputs/outputs (see :ref:`dev-glue-code-solver`
-  for the full selection criteria).
-* **Linearize**: ``.true.`` — the Jacobian matrices are allocated here
-  because the solver's Newton linear system reuses the same storage as the
-  operating-point linearization.
-* **Result**: ``m%Mod%Vars%Nx`` equals the number of TC displacement/velocity
-  scalars (``p%NumQ``); ``m%Mod%Vars%Nu`` covers all TC and Option-1 inputs
-  flagged ``VF_Solve``.  The Jacobian dimension ``p%NumJ = p%NumQ + p%NumU``
-  follows directly.
+  ``FAST_SolverInit → SetVarSolveFlags`` on the variables that must appear
+  in the Newton iteration (see :ref:`dev-glue-code-solver` for the
+  selection criteria).
+* **Linearize**: ``.true.``, so that the module Jacobians and operating-point
+  arrays used to assemble the solver Jacobian are allocated.  The solver
+  Jacobian ``m%Mod%Lin%J`` itself is allocated by ``FAST_SolverInit``.
+* **Re-indexing**: after the call, ``CalcVarGlobalIndices`` re-orders the
+  solver variables and reassigns their ``iGlu`` (and the combined ``iLoc``)
+  ranges.  States are ordered as all displacements followed by all
+  velocities; inputs as tight-coupling non-load, tight-coupling load,
+  Option 1 load, then Option 1 non-load; and outputs as tight-coupling then
+  Option 1.  It also assigns each state's ``iq`` row and sets the
+  ``p%iX1 / iX2 / iUT / iUL / iU1 / iyT / iy1`` and ``p%iJ*`` index ranges.
+* **Result**: displacement and velocity variables of the same quantity share
+  one ``iq`` row, so ``p%NumQ`` (the number of rows of the state part of
+  the Jacobian) is the number of displacement scalars, about half of
+  ``m%Mod%Vars%Nx``.  The Jacobian dimension is
+  ``p%NumJ = p%NumQ + m%Mod%Vars%Nu``.
 
-``m_FAST%ModGlue`` – the Linearization glue module (in ``ModGlue_Init``)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+``m%ModGlue`` – the Linearization glue module (in ``ModGlue_Init``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: fortran
 
@@ -306,7 +334,8 @@ distinct ``ModGlueType`` instances with different variable selections:
 
 * **Modules included**: all modules participating in linearization, in the
   canonical order set by ``p%Lin%iMod`` (InflowWind → SeaState → ServoDyn →
-  ElastoDyn → BeamDyn → AeroDyn → HydroDyn → SubDyn → MAP++ → MoorDyn).
+  ElastoDyn → BeamDyn → AeroDyn → HydroDyn → SubDyn → ExtPtfm → MAP++ →
+  MoorDyn).
 * **Variable filter**: ``VF_Linearize + VF_Mapping + VF_Mesh``.  The
   ``VF_Linearize`` flag is applied per variable according to the
   ``LinInputs`` / ``LinOutputs`` settings in the input file;
@@ -319,37 +348,46 @@ distinct ``ModGlueType`` instances with different variable selections:
   **A**, **B**, **C**, **D**, **dUdu**, **dUdy** matrices written to the
   ``.lin`` file.
 
+``AM%Mod`` – the AeroMap glue module (in ``FAST_AeroMap.f90``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. code-block:: fortran
+
+   call ModGlue_CombineModules(AM%Mod, m%ModData, m%Mappings, iModOrder, &
+                               VF_AeroMap, .true., ErrStat2, ErrMsg2, &
+                               Name="AeroMap")
+
+* **Modules included**: the first BeamDyn instance if BeamDyn is used,
+  otherwise the first ElastoDyn instance, followed by the first AeroDyn
+  instance.
+* **Variable filter**: ``VF_AeroMap``.
+* **Linearize**: ``.true.``; the AeroMap solver also allocates ``Lin%J`` and
+  ``Lin%dXdy`` for its steady-state Jacobian.
+
 How the global index enables matrix assembly
 --------------------------------------------
 
-Because every variable descriptor carries its ``iLoc`` range in the glue
-``Vars`` array, scatter and gather operations on global data vectors become
-trivial index-range assignments.  For example, to pack a module's state
-vector into the global solver vector ``x_global``:
+Because each per-module descriptor in ``ModGlue%ModData(i)%Vars`` carries both
+its module position (``iLoc``) and its glue position (``iGlu``), transfers
+between module and glue arrays are plain index-range assignments.  For
+example, ``XfrLocToGluAry`` in ``FAST_Funcs.f90`` packs a module array into a
+glue array:
 
 .. code-block:: fortran
 
-   do iVar = 1, size(ModData%Vars%x)
-      associate (Var => ModData%Vars%x(iVar))
-         x_global(Var%iLoc(1):Var%iLoc(2)) = x_mod(Var%iGlu(1):Var%iGlu(2))
-      end associate
+   do i = 1, size(VarAry)          ! VarAry = ModGlue%ModData(iMod)%Vars%x, %u, or %y
+      GluAry(VarAry(i)%iGlu(1):VarAry(i)%iGlu(2)) = &
+         ModAry(VarAry(i)%iLoc(1):VarAry(i)%iLoc(2))
    end do
 
-And the corresponding gather from the global Jacobian column into a
-per-module sub-column requires no offset arithmetic: the ``iLoc`` index
-already encodes the correct global position.
+``XfrGluToModAry`` does the reverse, and ``XfrModToGlueMatrix`` places a
+module Jacobian into the glue-level matrix using ``iGlu`` for both rows and
+columns.  No offset arithmetic is needed.
 
-Similarly, the ``VarMaps`` array stored in ``ModGlueType`` makes the
-Jacobian coupling terms self-contained.  During
-``BuildJacobianTC`` / ``BuildJacobianIO`` (in ``FAST_Solver.f90``) and
-``ModGlue_Linearize_OP`` (in ``FAST_ModGlue.f90``), the loop is simply:
-
-.. code-block:: fortran
-
-   do i = 1, size(ModGlue%VarMaps)
-      ! perturb source output, evaluate destination input change
-      ! scatter result into J(iVarDst%iLoc, iVarSrc%iLoc)
-   end do
-
-No module-specific knowledge is needed at this level — the ``ModGlueType``
-instance is fully self-describing.
+The coupling between modules enters through ``FAST_LinearizeMappings`` (in
+``FAST_Mapping.f90``), which loops over ``ModGlue%VarMaps`` and fills
+``ModGlue%Lin%dUdu`` and ``ModGlue%Lin%dUdy`` from the linearization of each
+mapping, using the ``iGlu`` ranges of the source and destination variables.
+No perturbation is involved.  ``BuildJacobianTC``, ``BuildJacobianIO``, and
+``ModGlue_Linearize_OP`` all obtain the coupling terms by calling this
+routine, so no module-specific knowledge is needed at this level.
