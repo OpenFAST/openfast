@@ -96,8 +96,9 @@ All solver parameters are set in the main OpenFAST input file
        the linear solve and multiplied back afterwards, equalising the magnitude
        of load entries relative to acceleration entries.  A good starting value
        is the full-system mass (total mass of rotor + nacelle + tower +
-       substructure), e.g. **1.0e5** kg for a typical offshore system; may need
-       adjustment for very large or very small turbines.
+       substructure), e.g. **1.0e6** kg, which is used in most of the
+       regression tests; may need adjustment for very large or very small
+       turbines.
    * - ``CompElast``
      - integer
      - Select the structural dynamics module: ``1`` = ElastoDyn,
@@ -107,8 +108,11 @@ All solver parameters are set in the main OpenFAST input file
    * - ``CompSub``
      - integer
      - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm.
-       SubDyn joins the TC set when ``ModCoupling ≥ 2``.  Note: SoilDyn
-       is enabled separately via ``CompSoil``, not ``CompSub``.
+       SubDyn and ExtPtfm join the TC set when ``ModCoupling ≥ 2``.
+   * - ``CompSoil``
+     - integer
+     - Soil-structure interaction module: ``0`` = none, ``1`` = SoilDyn.
+       SoilDyn requires SubDyn (``CompSub = 1``) and is an Option 2 module.
    * - ``CompHydro``
      - integer
      - ``0`` = none, ``1`` = HydroDyn.  HydroDyn is always Option 1.

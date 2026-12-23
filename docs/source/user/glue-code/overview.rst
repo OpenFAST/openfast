@@ -75,7 +75,9 @@ and also Option 1 when structural controllers are present.
    * - Option 1
      - ``MC_Option1``
      - Modules that are implicitly coupled and converged in the same
-       Newton loop (e.g. HydroDyn, MoorDyn, ServoDyn with structural controllers).
+       Newton loop: HydroDyn, MoorDyn, OrcaFlex, Simplified ElastoDyn (SED),
+       AeroDyn for MHK, and ServoDyn with structural controllers (plus
+       ElastoDyn, BeamDyn, SubDyn, and ExtPtfm when ``ModCoupling`` = 1).
    * - Option 2
      - ``MC_Option2``
      - Loosely coupled modules that are called once per step before the convergence
