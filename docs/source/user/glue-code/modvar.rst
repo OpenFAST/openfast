@@ -131,7 +131,8 @@ Flags are combined via ``IOR`` and tested with ``MV_HasFlagsAll`` /
      - Variable is included in the full-system linearization.
    * - ``VF_ExtLin``
      - 16
-     - Variable is included in extended linearization output.
+     - Variable is an extended linearization input or output (e.g. wave
+       elevation, horizontal wind speed, shear exponent).
    * - ``VF_2PI``
      - 32
      - Scalar angle with range [0, 2π] (e.g. generator azimuth).
@@ -183,7 +184,10 @@ Used in the ``Field`` member of ``ModVarType`` and in ``MV_AddMeshVar``'s
    * - ``FieldAngularAcc``
      - Angular acceleration (rad/s²)
    * - ``FieldAngularDisp``
-     - Angular displacement (rad)
+     - Angular displacement (rad) relative to the reference orientation.  Each
+       value is treated as an independent scalar angle (e.g. ElastoDyn platform
+       roll/pitch/yaw, SED generator azimuth); unlike ``FieldOrientation``,
+       the values are never composed as a 3-D rotation.
    * - ``FieldScalar``
      - Generic scalar values
 
