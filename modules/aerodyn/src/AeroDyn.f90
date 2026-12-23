@@ -6395,8 +6395,9 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CalcWind_Rotor(t, u, p_AD%FlowField, p, p_AD, m_AD, RotInflow, StartNode, ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
    
-   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables)
-   if (iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) then
+   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables).
+   ! Without a flow field (e.g., CompInflow=0), there is no wind to perturb, so these inputs have no effect.
+   if ((iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) .and. associated(p_AD%FlowField)) then
       ! Copy the flow field (Uniform type, which as minimal data)
       call IfW_FlowField_CopyFlowFieldType(p_AD%FlowField, FF_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
       FF_ptr => FF_perturb
@@ -7093,7 +7094,11 @@ subroutine AD_VarsPackExtInput(Vars, t, p, ValAry)
             ValAry(Var%iLoc(1)) = op%ShrV
          case (AD_u_PropagationDir)
             call CalcExtOP()
-            ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            if (associated(p%FlowField)) then
+               ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            else
+               ValAry(Var%iLoc(1)) = op%AngleH
+            end if
          end select
       end associate
    end do
@@ -7101,7 +7106,12 @@ contains
    subroutine CalcExtOP()
       if (.not. first) return
       first = .false.
-      if (p%FlowField%FieldType == Uniform_FieldType) then
+      ! No flow field (e.g., CompInflow=0): the extended inputs have no wind to describe, so report zero
+      if (.not. associated(p%FlowField)) then
+         op%VelH = 0.0_ReKi
+         op%ShrV = 0.0_ReKi
+         op%AngleH = 0.0_ReKi
+      else if (p%FlowField%FieldType == Uniform_FieldType) then
          if (P%FlowField%VelInterpCubic) then
             op = UniformField_InterpCubic(p%FlowField%Uniform, t)
          else
