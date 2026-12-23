@@ -181,7 +181,7 @@ SUBROUTINE FlexTopo_InitMotion(t_initial, Turbine, ErrStat, ErrMsg)
                                            Turbine%BD%OtherSt(k, STATE_CURR), Turbine%BD%y(k), Turbine%BD%m(k), &
                                            Force, Changed, ErrStat2, ErrMsg2); if (Failed()) return
             case (Module_HD)
-               call HydroDyn_InitStatesFromInput(Turbine%HD%Input(INPUT_CURR, 1), Turbine%HD%p(1), Turbine%HD%xd(1, STATE_CURR), &
+               call HydroDyn_InitStatesFromInput(Turbine%HD%Input(INPUT_CURR, k), Turbine%HD%p(k), Turbine%HD%xd(k, STATE_CURR), &
                                                  Force, Changed, ErrStat2, ErrMsg2); if (Failed()) return
             case (Module_MD)
                call MD_InitStatesFromInput(Turbine%MD%Input(INPUT_CURR), Turbine%MD%p, Turbine%MD%x(STATE_CURR), &
@@ -1748,10 +1748,10 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    if ( p_FAST%WrVTK > VTK_None ) then
       ! TODO: support multiple ElastoDyns
       if (allocated(Init%OutData_ED)) then
-         call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD(1), ED, SED, RD, BD, AD, HD, ErrStat2, ErrMsg2)
+         call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD, ED, SED, RD, BD, AD, HD, ErrStat2, ErrMsg2)
       else
          call SetVTKParameters(p_FAST, InitOutData_SED=Init%OutData_SED, InitOutData_AD=Init%OutData_AD, &
-                               InitOutData_SeaSt=Init%OutData_SeaSt, InitOutData_HD=Init%OutData_HD(1), &
+                               InitOutData_SeaSt=Init%OutData_SeaSt, InitOutData_HD=Init%OutData_HD, &
                                ED=ED, SED=SED, RD=RD, BD=BD, AD=AD, HD=HD, ErrStat=ErrStat2, ErrMsg=ErrMsg2)
       end if
          call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
@@ -1934,28 +1934,29 @@ CONTAINS
    !! initial motion of its ports from the source port it is connected to. The module switches (Comp*) are not used.
    SUBROUTINE FlexTopo_InitModules()
       INTEGER(IntKi)            :: Order(FlexInstMax), nOrder, iOrd, iInst, iRow
-      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, r, b, jj, kk, ii, Ins, Idx, nBl
+      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, r, b, jj, kk, ii, Ins, Idx, nBl
       LOGICAL                   :: Found, HasAt, HasRot
       REAL(ReKi)                :: AtPos(3)
       REAL(R8Ki)                :: AtRot(3,3), LinkLen
       REAL(DbKi)                :: Pose6(6)
-      CHARACTER(128)            :: Src, Abbr, PortName, SDName
+      CHARACTER(128)            :: Src, Abbr, PortName, SDName, HDName
       TYPE(MeshType), POINTER   :: Mesh
 
       nED = FlexTopo_Count(Module_ED)
       nBD = FlexTopo_Count(Module_BD)
       nAD = FlexTopo_Count(Module_AD)
       nSD = max(1, FlexTopo_Count(Module_SD))     ! the SubDyn data are always allocated, as in the Standard input format
+      nHD = max(1, FlexTopo_Count(Module_HD))     ! likewise the HydroDyn data
       p_FAST%NRotors = nED
       if (nED == 0) p_FAST%NRotors = min(1, FlexTopo_Count(Module_SED))
       p_FAST%NumBD = nBD
       IceDim = 1
       if (FlexTopo_Count(Module_IceD) > 0) IceDim = IceD_MaxLegs
 
-      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn and SubDyn can have several instances
+      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn, SubDyn and HydroDyn can have several instances
       do iRow = 1, FlexInstNum
          select case (FlexInst(iRow)%ModID)
-         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD)
+         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD, Module_HD)
          case default
             if (FlexInst(iRow)%Ins > 1) then
                call SetErrStat(ErrID_Fatal, 'Module instance "'//TRIM(FlexInst(iRow)%Name)//'": only one instance of this module type '// &
@@ -2038,16 +2039,16 @@ CONTAINS
       allocate(ExtPtfm%y          (1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%y")) return
       allocate(ExtPtfm%m          (1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%m")) return
       allocate(Init%OutData_ExtPtfm(1), stat=ErrStat2); if (FailedAlloc("Init%OutData_ExtPtfm")) return
-      allocate(HD%Input             (InputAryLB:InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("HD%Input")) return
-      allocate(HD%InputTimes        (InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("HD%InputTimes")) return
-      allocate(HD%x                 (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%x")) return
-      allocate(HD%xd                (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%xd")) return
-      allocate(HD%z                 (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%z")) return
-      allocate(HD%OtherSt           (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%OtherSt")) return
-      allocate(HD%p                 (1), stat=ErrStat2); if (FailedAlloc("HD%p")) return
-      allocate(HD%y                 (1), stat=ErrStat2); if (FailedAlloc("HD%y")) return
-      allocate(HD%m                 (1), stat=ErrStat2); if (FailedAlloc("HD%m")) return
-      allocate(Init%OutData_HD(1), stat=ErrStat2); if (FailedAlloc("Init%OutData_HD")) return
+      allocate(HD%Input             (InputAryLB:InputAryUB, nHD), stat=ErrStat2); if (FailedAlloc("HD%Input")) return
+      allocate(HD%InputTimes        (InputAryUB, nHD), stat=ErrStat2); if (FailedAlloc("HD%InputTimes")) return
+      allocate(HD%x                 (nHD, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%x")) return
+      allocate(HD%xd                (nHD, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%xd")) return
+      allocate(HD%z                 (nHD, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%z")) return
+      allocate(HD%OtherSt           (nHD, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%OtherSt")) return
+      allocate(HD%p                 (nHD), stat=ErrStat2); if (FailedAlloc("HD%p")) return
+      allocate(HD%y                 (nHD), stat=ErrStat2); if (FailedAlloc("HD%y")) return
+      allocate(HD%m                 (nHD), stat=ErrStat2); if (FailedAlloc("HD%m")) return
+      allocate(Init%OutData_HD(nHD), stat=ErrStat2); if (FailedAlloc("Init%OutData_HD")) return
       allocate(MAPp%Input       (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("MAPp%Input")) return
       allocate(MAPp%InputTimes  (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("MAPp%InputTimes")) return
       allocate(MAPp%x           (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("MAPp%x")) return
@@ -2905,17 +2906,22 @@ CONTAINS
          !-------------------------------------------------------------------------
          case (Module_HD)
 
+            iHD = FlexInst(iInst)%Ins
+            HDName = 'HD'//TRIM(Num2LStr(iHD))
+            call HydroDyn_DestroyInitInput(Init%InData_HD, ErrStat2, ErrMsg2); if (Failed()) return
             Init%InData_HD%Gravity = p_FAST%Gravity
             Init%InData_HD%UseInputFile = .TRUE.
             Init%InData_HD%InputFile = FlexInst(iInst)%File
+            ! Output files <root>.HD.* with one instance, <root>.HD1.*, <root>.HD2.* with several
             Init%InData_HD%OutRootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_HD))
+            if (FlexTopo_Count(Module_HD) > 1) Init%InData_HD%OutRootName = TRIM(Init%InData_HD%OutRootName)//TRIM(Num2LStr(iHD))
             Init%InData_HD%TMax = p_FAST%TMax
             Init%InData_HD%Linearize = p_FAST%Linearize
 
             ! Initial position of the platform from the instance that drives the reference point
-            call FlexTopo_ConnSrc('HD1.PRP', Src, Found)
-            if (.not. Found) call FlexTopo_ConnSrc('HD1.WAMIT', Src, Found)
-            if (.not. Found) call FlexTopo_ConnSrc('HD1.MORISON', Src, Found)
+            call FlexTopo_ConnSrc(TRIM(HDName)//'.PRP', Src, Found)
+            if (.not. Found) call FlexTopo_ConnSrc(TRIM(HDName)//'.WAMIT', Src, Found)
+            if (.not. Found) call FlexTopo_ConnSrc(TRIM(HDName)//'.MORISON', Src, Found)
             Pose6 = 0.0_DbKi
             if (Found) then
                call FlexTopo_SrcPose6(Src, Pose6); if (Failed()) return
@@ -2924,18 +2930,19 @@ CONTAINS
 
             if (p_FAST%WrVTK /= VTK_None) Init%InData_HD%VisMeshes = .true.
 
+            ! All HydroDyn instances use the one sea state; they do not interact hydrodynamically
             Init%InData_HD%InvalidWithSSExctn = Init%OutData_SeaSt%InvalidWithSSExctn
             Init%InData_HD%WaveField => Init%OutData_SeaSt%WaveField
 
             dt_module = p_FAST%DT
-            CALL HydroDyn_Init(Init%InData_HD, HD%Input(1, 1), HD%p(1), &
-                               HD%x(1, STATE_CURR), HD%xd(1, STATE_CURR), &
-                               HD%z(1, STATE_CURR), HD%OtherSt(1, STATE_CURR), &
-                               HD%y(1), HD%m(1), dt_module, Init%OutData_HD(1), ErrStat2, ErrMsg2)
+            CALL HydroDyn_Init(Init%InData_HD, HD%Input(1, iHD), HD%p(iHD), &
+                               HD%x(iHD, STATE_CURR), HD%xd(iHD, STATE_CURR), &
+                               HD%z(iHD, STATE_CURR), HD%OtherSt(iHD, STATE_CURR), &
+                               HD%y(iHD), HD%m(iHD), dt_module, Init%OutData_HD(iHD), ErrStat2, ErrMsg2)
             if (Failed()) return
 
-            CALL MV_AddModule(m_Glue%ModData, Module_HD, 'HD', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_HD(1)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            CALL MV_AddModule(m_Glue%ModData, Module_HD, 'HD', iHD, dt_module, p_FAST%DT, &
+                              Init%OutData_HD(iHD)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
             if (Failed()) return
 
          !-------------------------------------------------------------------------
@@ -4087,7 +4094,11 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    if (allocated(Init%OutData_ExtInfw%WriteOutputHdr))   y_FAST%numOuts(Module_ExtInfw)   = size(Init%OutData_ExtInfw%WriteOutputHdr)
    if (allocated(Init%OutData_ADsk%WriteOutputHdr))      y_FAST%numOuts(Module_ADsk)      = size(Init%OutData_ADsk%WriteOutputHdr)
    if (allocated(Init%OutData_SeaSt%WriteOutputHdr))     y_FAST%numOuts(Module_SeaSt)     = size(Init%OutData_SeaSt%WriteOutputHdr)
-   if (allocated(Init%OutData_HD(1)%WriteOutputHdr))        y_FAST%numOuts(Module_HD)        = size(Init%OutData_HD(1)%WriteOutputHdr)
+   if (allocated(Init%OutData_HD)) then
+      do i = 1, size(Init%OutData_HD)
+         if (allocated(Init%OutData_HD(i)%WriteOutputHdr))  y_FAST%numOuts(Module_HD)        = y_FAST%numOuts(Module_HD) + size(Init%OutData_HD(i)%WriteOutputHdr)
+      end do
+   end if
    if (allocated(Init%OutData_SD)) then
       do i = 1, size(Init%OutData_SD)
          if (allocated(Init%OutData_SD(i)%WriteOutputHdr))  y_FAST%numOuts(Module_SD)        = y_FAST%numOuts(Module_SD) + size(Init%OutData_SD(i)%WriteOutputHdr)
@@ -4276,12 +4287,19 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       indxNext = indxNext + 1
    end do
 
-   ! HydroDyn
-   do i = 1, y_FAST%numOuts(Module_HD) 
-      y_FAST%ChannelNames(indxNext) = Init%OutData_HD(1)%WriteOutputHdr(i)
-      y_FAST%ChannelUnits(indxNext) = Init%OutData_HD(1)%WriteOutputUnt(i)
-      indxNext = indxNext + 1
-   end do
+   ! HydroDyn: with several instances the channel names of instance k start with "H<k>"
+   if (y_FAST%numOuts(Module_HD) > 0) then
+      prefix = ''
+      do j = 1, size(Init%OutData_HD)
+         if (.not. allocated(Init%OutData_HD(j)%WriteOutputHdr)) cycle
+         if (size(Init%OutData_HD) > 1) prefix = 'H'//Num2LStr(j)
+         do i = 1, size(Init%OutData_HD(j)%WriteOutputHdr)
+            y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_HD(j)%WriteOutputHdr(i)
+            y_FAST%ChannelUnits(indxNext) = Init%OutData_HD(j)%WriteOutputUnt(i)
+            indxNext = indxNext + 1
+         end do
+      end do
+   end if
 
    ! SubDyn: with several instances the channel names of instance k start with "S<k>"
    if (y_FAST%numOuts(Module_SD) > 0) then
@@ -5720,7 +5738,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    TYPE(SED_InitOutputType),     INTENT(IN   ) :: InitOutData_SED  !< The initialization output from structural dynamics module
    TYPE(AD_InitOutputType),      INTENT(INOUT) :: InitOutData_AD   !< The initialization output from AeroDyn
    TYPE(SeaSt_InitOutputType),   INTENT(INOUT) :: InitOutData_SeaSt   !< The initialization output from SeaState
-   TYPE(HydroDyn_InitOutputType),INTENT(INOUT) :: InitOutData_HD   !< The initialization output from HydroDyn
+   TYPE(HydroDyn_InitOutputType),INTENT(INOUT) :: InitOutData_HD(:)   !< The initialization output from HydroDyn (one for each instance)
    TYPE(ElastoDyn_Data), TARGET, INTENT(IN   ) :: ED               !< ElastoDyn data
    TYPE(SED_Data),        TARGET, INTENT(IN   ) :: SED              !< Simplified-ElastoDyn data
    TYPE(RigidDyn_Data),   TARGET, INTENT(IN   ) :: RD              !< RigidDyn data
@@ -5736,7 +5754,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    REAL(SiKi)                              :: BladeLength, HubRad
    REAL(ReKi)                              :: VTKRotDir
    INTEGER(IntKi)                          :: topNode, baseNode
-   INTEGER(IntKi)                          :: NumBl, k, Indx
+   INTEGER(IntKi)                          :: NumBl, k, Indx, nRad
    LOGICAL                                 :: UseADtwr
    TYPE(MeshType), POINTER                 :: TowerMotionMesh
    CHARACTER(1024)                         :: vtkroot
@@ -5996,9 +6014,25 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    ! morison surfaces
    !.......................
 
-   IF ( HD%y(1)%Morison%VisMesh%Committed ) THEN
-      call move_alloc(InitOutData_HD%Morison%MorisonVisRad, p_FAST%VTK_Surface%MorisonVisRad)
-   END IF
+   ! One column of node radii for each HydroDyn instance
+   nRad = 0
+   do k = 1, size(InitOutData_HD)
+      if (.not. HD%y(k)%Morison%VisMesh%Committed) cycle
+      if (allocated(InitOutData_HD(k)%Morison%MorisonVisRad)) nRad = max(nRad, size(InitOutData_HD(k)%Morison%MorisonVisRad))
+   end do
+   if (nRad > 0) then
+      allocate(p_FAST%VTK_Surface%MorisonVisRad(nRad, size(InitOutData_HD)), stat=ErrStat2)
+      if (ErrStat2 /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Error allocating the radii of the Morison nodes', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      p_FAST%VTK_Surface%MorisonVisRad = 0.0_SiKi
+      do k = 1, size(InitOutData_HD)
+         if (.not. HD%y(k)%Morison%VisMesh%Committed) cycle
+         if (.not. allocated(InitOutData_HD(k)%Morison%MorisonVisRad)) cycle
+         p_FAST%VTK_Surface%MorisonVisRad(1:size(InitOutData_HD(k)%Morison%MorisonVisRad), k) = InitOutData_HD(k)%Morison%MorisonVisRad
+      end do
+   end if
 
 END SUBROUTINE SetVTKParameters
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -7359,7 +7393,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
          ! Generate glue-code output file
          CALL WrOutputLine(t_global, p_FAST, y_FAST, IfW%y%WriteOutput, ExtInfw%y%WriteOutput, &
                            ED%y, SED%y%WriteOutput, RD%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
-                           HD%y(1)%WriteOutput, SD%y, ExtPtfm%y(1)%WriteOutput, MAPp%y%WriteOutput, &
+                           HD%y, SD%y, ExtPtfm%y(1)%WriteOutput, MAPp%y%WriteOutput, &
                            FEAM%y%WriteOutput, MD%y%WriteOutput, Orca%y%WriteOutput, IceF%y%WriteOutput, &
                            IceD%y, SlD%y(1)%WriteOutput, BD%y, ErrStat, ErrMsg )
    ENDIF
@@ -7375,7 +7409,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
 END SUBROUTINE WriteOutputToFile
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes the module output to the primary output file(s).
-SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, y_SD, ExtPtfmOutput,&
+SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput,&
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, ErrStat, ErrMsg)
 
    IMPLICIT                        NONE
@@ -7395,7 +7429,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ADskOutput(:)                      !< AeroDisk WriteOutput values
    TYPE(SrvD_OutputType),    INTENT(IN)    :: y_SrvD(:)                          !< ServoDyn output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SeaStOutput(:)                     !< SeaState WriteOutput values
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: HDOutput(:)                        !< HydroDyn WriteOutput values
+   TYPE(HydroDyn_OutputType), INTENT(IN)   :: y_HD(:)                            !< HydroDyn output data
    TYPE(SD_OutputType),      INTENT(IN)    :: y_SD(:)                            !< SubDyn output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtPtfmOutput(:)                   !< ExtPtfm_MCKF WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MAPOutput(:)                       !< MAP WriteOutput values
@@ -7420,7 +7454,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    ErrStat = ErrID_None
    ErrMsg  = ''
 
-   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, y_SD, ExtPtfmOutput, &
+   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput, &
                       MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    IF (p_FAST%WrTxtOutFile) THEN
@@ -7488,7 +7522,7 @@ SUBROUTINE FillOutputAry_T(T, Outputs)
                       T%ADsk%y%WriteOutput, &
                       T%SrvD%y, &
                       T%SeaSt%y%WriteOutput, &
-                      T%HD%y(1)%WriteOutput, &
+                      T%HD%y, &
                       T%SD%y, &
                       T%ExtPtfm%y(1)%WriteOutput, &
                       T%MAP%y%WriteOutput, &
@@ -7505,7 +7539,7 @@ END SUBROUTINE FillOutputAry_T
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine concatenates all of the WriteOutput values from the module Output into one array to be written to the FAST
 !! output file.
-SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, HDOutput, y_SD, ExtPtfmOutput, &
+SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput, &
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    TYPE(FAST_ParameterType), INTENT(IN)    :: p_FAST                             !< Glue-code simulation parameters
@@ -7520,7 +7554,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ADskOutput(:)                      !< AeroDisk WriteOutput values
    TYPE(SrvD_OutputType),    INTENT(IN)    :: y_SrvD(:)                          !< ServoDyn output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SeaStOutput(:)                     !< SeaState WriteOutput values
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: HDOutput(:)                        !< HydroDyn WriteOutput values
+   TYPE(HydroDyn_OutputType), INTENT(IN)   :: y_HD(:)                            !< HydroDyn output data
    TYPE(SD_OutputType),      INTENT(IN)    :: y_SD(:)                            !< SubDyn output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtPtfmOutput(:)                   !< ExtPtfm_MCKF WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MAPOutput(:)                       !< MAP WriteOutput values
@@ -7623,9 +7657,12 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
       end if
 
       if (y_FAST%numOuts(Module_HD) > 0) then
-         IndexLast = IndexNext + size(HDOutput) - 1
-         OutputAry(IndexNext:IndexLast) = HDOutput
-         IndexNext = IndexLast + 1
+         do i = 1, size(y_HD)
+            if (.not. allocated(y_HD(i)%WriteOutput)) cycle
+            IndexLast = IndexNext + size(y_HD(i)%WriteOutput) - 1
+            OutputAry(IndexNext:IndexLast) = y_HD(i)%WriteOutput
+            IndexNext = IndexLast + 1
+         end do
       end if
 
       if (y_FAST%numOuts(Module_SD) > 0) then
@@ -7769,7 +7806,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_AllMeshes'
-   CHARACTER(10)                           :: Suffix
+   CHARACTER(10)                           :: Suffix, HDTag
 
    ! I'm first going to just put all of the meshes that get mapped together, then decide if we're going to print/plot them all
 
@@ -8019,12 +8056,16 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
       
    ! HydroDyn
    IF ( p_FAST%CompHydro == Module_HD .and. allocated(HD%Input)) THEN
-      call MeshWrVTK(p_FAST%TurbinePos, HD%Input(1, 1)%PRPMesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_PRP', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
-      call MeshWrVTK(p_FAST%TurbinePos, HD%y(1)%WamitMesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_WAMIT', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, 1)%WAMITMesh )
-      call MeshWrVTK(p_FAST%TurbinePos, HD%y(1)%Morison%Mesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_MorisonPt', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, 1)%Morison%Mesh )
-      if (HD%y(1)%Morison%VisMesh%Committed) then
-         call MeshWrVTK(p_FAST%TurbinePos, HD%y(1)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_Morison', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, 1)%Morison%Mesh )
-      endif
+      DO k = 1, size(HD%y)     ! with several instances the instance number follows "HD" in the file names
+         HDTag = 'HD'
+         if (size(HD%y) > 1) HDTag = 'HD'//trim(num2lstr(k))
+         call MeshWrVTK(p_FAST%TurbinePos, HD%Input(1, k)%PRPMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_PRP', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
+         call MeshWrVTK(p_FAST%TurbinePos, HD%y(k)%WamitMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_WAMIT', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, k)%WAMITMesh )
+         call MeshWrVTK(p_FAST%TurbinePos, HD%y(k)%Morison%Mesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_MorisonPt', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, k)%Morison%Mesh )
+         if (HD%y(k)%Morison%VisMesh%Committed) then
+            call MeshWrVTK(p_FAST%TurbinePos, HD%y(k)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_Morison', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(1, k)%Morison%Mesh )
+         endif
+      END DO
    END IF
 
    ! SubDyn
@@ -8143,6 +8184,7 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_BasicMeshes'
+   CHARACTER(10)                           :: HDTag
 
 
    ! Blades
@@ -8221,14 +8263,18 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    ! END IF
 
    IF ( p_FAST%CompHydro == Module_HD .and. ALLOCATED(HD%Input)) THEN
-      call MeshWrVTK(p_FAST%TurbinePos, HD%Input(INPUT_CURR, 1)%WAMITMesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_WAMIT', y_FAST%VTK_count, &
-                     p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%y(1)%WAMITMesh )
-      call MeshWrVTK(p_FAST%TurbinePos, HD%Input(INPUT_CURR, 1)%Morison%Mesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_MorisonPt', y_FAST%VTK_count, &
-                     p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%y(1)%Morison%Mesh )
-      if (HD%y(1)%Morison%VisMesh%Committed) then
-         call MeshWrVTK(p_FAST%TurbinePos, HD%y(1)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.HD_Morison', y_FAST%VTK_count, &
-                     p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(INPUT_CURR, 1)%Morison%Mesh )
-      endif
+      DO k = 1, size(HD%y)     ! with several instances the instance number follows "HD" in the file names
+         HDTag = 'HD'
+         if (size(HD%y) > 1) HDTag = 'HD'//trim(num2lstr(k))
+         call MeshWrVTK(p_FAST%TurbinePos, HD%Input(INPUT_CURR, k)%WAMITMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_WAMIT', y_FAST%VTK_count, &
+                        p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%y(k)%WAMITMesh )
+         call MeshWrVTK(p_FAST%TurbinePos, HD%Input(INPUT_CURR, k)%Morison%Mesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_MorisonPt', y_FAST%VTK_count, &
+                        p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%y(k)%Morison%Mesh )
+         if (HD%y(k)%Morison%VisMesh%Committed) then
+            call MeshWrVTK(p_FAST%TurbinePos, HD%y(k)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(HDTag)//'_Morison', y_FAST%VTK_count, &
+                        p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, HD%Input(INPUT_CURR, k)%Morison%Mesh )
+         endif
+      END DO
    END IF
 
 
@@ -8299,6 +8345,7 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, Ex
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_Surfaces'
+   CHARACTER(10)                           :: HDTag
 
    ! Ground (written at initialization)
 
@@ -8382,11 +8429,16 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, Ex
 !   END IF
 
    ! HydroDyn
-   IF ( HD%y(1)%Morison%VisMesh%Committed ) THEN
-      call MeshWrVTK_Ln2Surface(p_FAST%TurbinePos, HD%y(1)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.MorisonSurface', &
-                                y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, p_FAST%VTK_Surface%NumSectors, &
-                                p_FAST%VTK_Surface%MorisonVisRad)
-   END IF
+   if (allocated(HD%y) .and. allocated(p_FAST%VTK_Surface%MorisonVisRad)) then
+      DO L = 1, size(HD%y)     ! with several instances the instance number follows "MorisonSurface" in the file names
+         IF ( .not. HD%y(L)%Morison%VisMesh%Committed ) cycle
+         HDTag = ''
+         if (size(HD%y) > 1) HDTag = num2lstr(L)
+         call MeshWrVTK_Ln2Surface(p_FAST%TurbinePos, HD%y(L)%Morison%VisMesh, trim(p_FAST%VTK_OutFileRoot)//'.MorisonSurface'//trim(HDTag), &
+                                   y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, p_FAST%VTK_Surface%NumSectors, &
+                                   p_FAST%VTK_Surface%MorisonVisRad(1:HD%y(L)%Morison%VisMesh%Nnodes, L))
+      END DO
+   end if
 
 
    ! Mooring Lines?

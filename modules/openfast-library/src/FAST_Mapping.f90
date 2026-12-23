@@ -64,7 +64,7 @@ character(128), allocatable, save   :: FlexTopo_Conn(:,:)      !< (3, n): source
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
 public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckPorts
-public :: FlexTopo_SrvDSubDyn, FlexTopo_SrvDMoorDyn
+public :: FlexTopo_SrvDSubDyn, FlexTopo_SrvDMoorDyn, FlexTopo_ExtPtfmHD
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -1009,6 +1009,32 @@ logical function FlexTopo_SrvDMoorDyn(SrvDIns) result(Acts)
    do i = 1, FlexInstNum
       if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) Acts = FlexInst(i)%InsMD > 0
    end do
+end function
+
+!> True if the extra-mode data (motion of the modes and forces on them) are exchanged between an ExtPtfm and a HydroDyn
+!! instance: always in the Standard input format; in the free-form input format only if a connection joins the two
+logical function FlexTopo_ExtPtfmHD(ExtPtfmIns, HDIns) result(Use)
+   integer(IntKi), intent(in) :: ExtPtfmIns, HDIns
+   Use = .true.
+   if (InputFormat /= InputFormat_FreeForm) return
+   Use = FlexTopo_HasConn('EXTPTFM'//trim(Num2LStr(ExtPtfmIns))//'.', 'HD'//trim(Num2LStr(HDIns))//'.')
+end function
+
+!> Number of HydroDyn instances that exchange extra-mode data with an ExtPtfm instance (HDIns = 0), or of ExtPtfm
+!! instances that exchange them with a HydroDyn instance (ExtPtfmIns = 0)
+integer(IntKi) function FlexTopo_ExtPtfmHDNum(ExtPtfmIns, HDIns) result(Num)
+   integer(IntKi), intent(in) :: ExtPtfmIns, HDIns
+   integer(IntKi)             :: i
+   Num = 0
+   if (HDIns == 0) then
+      do i = 1, max(1, FlexTopo_Count(Module_HD))
+         if (FlexTopo_ExtPtfmHD(ExtPtfmIns, i)) Num = Num + 1
+      end do
+   else
+      do i = 1, max(1, FlexTopo_Count(Module_ExtPtfm))
+         if (FlexTopo_ExtPtfmHD(i, HDIns)) Num = Num + 1
+      end do
+   end if
 end function
 
 !> True if the cable commands of a ServoDyn instance are used: those of rotor 1 in the Standard input format; in the
@@ -3112,7 +3138,14 @@ subroutine InitMappings_ExtPtfm(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrM
                        DstDispDL=DatLoc(ExtPtfm_y_FBMesh), &
                        ErrStat=ErrStat2, ErrMsg=ErrMsg2);  if (Failed()) return
 
-      if ( Turbine%ExtPtfm%p(DstMod%Ins)%nCB>0_IntKi) then
+      ! Forces on the modes of ExtPtfm from the HydroDyn instance it is connected to
+      if ( Turbine%ExtPtfm%p(DstMod%Ins)%nCB>0_IntKi .and. FlexTopo_ExtPtfmHD(DstMod%Ins, SrcMod%Ins)) then
+         if (FlexTopo_ExtPtfmHDNum(DstMod%Ins, 0) > 1) then
+            ErrStat2 = ErrID_Fatal
+            ErrMsg2 = 'ExtPtfm instance '//trim(Num2LStr(DstMod%Ins))//' is connected to more than one HydroDyn instance; '// &
+                      'the forces on its modes can come from one HydroDyn instance only'
+            if (Failed()) return
+         end if
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(HydroDyn_y_FAddDOF), &
                           DstMod=DstMod, DstDL=DatLoc(ExtPtfm_u_Fm), &
@@ -3304,7 +3337,14 @@ subroutine InitMappings_HD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                          DstDL=DatLoc(HydroDyn_u_WAMITMesh), &         ! HD%u%WAMITMesh
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
 
-      if ( Turbine%HD%p(DstMod%Ins)%HasAddDOF ) then
+      ! Motion of the additional degrees of freedom of HydroDyn from the ExtPtfm instance it is connected to
+      if ( Turbine%HD%p(DstMod%Ins)%HasAddDOF .and. FlexTopo_ExtPtfmHD(SrcMod%Ins, DstMod%Ins)) then
+         if (FlexTopo_ExtPtfmHDNum(0, DstMod%Ins) > 1) then
+            ErrStat2 = ErrID_Fatal
+            ErrMsg2 = 'HydroDyn instance '//trim(Num2LStr(DstMod%Ins))//' is connected to more than one ExtPtfm instance; '// &
+                      'the motion of its additional degrees of freedom can come from one ExtPtfm instance only'
+            if (Failed()) return
+         end if
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(ExtPtfm_y_qm), &
                           DstMod=DstMod, DstDL=DatLoc(HydroDyn_u_qAddDOF), &

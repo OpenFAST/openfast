@@ -110,7 +110,7 @@ IMPLICIT NONE
     REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: WaveElevVisY      !< Y locations for WaveElev output (for visualization). [m,-]
     REAL(SiKi) , DIMENSION(:,:,:), ALLOCATABLE  :: WaveElevVisGrid      !< wave elevation at WaveElevVis{XY}; first dimension is time step; second/third dimensions are grid of elevations [m,-]
     TYPE(FAST_VTK_BLSurfaceType) , DIMENSION(:), ALLOCATABLE  :: BladeShape      !< AirfoilCoords for each blade [m]
-    REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: MorisonVisRad      !< radius of each Morison node [m]
+    REAL(SiKi) , DIMENSION(:,:), ALLOCATABLE  :: MorisonVisRad      !< radius of each Morison node (node, HydroDyn instance) [m]
   END TYPE FAST_VTK_SurfaceType
 ! =======================
 ! =========  FAST_VTK_ModeShapeType  =======
@@ -835,10 +835,10 @@ subroutine FAST_CopyVTK_SurfaceType(SrcVTK_SurfaceTypeData, DstVTK_SurfaceTypeDa
       end do
    end if
    if (allocated(SrcVTK_SurfaceTypeData%MorisonVisRad)) then
-      LB(1:1) = lbound(SrcVTK_SurfaceTypeData%MorisonVisRad)
-      UB(1:1) = ubound(SrcVTK_SurfaceTypeData%MorisonVisRad)
+      LB(1:2) = lbound(SrcVTK_SurfaceTypeData%MorisonVisRad)
+      UB(1:2) = ubound(SrcVTK_SurfaceTypeData%MorisonVisRad)
       if (.not. allocated(DstVTK_SurfaceTypeData%MorisonVisRad)) then
-         allocate(DstVTK_SurfaceTypeData%MorisonVisRad(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstVTK_SurfaceTypeData%MorisonVisRad(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstVTK_SurfaceTypeData%MorisonVisRad.', ErrStat, ErrMsg, RoutineName)
             return
