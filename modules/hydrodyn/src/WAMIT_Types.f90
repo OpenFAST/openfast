@@ -111,6 +111,9 @@ IMPLICIT NONE
     TYPE(Conv_Rdtn_InputType)  :: Conv_Rdtn_u      !<  [-]
     TYPE(Conv_Rdtn_OutputType)  :: Conv_Rdtn_y      !<  [-]
     TYPE(GridInterp_MiscVarType)  :: WaveField_m      !< misc var information from the Grid Interpolation module [-]
+    LOGICAL  :: FrstWarn_LrgR = .TRUE.      !< First warning about a large roll angle (later ones are suppressed) [-]
+    LOGICAL  :: FrstWarn_LrgP = .TRUE.      !< First warning about a large pitch angle (later ones are suppressed) [-]
+    LOGICAL  :: FrstWarn_LrgY = .TRUE.      !< First warning about a large yaw angle relative to PtfmRefY (later ones are suppressed) [-]
   END TYPE WAMIT_MiscVarType
 ! =======================
 ! =========  WAMIT_ParameterType  =======
@@ -782,6 +785,9 @@ subroutine WAMIT_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    call GridInterp_CopyMisc(SrcMiscData%WaveField_m, DstMiscData%WaveField_m, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
+   DstMiscData%FrstWarn_LrgR = SrcMiscData%FrstWarn_LrgR
+   DstMiscData%FrstWarn_LrgP = SrcMiscData%FrstWarn_LrgP
+   DstMiscData%FrstWarn_LrgY = SrcMiscData%FrstWarn_LrgY
 end subroutine
 
 subroutine WAMIT_DestroyMisc(MiscData, ErrStat, ErrMsg)
@@ -847,6 +853,9 @@ subroutine WAMIT_PackMisc(RF, Indata)
    call Conv_Rdtn_PackInput(RF, InData%Conv_Rdtn_u) 
    call Conv_Rdtn_PackOutput(RF, InData%Conv_Rdtn_y) 
    call GridInterp_PackMisc(RF, InData%WaveField_m) 
+   call RegPack(RF, InData%FrstWarn_LrgR)
+   call RegPack(RF, InData%FrstWarn_LrgP)
+   call RegPack(RF, InData%FrstWarn_LrgY)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -873,6 +882,9 @@ subroutine WAMIT_UnPackMisc(RF, OutData)
    call Conv_Rdtn_UnpackInput(RF, OutData%Conv_Rdtn_u) ! Conv_Rdtn_u 
    call Conv_Rdtn_UnpackOutput(RF, OutData%Conv_Rdtn_y) ! Conv_Rdtn_y 
    call GridInterp_UnpackMisc(RF, OutData%WaveField_m) ! WaveField_m 
+   call RegUnpack(RF, OutData%FrstWarn_LrgR); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%FrstWarn_LrgP); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%FrstWarn_LrgY); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine WAMIT_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
