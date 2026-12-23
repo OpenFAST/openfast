@@ -90,7 +90,29 @@ Time-stepping loop (overview)
 ------------------------------
 
 Each time step advances the solution from :math:`t_n` to :math:`t_{n+1}`
-following the tight-coupling algorithm:
+following the tight-coupling algorithm shown below.
+
+.. code-block:: text
+
+    Time advancement (from t_n):
+        1) Extrapolate inputs of all modules to t_n+1
+        2) Predict states and algorithmic accelerations of
+           tight-coupling modules at t_n+1 (generalized-alpha)
+    ┌──▶3) Advance loosely coupled modules and solve explicit IO
+    │      at t_n+1
+    │ ┌▶4) Newton iteration at t_n+1 to jointly:
+    │ │       a) Calculate outputs of tight-coupling and Option 1
+    │ │          modules
+    │ │       b) Correct states and algorithmic accelerations of
+    │ │          tight-coupling modules from acceleration increments
+    │ └────── c) Correct inputs of tight-coupling and Option 1
+    │            modules from input increments
+    │   5) Solve remaining explicit IO at t_n+1
+    │      (ServoDyn, ExternalInflow)
+    └── 6) Correct t_n+1 solution (NumCrctn times; go back to 3)
+        7) Advance time to t_n+1
+
+The steps are:
 
 1. **Extrapolate inputs** of all modules to :math:`t_{n+1}`
    (``FAST_ExtrapInterp``, called before ``FAST_SolverStep``).
