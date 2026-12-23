@@ -267,7 +267,7 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    IF ( LEN_TRIM(Init%RootName) == 0 ) THEN
       CALL GetRoot( InitInput%SDInputFile, Init%RootName )
    ELSE
-      Init%RootName = TRIM(InitInput%RootName)//'.SD'
+      Init%RootName = TRIM(InitInput%RootName)//'.SD'//TRIM(InitInput%InstTag)
    END IF
 
    ! Parse the SubDyn inputs

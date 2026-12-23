@@ -109,6 +109,7 @@ IMPLICIT NONE
   TYPE, PUBLIC :: SD_InitInputType
     CHARACTER(1024)  :: SDInputFile      !< Name of the input file [-]
     CHARACTER(1024)  :: RootName      !< SubDyn rootname [-]
+    CHARACTER(8)  :: InstTag      !< Text added after '.SD' in the output file names; the glue code sets the instance number when it runs several SubDyn instances [-]
     REAL(ReKi)  :: g = 0.0_ReKi      !< Gravity acceleration [-]
     REAL(ReKi)  :: WtrDpth = 0.0_ReKi      !< Water Depth (positive valued) [-]
     INTEGER(IntKi)  :: NTP = 0_IntKi      !< Number of coupled transition pieces [-]
@@ -980,6 +981,7 @@ subroutine SD_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrSta
    ErrMsg  = ''
    DstInitInputData%SDInputFile = SrcInitInputData%SDInputFile
    DstInitInputData%RootName = SrcInitInputData%RootName
+   DstInitInputData%InstTag = SrcInitInputData%InstTag
    DstInitInputData%g = SrcInitInputData%g
    DstInitInputData%WtrDpth = SrcInitInputData%WtrDpth
    DstInitInputData%NTP = SrcInitInputData%NTP
@@ -1041,6 +1043,7 @@ subroutine SD_PackInitInput(RF, Indata)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%SDInputFile)
    call RegPack(RF, InData%RootName)
+   call RegPack(RF, InData%InstTag)
    call RegPack(RF, InData%g)
    call RegPack(RF, InData%WtrDpth)
    call RegPack(RF, InData%NTP)
@@ -1063,6 +1066,7 @@ subroutine SD_UnPackInitInput(RF, OutData)
    if (RF%ErrStat /= ErrID_None) return
    call RegUnpack(RF, OutData%SDInputFile); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%RootName); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%InstTag); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%g); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WtrDpth); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NTP); if (RegCheckErr(RF, RoutineName)) return

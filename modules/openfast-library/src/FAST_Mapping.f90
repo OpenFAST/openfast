@@ -49,6 +49,8 @@ type, public :: FlexInstType
    character(32)     :: Name = ''                              !< Name given by the user
    integer(IntKi)    :: ModID = 0                              !< Module type
    integer(IntKi)    :: Ins = 0                                !< Instance number within the module type
+   integer(IntKi)    :: InsSD = 0                              !< ServoDyn row: number of the SubDyn instance it names (0: none)
+   integer(IntKi)    :: InsMD = 0                              !< ServoDyn row: number of the MoorDyn instance it names (0: none)
    character(1024)   :: File = ''                              !< Input file
    integer(IntKi)    :: nOpt = 0                               !< Number of option words
    character(64)     :: Opt(FlexInstMaxOpt) = ''               !< Option words
@@ -62,6 +64,7 @@ character(128), allocatable, save   :: FlexTopo_Conn(:,:)      !< (3, n): source
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
 public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckPorts
+public :: FlexTopo_SrvDSubDyn, FlexTopo_SrvDMoorDyn
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -731,6 +734,7 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
    character(1024)            :: Words(3 + FlexInstMaxOpt)
    character(64)              :: TypeUC
    logical                    :: LoadOnly
+   logical                    :: Twice
 
    ErrStat = ErrID_None
    ErrMsg = ''
@@ -807,20 +811,60 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
    end do
    FlexInstNum = n
 
-   ! A ServoDyn instance takes the number of the ElastoDyn instance it is attached to
+   ! A ServoDyn row names the instances it acts on: its ElastoDyn (or Simplified-ElastoDyn) instance, whose number it
+   ! takes, and optionally one SubDyn instance (substructure structural control and cable control) and one MoorDyn
+   ! instance (cable control). Nothing is assumed for an instance that is not named.
    do i = 1, n
       if (FlexInst(i)%ModID /= Module_SrvD) cycle
       FlexInst(i)%Ins = 0
+      FlexInst(i)%InsSD = 0
+      FlexInst(i)%InsMD = 0
       do j = 1, FlexInst(i)%nOpt
          k = FlexTopo_FindInst(FlexInst(i)%Opt(j))
-         if (k == 0) cycle
-         if ((FlexInst(k)%ModID == Module_ED .or. FlexInst(k)%ModID == Module_SED) .and. FlexInst(i)%Ins == 0) FlexInst(i)%Ins = FlexInst(k)%Ins
+         if (k == 0) then
+            call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'": "'//trim(FlexInst(i)%Opt(j))// &
+                            '" is not the name of a module instance', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+         Twice = .false.
+         select case (FlexInst(k)%ModID)
+         case (Module_ED, Module_SED)
+            Twice = FlexInst(i)%Ins /= 0
+            FlexInst(i)%Ins = FlexInst(k)%Ins
+         case (Module_SD)
+            Twice = FlexInst(i)%InsSD /= 0
+            FlexInst(i)%InsSD = FlexInst(k)%Ins
+         case (Module_MD)
+            Twice = FlexInst(i)%InsMD /= 0
+            FlexInst(i)%InsMD = FlexInst(k)%Ins
+         case default
+            call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" names "'//trim(FlexInst(k)%Name)// &
+                            '"; it can name an ElastoDyn (or Simplified-ElastoDyn), a SubDyn and a MoorDyn instance only', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end select
+         if (Twice) then
+            call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" names more than one instance of the '// &
+                            'module type of "'//trim(FlexInst(k)%Name)//'"', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
       end do
       if (FlexInst(i)%Ins == 0) then
          call SetErrStat(ErrID_Fatal, 'ServoDyn instance "'//trim(FlexInst(i)%Name)//'" must name the ElastoDyn (or Simplified-ElastoDyn) instance '// &
                          'it is attached to in its options', ErrStat, ErrMsg, RoutineName)
          return
       end if
+      ! No instance is named by two ServoDyn rows
+      do j = 1, i - 1
+         if (FlexInst(j)%ModID /= Module_SrvD) cycle
+         if (FlexInst(j)%Ins == FlexInst(i)%Ins .or. (FlexInst(i)%InsSD > 0 .and. FlexInst(j)%InsSD == FlexInst(i)%InsSD) .or. &
+             (FlexInst(i)%InsMD > 0 .and. FlexInst(j)%InsMD == FlexInst(i)%InsMD)) then
+            call SetErrStat(ErrID_Fatal, 'ServoDyn instances "'//trim(FlexInst(j)%Name)//'" and "'//trim(FlexInst(i)%Name)// &
+                            '" name the same module instance; an instance can be named by one ServoDyn instance only', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end do
    end do
 
    call ReadCom(UnIn, InputFile, 'Section Header: Connections', ErrStat2, ErrMsg2, UnEc); if (Failed()) return
@@ -852,6 +896,18 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
       FlexTopo_Conn(2, i) = FlexTopo_Canon(adjustl(Line(k + 2:)))
       FlexTopo_Conn(3, i) = ''
       if (LoadOnly) FlexTopo_Conn(3, i) = 'LOAD'
+   end do
+
+   ! A port on the left of an arrow can drive several ports; a port on the right is driven by one port only
+   do i = 2, nConn
+      do j = 1, i - 1
+         if (FlexTopo_Norm(FlexTopo_Conn(2, i)) == FlexTopo_Norm(FlexTopo_Conn(2, j))) then
+            call SetErrStat(ErrID_Fatal, 'Rows '//trim(Num2LStr(j))//' and '//trim(Num2LStr(i))//' of the connection table have the same '// &
+                            'port on the right of the arrow ("'//trim(FlexTopo_Conn(2, i))//'"); a port can be driven by one port only', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end do
    end do
 
    call WrScr('')
@@ -929,6 +985,39 @@ integer(IntKi) function FlexTopo_Count(ModID) result(n)
 end function
 
 !> Port name with the user's instance name replaced by the module abbreviation and instance number
+!> Number of the SubDyn instance that a ServoDyn instance acts on (substructure structural control, cable control); 0 for none.
+!! Standard input format: the one SubDyn instance. Free-form input format: the instance named on the ServoDyn row.
+integer(IntKi) function FlexTopo_SrvDSubDyn(SrvDIns) result(InsSD)
+   integer(IntKi), intent(in) :: SrvDIns
+   integer(IntKi)             :: i
+   InsSD = 1
+   if (InputFormat /= InputFormat_FreeForm) return
+   InsSD = 0
+   do i = 1, FlexInstNum
+      if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) InsSD = FlexInst(i)%InsSD
+   end do
+end function
+
+!> True if a ServoDyn instance sends its cable commands to MoorDyn. Standard input format: always (the rules use the
+!! commands of rotor 1). Free-form input format: if the ServoDyn row names the MoorDyn instance.
+logical function FlexTopo_SrvDMoorDyn(SrvDIns) result(Acts)
+   integer(IntKi), intent(in) :: SrvDIns
+   integer(IntKi)             :: i
+   Acts = .true.
+   if (InputFormat /= InputFormat_FreeForm) return
+   Acts = .false.
+   do i = 1, FlexInstNum
+      if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) Acts = FlexInst(i)%InsMD > 0
+   end do
+end function
+
+!> True if the cable commands of a ServoDyn instance are used: those of rotor 1 in the Standard input format; in the
+!! free-form input format the mapping is only made for the ServoDyn instance that names the module
+logical function FlexTopo_SrvDCableSrc(ModSrc) result(Use)
+   type(ModDataType), intent(in) :: ModSrc
+   Use = ModSrc%iRotor == 1 .or. InputFormat == InputFormat_FreeForm
+end function
+
 function FlexTopo_Canon(Spec) result(Out)
    character(*), intent(in)   :: Spec
    character(128)             :: Out
@@ -2720,7 +2809,7 @@ subroutine InitMappings_ED(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                           DstMod=DstMod, &
                           DstDL=DatLoc(ED_u_PlatformPtMesh), &            ! ED%u%PlatformPtMesh
                           DstDispDL=DatLoc(ED_y_PlatformPtMesh), &        ! ED%y%PlatformPtMesh
-                          Active=Turbine%p_FAST%CompSub /= Module_SD, &
+                          Active=(Turbine%p_FAST%CompSub /= Module_SD) .or. (FlexTopo_SrvDSubDyn(SrcMod%Ins) == 0), &
                           ErrStat=ErrStat2, ErrMsg=ErrMsg2)
          if (Failed()) return
       end do
@@ -3442,7 +3531,7 @@ subroutine InitMappings_MD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_SrvD)
 
-      call MapCustom(Mappings, Custom_SrvD_to_MD, SrcMod, DstMod)
+      if (FlexTopo_SrvDMoorDyn(SrcMod%Ins)) call MapCustom(Mappings, Custom_SrvD_to_MD, SrcMod, DstMod)
 
    end select
 
@@ -3592,17 +3681,23 @@ subroutine InitMappings_SD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_SrvD)
 
-      call MapCustom(Mappings, Custom_SrvD_to_SD, SrcMod, DstMod)
+      ! The ServoDyn instance acts on this SubDyn instance: any ServoDyn instance by the Standard rules, the one
+      ! that names this SubDyn instance in the free-form input format
+      if (FlexTopo_SrvDSubDyn(SrcMod%Ins) == DstMod%Ins) then
 
-      ! Substructure Structural Controller
-      do j = 1, Turbine%SrvD%p(SrcMod%Ins)%NumSStC
-         call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                          SrcDL=DatLoc(SrvD_y_SStCLoadMesh, j), &         ! SrvD%y%SStCLoadMesh(j), &
-                          SrcDispDL=DatLoc(SrvD_u_SStCMotionMesh, j), &   ! SrvD%u%SStCMotionMesh(j)
-                          DstDL=DatLoc(SD_u_LMesh), &                     ! SD%u%LMesh
-                          DstDispDL=DatLoc(SD_y_y3Mesh), &                ! SD%y%y3Mesh
-                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
-      end do
+         call MapCustom(Mappings, Custom_SrvD_to_SD, SrcMod, DstMod)
+
+         ! Substructure Structural Controller
+         do j = 1, Turbine%SrvD%p(SrcMod%Ins)%NumSStC
+            call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                             SrcDL=DatLoc(SrvD_y_SStCLoadMesh, j), &         ! SrvD%y%SStCLoadMesh(j), &
+                             SrcDispDL=DatLoc(SrvD_u_SStCMotionMesh, j), &   ! SrvD%u%SStCMotionMesh(j)
+                             DstDL=DatLoc(SD_u_LMesh), &                     ! SD%u%LMesh
+                             DstDispDL=DatLoc(SD_y_y3Mesh), &                ! SD%y%y3Mesh
+                             ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+         end do
+
+      end if
 
    end select
 
@@ -3764,7 +3859,7 @@ subroutine InitMappings_SrvD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
          call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                             SrcDL=DatLoc(ED_y_PlatformPtMesh), &                 ! ED%y%PlatformPtMesh
                             DstDL=DatLoc(SrvD_u_SStCMotionMesh, j), &            ! SrvD%u%SStCMotionMesh(j)
-                            Active=(Turbine%p_FAST%CompSub /= Module_SD), &      ! ED Substructure
+                            Active=(Turbine%p_FAST%CompSub /= Module_SD) .or. (FlexTopo_SrvDSubDyn(DstMod%Ins) == 0), &   ! ED Substructure
                             ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
       end do
 
@@ -3789,6 +3884,7 @@ subroutine InitMappings_SrvD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
          call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                             SrcDL=DatLoc(SD_y_y3Mesh), &               ! SD%y%y3Mesh
                             DstDL=DatLoc(SrvD_u_SStCMotionMesh, j), &  ! SrvD%u%SStCMotionMesh(j)
+                            Active=FlexTopo_SrvDSubDyn(DstMod%Ins) == SrcMod%Ins, &
                             ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
       end do
 
@@ -5089,8 +5185,8 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
 
    case (Custom_SrvD_to_MD)
 
-      ! Use Rotor 1 ServoDyn for MoorDyn inputs
-      if (ModSrc%iRotor == 1) then
+      ! Use Rotor 1 ServoDyn for MoorDyn inputs (free-form input format: the ServoDyn instance that names MoorDyn)
+      if (FlexTopo_SrvDCableSrc(ModSrc)) then
          if (allocated(T%MD%Input(iInput)%DeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
             T%MD%Input(iInput)%DeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL      ! these should be sized identically during init
          end if
@@ -5106,8 +5202,8 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
 
    case (Custom_SrvD_to_SD)
 
-      ! Use Rotor 1 ServoDyn for SubDyn inputs
-      if (ModSrc%iRotor == 1) then
+      ! Use Rotor 1 ServoDyn for SubDyn inputs (free-form input format: the ServoDyn instance that names this SubDyn instance)
+      if (FlexTopo_SrvDCableSrc(ModSrc)) then
          if (allocated(T%SD%Input(iInput, ModDst%Ins)%CableDeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
             T%SD%Input(iInput, ModDst%Ins)%CableDeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL   ! these should be sized identically during init
          end if
