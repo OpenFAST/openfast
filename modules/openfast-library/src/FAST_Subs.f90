@@ -1934,12 +1934,12 @@ CONTAINS
    !! initial motion of its ports from the source port it is connected to. The module switches (Comp*) are not used.
    SUBROUTINE FlexTopo_InitModules()
       INTEGER(IntKi)            :: Order(FlexInstMax), nOrder, iOrd, iInst, iRow
-      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, r, b, jj, kk, ii, Ins, Idx, nBl
+      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, nExtPtfm, iExtPtfm, r, b, jj, kk, ii, Ins, Idx, nBl
       LOGICAL                   :: Found, HasAt, HasRot
       REAL(ReKi)                :: AtPos(3)
       REAL(R8Ki)                :: AtRot(3,3), LinkLen
       REAL(DbKi)                :: Pose6(6)
-      CHARACTER(128)            :: Src, Abbr, PortName, SDName, HDName
+      CHARACTER(128)            :: Src, Abbr, PortName, SDName, HDName, ExtPtfmName
       TYPE(MeshType), POINTER   :: Mesh
 
       nED = FlexTopo_Count(Module_ED)
@@ -1947,16 +1947,17 @@ CONTAINS
       nAD = FlexTopo_Count(Module_AD)
       nSD = max(1, FlexTopo_Count(Module_SD))     ! the SubDyn data are always allocated, as in the Standard input format
       nHD = max(1, FlexTopo_Count(Module_HD))     ! likewise the HydroDyn data
+      nExtPtfm = max(1, FlexTopo_Count(Module_ExtPtfm))     ! and the ExtPtfm data
       p_FAST%NRotors = nED
       if (nED == 0) p_FAST%NRotors = min(1, FlexTopo_Count(Module_SED))
       p_FAST%NumBD = nBD
       IceDim = 1
       if (FlexTopo_Count(Module_IceD) > 0) IceDim = IceD_MaxLegs
 
-      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn, SubDyn and HydroDyn can have several instances
+      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn, SubDyn, HydroDyn and ExtPtfm can have several instances
       do iRow = 1, FlexInstNum
          select case (FlexInst(iRow)%ModID)
-         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD, Module_HD)
+         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD, Module_HD, Module_ExtPtfm)
          case default
             if (FlexInst(iRow)%Ins > 1) then
                call SetErrStat(ErrID_Fatal, 'Module instance "'//TRIM(FlexInst(iRow)%Name)//'": only one instance of this module type '// &
@@ -2029,16 +2030,16 @@ CONTAINS
       allocate(SD%y               (nSD                     ), stat=ErrStat2); if (FailedAlloc("SD%y")) return
       allocate(SD%m               (nSD                     ), stat=ErrStat2); if (FailedAlloc("SD%m")) return
       allocate(Init%OutData_SD    (nSD                     ), stat=ErrStat2); if (FailedAlloc("Init%OutData_SD")) return
-      allocate(ExtPtfm%Input      (InputAryLB:InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%Input")) return
-      allocate(ExtPtfm%InputTimes (InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%InputTimes")) return
-      allocate(ExtPtfm%x          (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%x")) return
-      allocate(ExtPtfm%xd         (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%xd")) return
-      allocate(ExtPtfm%z          (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%z")) return
-      allocate(ExtPtfm%OtherSt    (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%OtherSt")) return
-      allocate(ExtPtfm%p          (1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%p")) return
-      allocate(ExtPtfm%y          (1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%y")) return
-      allocate(ExtPtfm%m          (1), stat=ErrStat2); if (FailedAlloc("ExtPtfm%m")) return
-      allocate(Init%OutData_ExtPtfm(1), stat=ErrStat2); if (FailedAlloc("Init%OutData_ExtPtfm")) return
+      allocate(ExtPtfm%Input      (InputAryLB:InputAryUB, nExtPtfm), stat=ErrStat2); if (FailedAlloc("ExtPtfm%Input")) return
+      allocate(ExtPtfm%InputTimes (InputAryUB, nExtPtfm), stat=ErrStat2); if (FailedAlloc("ExtPtfm%InputTimes")) return
+      allocate(ExtPtfm%x          (nExtPtfm, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%x")) return
+      allocate(ExtPtfm%xd         (nExtPtfm, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%xd")) return
+      allocate(ExtPtfm%z          (nExtPtfm, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%z")) return
+      allocate(ExtPtfm%OtherSt    (nExtPtfm, StateAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%OtherSt")) return
+      allocate(ExtPtfm%p          (nExtPtfm), stat=ErrStat2); if (FailedAlloc("ExtPtfm%p")) return
+      allocate(ExtPtfm%y          (nExtPtfm), stat=ErrStat2); if (FailedAlloc("ExtPtfm%y")) return
+      allocate(ExtPtfm%m          (nExtPtfm), stat=ErrStat2); if (FailedAlloc("ExtPtfm%m")) return
+      allocate(Init%OutData_ExtPtfm(nExtPtfm), stat=ErrStat2); if (FailedAlloc("Init%OutData_ExtPtfm")) return
       allocate(HD%Input             (InputAryLB:InputAryUB, nHD), stat=ErrStat2); if (FailedAlloc("HD%Input")) return
       allocate(HD%InputTimes        (InputAryUB, nHD), stat=ErrStat2); if (FailedAlloc("HD%InputTimes")) return
       allocate(HD%x                 (nHD, StateAryUB), stat=ErrStat2); if (FailedAlloc("HD%x")) return
@@ -2876,12 +2877,16 @@ CONTAINS
          !-------------------------------------------------------------------------
          case (Module_ExtPtfm)
 
+            iExtPtfm = FlexInst(iInst)%Ins
+            ExtPtfmName = 'EXTPTFM'//TRIM(Num2LStr(iExtPtfm))
             Init%InData_ExtPtfm%InputFile = FlexInst(iInst)%File
+            ! Output files <root>.ExtPtfm.* with one instance, <root>.ExtPtfm1.*, <root>.ExtPtfm2.* with several
             Init%InData_ExtPtfm%RootName = trim(p_FAST%OutFileRoot)//'.'//y_FAST%Module_Abrev(Module_ExtPtfm)
+            if (FlexTopo_Count(Module_ExtPtfm) > 1) Init%InData_ExtPtfm%RootName = TRIM(Init%InData_ExtPtfm%RootName)//TRIM(Num2LStr(iExtPtfm))
             Init%InData_ExtPtfm%Linearize = p_FAST%Linearize
 
-            ! Reference position from the source port of the platform
-            call FlexTopo_ConnSrc('EXTPTFM1.PLATFORM', Src, Found)
+            ! Reference position from the source port of the platform of this instance
+            call FlexTopo_ConnSrc(TRIM(ExtPtfmName)//'.PLATFORM', Src, Found)
             if (.not. Found) then
                call SetErrStat(ErrID_Fatal, 'ExtPtfm instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into its Platform port', &
                                ErrStat, ErrMsg, RoutineName)
@@ -2893,14 +2898,14 @@ CONTAINS
             Init%InData_ExtPtfm%PtfmRefzt = Mesh%Position(3,1)
 
             dt_module = p_FAST%DT
-            CALL ExtPtfm_Init(Init%InData_ExtPtfm, ExtPtfm%Input(1, 1), ExtPtfm%p(1), &
-                              ExtPtfm%x(1, STATE_CURR), ExtPtfm%xd(1, STATE_CURR), &
-                              ExtPtfm%z(1, STATE_CURR), ExtPtfm%OtherSt(1, STATE_CURR), &
-                              ExtPtfm%y(1), ExtPtfm%m(1), dt_module, Init%OutData_ExtPtfm(1), ErrStat2, ErrMsg2)
+            CALL ExtPtfm_Init(Init%InData_ExtPtfm, ExtPtfm%Input(1, iExtPtfm), ExtPtfm%p(iExtPtfm), &
+                              ExtPtfm%x(iExtPtfm, STATE_CURR), ExtPtfm%xd(iExtPtfm, STATE_CURR), &
+                              ExtPtfm%z(iExtPtfm, STATE_CURR), ExtPtfm%OtherSt(iExtPtfm, STATE_CURR), &
+                              ExtPtfm%y(iExtPtfm), ExtPtfm%m(iExtPtfm), dt_module, Init%OutData_ExtPtfm(iExtPtfm), ErrStat2, ErrMsg2)
             if (Failed()) return
 
-            CALL MV_AddModule(m_Glue%ModData, MODULE_ExtPtfm, 'ExtPtfm', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_ExtPtfm(1)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            CALL MV_AddModule(m_Glue%ModData, MODULE_ExtPtfm, 'ExtPtfm', iExtPtfm, dt_module, p_FAST%DT, &
+                              Init%OutData_ExtPtfm(iExtPtfm)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
             if (Failed()) return
 
          !-------------------------------------------------------------------------
@@ -3217,7 +3222,7 @@ CONTAINS
             if (Found2) call FlexTopo_SrcPose6(Src2, Pose)
          end if
       case ('EXTPTFM')
-         call FlexTopo_ConnSrc('EXTPTFM1.PLATFORM', Src2, Found2)
+         call FlexTopo_ConnSrc('EXTPTFM'//TRIM(Num2LStr(Ins))//'.PLATFORM', Src2, Found2)
          if (Found2) call FlexTopo_SrcPose6(Src2, Pose)
       end select
    END SUBROUTINE FlexTopo_SrcPose6
@@ -3255,7 +3260,7 @@ CONTAINS
       case (Module_SD)
          Mesh => SD_OutputMeshPointer(SD%y(Ins), MotionDL)
       case (Module_ExtPtfm)
-         Mesh => ExtPtfm_OutputMeshPointer(ExtPtfm%y(1), MotionDL)
+         Mesh => ExtPtfm_OutputMeshPointer(ExtPtfm%y(Ins), MotionDL)
       end select
       if (.not. associated(Mesh)) then
          ErrStat2 = ErrID_Fatal
@@ -4028,10 +4033,11 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_HD )))
    END IF
 
-   IF ( p_FAST%CompSub == Module_SD ) THEN
+   IF ( p_FAST%CompSub == Module_SD .or. FlexTopo_Count(Module_SD) > 0 ) THEN
       y_FAST%Module_Ver( Module_SD )   = Init%OutData_SD(1)%Ver
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_SD )))
-   ELSE IF ( p_FAST%CompSub == Module_ExtPtfm ) THEN
+   END IF
+   IF ( p_FAST%CompSub == Module_ExtPtfm .or. FlexTopo_Count(Module_ExtPtfm) > 0 ) THEN
       y_FAST%Module_Ver( Module_ExtPtfm )   = Init%OutData_ExtPtfm(1)%Ver
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_ExtPtfm )))
    END IF
@@ -4104,7 +4110,11 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
          if (allocated(Init%OutData_SD(i)%WriteOutputHdr))  y_FAST%numOuts(Module_SD)        = y_FAST%numOuts(Module_SD) + size(Init%OutData_SD(i)%WriteOutputHdr)
       end do
    end if
-   if (allocated(Init%OutData_ExtPtfm(1)%WriteOutputHdr))   y_FAST%numOuts(Module_ExtPtfm)   = size(Init%OutData_ExtPtfm(1)%WriteOutputHdr)
+   if (allocated(Init%OutData_ExtPtfm)) then
+      do i = 1, size(Init%OutData_ExtPtfm)
+         if (allocated(Init%OutData_ExtPtfm(i)%WriteOutputHdr))  y_FAST%numOuts(Module_ExtPtfm)  = y_FAST%numOuts(Module_ExtPtfm) + size(Init%OutData_ExtPtfm(i)%WriteOutputHdr)
+      end do
+   end if
    if (allocated(Init%OutData_MAP%WriteOutputHdr))       y_FAST%numOuts(Module_MAP)       = size(Init%OutData_MAP%WriteOutputHdr)
    if (allocated(Init%OutData_FEAM%WriteOutputHdr))      y_FAST%numOuts(Module_FEAM)      = size(Init%OutData_FEAM%WriteOutputHdr)
    if (allocated(Init%OutData_MD%WriteOutputHdr))        y_FAST%numOuts(Module_MD)        = size(Init%OutData_MD%WriteOutputHdr)
@@ -4315,12 +4325,19 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       end do
    end if
 
-   ! ExtPtfm_MCKF
-   do i = 1, y_FAST%numOuts(Module_ExtPtfm) 
-      y_FAST%ChannelNames(indxNext) = Init%OutData_ExtPtfm(1)%WriteOutputHdr(i)
-      y_FAST%ChannelUnits(indxNext) = Init%OutData_ExtPtfm(1)%WriteOutputUnt(i)
-      indxNext = indxNext + 1
-   end do
+   ! ExtPtfm_MCKF: with several instances the channel names of instance k start with "P<k>"
+   if (y_FAST%numOuts(Module_ExtPtfm) > 0) then
+      prefix = ''
+      do j = 1, size(Init%OutData_ExtPtfm)
+         if (.not. allocated(Init%OutData_ExtPtfm(j)%WriteOutputHdr)) cycle
+         if (size(Init%OutData_ExtPtfm) > 1) prefix = 'P'//Num2LStr(j)
+         do i = 1, size(Init%OutData_ExtPtfm(j)%WriteOutputHdr)
+            y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_ExtPtfm(j)%WriteOutputHdr(i)
+            y_FAST%ChannelUnits(indxNext) = Init%OutData_ExtPtfm(j)%WriteOutputUnt(i)
+            indxNext = indxNext + 1
+         end do
+      end do
+   end if
 
    ! MAP
    do i = 1, y_FAST%numOuts(Module_MAP) 
@@ -7393,7 +7410,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
          ! Generate glue-code output file
          CALL WrOutputLine(t_global, p_FAST, y_FAST, IfW%y%WriteOutput, ExtInfw%y%WriteOutput, &
                            ED%y, SED%y%WriteOutput, RD%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
-                           HD%y, SD%y, ExtPtfm%y(1)%WriteOutput, MAPp%y%WriteOutput, &
+                           HD%y, SD%y, ExtPtfm%y, MAPp%y%WriteOutput, &
                            FEAM%y%WriteOutput, MD%y%WriteOutput, Orca%y%WriteOutput, IceF%y%WriteOutput, &
                            IceD%y, SlD%y(1)%WriteOutput, BD%y, ErrStat, ErrMsg )
    ENDIF
@@ -7409,7 +7426,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
 END SUBROUTINE WriteOutputToFile
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes the module output to the primary output file(s).
-SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput,&
+SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm,&
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, ErrStat, ErrMsg)
 
    IMPLICIT                        NONE
@@ -7431,7 +7448,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SeaStOutput(:)                     !< SeaState WriteOutput values
    TYPE(HydroDyn_OutputType), INTENT(IN)   :: y_HD(:)                            !< HydroDyn output data
    TYPE(SD_OutputType),      INTENT(IN)    :: y_SD(:)                            !< SubDyn output data
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtPtfmOutput(:)                   !< ExtPtfm_MCKF WriteOutput values
+   TYPE(ExtPtfm_OutputType), INTENT(IN)    :: y_ExtPtfm(:)                       !< ExtPtfm_MCKF output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MAPOutput(:)                       !< MAP WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: FEAMOutput(:)                      !< FEAMooring WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MDOutput(:)                        !< MoorDyn WriteOutput values
@@ -7454,7 +7471,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    ErrStat = ErrID_None
    ErrMsg  = ''
 
-   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput, &
+   CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm, &
                       MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    IF (p_FAST%WrTxtOutFile) THEN
@@ -7524,7 +7541,7 @@ SUBROUTINE FillOutputAry_T(T, Outputs)
                       T%SeaSt%y%WriteOutput, &
                       T%HD%y, &
                       T%SD%y, &
-                      T%ExtPtfm%y(1)%WriteOutput, &
+                      T%ExtPtfm%y, &
                       T%MAP%y%WriteOutput, &
                       T%FEAM%y%WriteOutput, &
                       T%MD%y%WriteOutput, &
@@ -7539,7 +7556,7 @@ END SUBROUTINE FillOutputAry_T
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine concatenates all of the WriteOutput values from the module Output into one array to be written to the FAST
 !! output file.
-SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, ExtPtfmOutput, &
+SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm, &
                         MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
 
    TYPE(FAST_ParameterType), INTENT(IN)    :: p_FAST                             !< Glue-code simulation parameters
@@ -7556,7 +7573,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SeaStOutput(:)                     !< SeaState WriteOutput values
    TYPE(HydroDyn_OutputType), INTENT(IN)   :: y_HD(:)                            !< HydroDyn output data
    TYPE(SD_OutputType),      INTENT(IN)    :: y_SD(:)                            !< SubDyn output data
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtPtfmOutput(:)                   !< ExtPtfm_MCKF WriteOutput values
+   TYPE(ExtPtfm_OutputType), INTENT(IN)    :: y_ExtPtfm(:)                       !< ExtPtfm_MCKF output data
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MAPOutput(:)                       !< MAP WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: FEAMOutput(:)                      !< FEAMooring WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: MDOutput(:)                        !< MoorDyn WriteOutput values
@@ -7675,9 +7692,12 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
       end if
          
       if (y_FAST%numOuts(Module_ExtPtfm) > 0) then
-         IndexLast = IndexNext + size(ExtPtfmOutput) - 1
-         OutputAry(IndexNext:IndexLast) = ExtPtfmOutput
-         IndexNext = IndexLast + 1
+         do i = 1, size(y_ExtPtfm)
+            if (.not. allocated(y_ExtPtfm(i)%WriteOutput)) cycle
+            IndexLast = IndexNext + size(y_ExtPtfm(i)%WriteOutput) - 1
+            OutputAry(IndexNext:IndexLast) = y_ExtPtfm(i)%WriteOutput
+            IndexNext = IndexLast + 1
+         end do
       end if
 
       if (y_FAST%numOuts(Module_MAP) > 0) then
@@ -8069,7 +8089,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    END IF
 
    ! SubDyn
-   IF ( p_FAST%CompSub == Module_SD .and. allocated(SD%Input)) THEN
+   IF ( (p_FAST%CompSub == Module_SD .or. FlexTopo_Count(Module_SD) > 0) .and. allocated(SD%Input)) THEN
       DO k = 1, size(SD%y)     ! with several instances the instance number follows "SD" in the file names
          Suffix = 'SD'
          if (size(SD%y) > 1) Suffix = 'SD'//trim(num2lstr(k))
@@ -8081,8 +8101,15 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
          END DO
          !call MeshWrVTK(p_FAST%TurbinePos, SD%y%y3Mesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_y3Mesh_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
       END DO
-   ELSE IF ( p_FAST%CompSub == Module_ExtPtfm .and. allocated(ExtPtfm%Input)) THEN
-      call MeshWrVTK(p_FAST%TurbinePos, ExtPtfm%y(1)%PtfmMesh, trim(p_FAST%VTK_OutFileRoot)//'.ExtPtfm', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, ExtPtfm%Input(1, 1)%PtfmMesh )
+   END IF
+
+   ! ExtPtfm
+   IF ( (p_FAST%CompSub == Module_ExtPtfm .or. FlexTopo_Count(Module_ExtPtfm) > 0) .and. allocated(ExtPtfm%Input)) THEN
+      DO k = 1, size(ExtPtfm%y)     ! with several instances the instance number follows "ExtPtfm" in the file names
+         Suffix = 'ExtPtfm'
+         if (size(ExtPtfm%y) > 1) Suffix = 'ExtPtfm'//trim(num2lstr(k))
+         call MeshWrVTK(p_FAST%TurbinePos, ExtPtfm%y(k)%PtfmMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(Suffix), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, ExtPtfm%Input(1, k)%PtfmMesh )
+      END DO
    END IF
 
    ! MAP

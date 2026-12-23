@@ -984,7 +984,6 @@ integer(IntKi) function FlexTopo_Count(ModID) result(n)
    n = count(FlexInst(1:FlexInstNum)%ModID == ModID)
 end function
 
-!> Port name with the user's instance name replaced by the module abbreviation and instance number
 !> Number of the SubDyn instance that a ServoDyn instance acts on (substructure structural control, cable control); 0 for none.
 !! Standard input format: the one SubDyn instance. Free-form input format: the instance named on the ServoDyn row.
 integer(IntKi) function FlexTopo_SrvDSubDyn(SrvDIns) result(InsSD)
@@ -996,6 +995,17 @@ integer(IntKi) function FlexTopo_SrvDSubDyn(SrvDIns) result(InsSD)
    do i = 1, FlexInstNum
       if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) InsSD = FlexInst(i)%InsSD
    end do
+end function
+
+!> True if the substructure structural control of a ServoDyn instance acts on the platform of its ElastoDyn instance.
+!! Standard input format: if SubDyn is not used. Free-form input format: if the ServoDyn row names no SubDyn instance.
+logical function FlexTopo_SrvDOnPlatform(CompSub, SrvDIns) result(OnPtfm)
+   integer(IntKi), intent(in) :: CompSub, SrvDIns
+   if (InputFormat == InputFormat_FreeForm) then
+      OnPtfm = FlexTopo_SrvDSubDyn(SrvDIns) == 0
+   else
+      OnPtfm = CompSub /= Module_SD
+   end if
 end function
 
 !> True if a ServoDyn instance sends its cable commands to MoorDyn. Standard input format: always (the rules use the
@@ -1044,6 +1054,7 @@ logical function FlexTopo_SrvDCableSrc(ModSrc) result(Use)
    Use = ModSrc%iRotor == 1 .or. InputFormat == InputFormat_FreeForm
 end function
 
+!> Port name with the user's instance name replaced by the module abbreviation and instance number
 function FlexTopo_Canon(Spec) result(Out)
    character(*), intent(in)   :: Spec
    character(128)             :: Out
@@ -1748,7 +1759,7 @@ subroutine FlexTopo_PortNames(ModID, Names)
    case (Module_SlD)
       Names = [character(16) :: 'Soil']
    case (Module_ExtPtfm)
-      Names = [character(16) :: 'Platform', 'FloatingBody']
+      Names = [character(16) :: 'Platform', 'FloatingBody', 'ConnPoints']
    case default
       allocate(Names(0))
    end select
@@ -2051,6 +2062,7 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
       select case (trim(PortName))
       case ('PLATFORM');     IsSrc = .false.; MotionDL = DatLoc(ExtPtfm_u_PtfmMesh); LoadDL = DatLoc(ExtPtfm_y_PtfmMesh)
       case ('FLOATINGBODY'); IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_FBMesh);   LoadDL = DatLoc(ExtPtfm_u_FBMesh)
+      case ('CONNPOINTS');   IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_ConnMesh); LoadDL = DatLoc(ExtPtfm_u_ConnLDMesh)
       case default;          Found = .false.
       end select
 
@@ -2835,7 +2847,7 @@ subroutine InitMappings_ED(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                           DstMod=DstMod, &
                           DstDL=DatLoc(ED_u_PlatformPtMesh), &            ! ED%u%PlatformPtMesh
                           DstDispDL=DatLoc(ED_y_PlatformPtMesh), &        ! ED%y%PlatformPtMesh
-                          Active=(Turbine%p_FAST%CompSub /= Module_SD) .or. (FlexTopo_SrvDSubDyn(SrcMod%Ins) == 0), &
+                          Active=FlexTopo_SrvDOnPlatform(Turbine%p_FAST%CompSub, SrcMod%Ins), &
                           ErrStat=ErrStat2, ErrMsg=ErrMsg2)
          if (Failed()) return
       end do
@@ -3899,7 +3911,7 @@ subroutine InitMappings_SrvD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
          call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                             SrcDL=DatLoc(ED_y_PlatformPtMesh), &                 ! ED%y%PlatformPtMesh
                             DstDL=DatLoc(SrvD_u_SStCMotionMesh, j), &            ! SrvD%u%SStCMotionMesh(j)
-                            Active=(Turbine%p_FAST%CompSub /= Module_SD) .or. (FlexTopo_SrvDSubDyn(DstMod%Ins) == 0), &   ! ED Substructure
+                            Active=FlexTopo_SrvDOnPlatform(Turbine%p_FAST%CompSub, DstMod%Ins), &   ! ED Substructure
                             ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
       end do
 
