@@ -103,8 +103,9 @@ All solver parameters are set in the main OpenFAST input file
      - integer
      - Select the structural dynamics module: ``1`` = ElastoDyn,
        ``2`` = BeamDyn (blades only, ElastoDyn still handles the tower/platform),
-       ``3`` = Simplified ElastoDyn.  The chosen modules become TC members when
-       ``ModCoupling ≥ 2``.
+       ``3`` = Simplified ElastoDyn.  ElastoDyn and BeamDyn become TC members
+       when ``ModCoupling ≥ 2``.  Simplified ElastoDyn is never a TC member;
+       it is an Option 1 module.
    * - ``CompSub``
      - integer
      - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm.
