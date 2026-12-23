@@ -326,13 +326,15 @@ path. See :numref:`FF:AmbWindAMReX` for further details on the expected
 directory structure.
 
 **DirStartIndex** [quoted string] specifies the directory index suffix
-(e.g., ``"00000"``) corresponding to the simulation start time
-:math:`t=0`. The string length determines the zero-padding width applied
-to all directory index numbers; the number of leading zeros in
-**DirStartIndex** sets the total field width used when constructing
-subsequent directory names. FAST.Farm automatically searches for all
-available time steps beginning from this index. It is recommended to use
-quotes around this value.
+(e.g., ``"00000"``) of the directories corresponding to the simulation
+start time :math:`t=0`. It must be written exactly as in the directory
+names, including leading zeros. FAST.Farm does not construct the names of
+the later directories from this value: it finds the directories that
+match **WindDirPrefix** and assigns them to time steps by the simulation
+time in their headers, so the later indices may be wider than
+**DirStartIndex** and need not be evenly spaced (see
+:numref:`FF:AmbWindAMReX`). It is recommended to use quotes around this
+value.
 
 **DT_Low-AMReX** [sec] sets the time step of the low-resolution ambient
 wind data and the global (driver/glue-code) time step of FAST.Farm. All
@@ -410,6 +412,8 @@ blade chord length. The high-resolution domains will occupy the same
 space as portions of the low-resolution domain, requiring domains
 overlap.
 
+.. _FF:Input:WD:
+
 Wake Dynamics
 ~~~~~~~~~~~~~
 
@@ -465,11 +469,32 @@ The wake planes are defined by the following parameters:
    When a Cartesian grid is used, the y and z coordinates extend from
    (-NumRaddi+1)*dr to  (NumRadii-1)*dr.
 
--  **NumPlanes** [integer] (:math:`N_p`) sets the number of wake planes.
-   To ensure the wake deficits are accurately captured by FAST.Farm,
-   **NumPlanes** should be set so that the wake planes propagate a
-   sufficient distance downstream, preferably until the wake deficit
-   decays away.
+-  **NumDFull** [-] sets the downstream distance over which the wake is
+   propagated at full strength, as a multiple of **RotorDiamRef**, and
+   must be greater than zero. To ensure the wake deficits are accurately
+   captured by FAST.Farm, **NumDFull** should be set so that the wake
+   planes propagate a sufficient distance downstream, preferably until
+   the wake deficit decays away. If the DEFAULT keyword is specified in
+   place of a numerical value, **NumDFull** is set to 15.
+
+-  **NumDBuff** [-] sets the length of the buffer region that follows, as
+   a multiple of **RotorDiamRef**, and must be zero or greater. Across
+   the buffer region, the wake deficit passed to the ambient wind and
+   array effects module is reduced linearly from its full value to zero,
+   so that the wake does not end abruptly. A wake plane is removed when
+   it is further than (**NumDFull** + **NumDBuff**) **RotorDiamRef**
+   downstream of the rotor. If the DEFAULT keyword is specified in place
+   of a numerical value, **NumDBuff** is set to 5.
+
+The number of wake planes (:math:`N_p`) is not an input. It changes
+during the simulation as wake planes are added at the rotor and removed
+at the end of the buffer region. FAST.Farm sets the largest number of
+wake planes that it stores for each turbine from **NumDFull** +
+**NumDBuff**; for the polar wake model (**Mod_Wake** = 1) this number
+also depends on **C_Meander**. If a wake needs more planes than this,
+FAST.Farm removes the excess planes, issues a warning once for that
+turbine, and prints a summary of the removed planes at the end of the
+simulation.
 
 The next :math:`20` inputs are user-specified calibration parameters and
 options that influence the wake-dynamics calculations. The parameters
@@ -1221,8 +1246,8 @@ first low-resolution read waits until WakeDynamics has placed the initial wake
 planes at the rotors, so only the area around the turbines is read. High-resolution
 sub-volumes are always read in full. This reduces the time spent reading the
 low-resolution data when the precursor output is split into boxes in *X* and
-*Y* that are small compared with the chunks (as AMR-Wind sampling output
-usually is) and the wakes do not reach the whole domain, for example early in
+*Y* that are small compared with the chunks and the wakes do not reach the
+whole domain, for example early in
 a simulation. The results are the same as reading the full domain. Cells in
 boxes that are not read are set to NaN, so they appear as NaN in the
 low-resolution disturbed wind visualization output (see

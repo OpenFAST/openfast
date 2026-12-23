@@ -107,10 +107,14 @@ the *.bin.vtk* files. FAST.Farm cannot read these binary files back in as
 ambient wind. For all other values of **Mod_AmbWind**, the files are text
 files named as described above.
 
-At each visualization output step, FAST.Farm also writes
-*<RootName>.Low.AMReXBoxes.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
-together with the ParaView series file *<RootName>.Low.AMReXBoxes.vtk.series*.
-Each file is a wireframe that outlines, at the cell faces, the AMReX boxes of
+With AMReX precursor data (**Mod_AmbWind** = 4), whenever any visualization
+output is requested (**WrDisWind** = TRUE, **NOutDisWindXY**,
+**NOutDisWindYZ**, or **NOutDisWindXZ** greater than zero, or
+**OutAllPlanes** = TRUE), FAST.Farm also writes
+*<RootName>.Low.AMReXBoxes.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory
+every **WrDisDT** seconds. At the end of the simulation, it writes the
+ParaView series file *<RootName>.Low.AMReXBoxes.vtk.series*, which lists
+these files. Each file is a wireframe that outlines, at the cell faces, the AMReX boxes of
 the low-resolution plotfile that were read for that step. The cell data
 *BoxIndex* on the outline of each box is the index of the box in
 *Level_0/Cell_H* of the plotfile (counting from zero); the *FabOnDisk* lines of
@@ -119,10 +123,12 @@ box. On steps where the full domain is read, all
 boxes are shown. Parts of the low-resolution domain outside the outlined boxes
 are the NaN values described above.
 
-At each visualization output step, FAST.Farm also writes
-*<RootName>.Low.kdtreeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory,
-together with the ParaView series file *<RootName>.Low.kdtreeChunks.vtk.series*,
-for any ambient wind source. FAST.Farm divides the low-resolution domain into
+For any ambient wind source, whenever any of the same visualization outputs
+is requested, FAST.Farm also writes
+*<RootName>.Low.kdtreeChunks.<n*\ :sub:`low`\ *>.vtk* to the *vtk_ff* directory
+every **WrDisDT** seconds. At the end of the simulation, it writes the
+ParaView series file *<RootName>.Low.kdtreeChunks.vtk.series*, which lists
+these files. FAST.Farm divides the low-resolution domain into
 chunks in X and Y, each spanning the full height, and computes the wake effects
 only in the chunks that a wake plane can reach at that step. Each file is a
 wireframe that outlines, at the cell faces, the chunks in use for that step.
@@ -151,15 +157,25 @@ Wake dynamics Plane Files
 -------------------------
 
 Setting the option **OutAllPlanes** to true in the main FAST.Farm input file
-will result in the wake planes of the Wake Dynamics module to be written.
-The same option also controls the wake-plane VTK output of the ambient wind and array
-effects module, written to the ``wakes`` subfolder of ``vtk_ff``.
+will result in two sets of wake-plane files to be written, both in VTK format:
+one by the Wake Dynamics module and one by the ambient wind and array effects
+module.
 This option requires intensive writing to disk and will drastically slow down the simulation.
-The wake planes are written in VTK format, in the folder `vtk_ff_planes` at the root
-of the simulation directory.
+
+The ambient wind and array effects module writes its files to the ``wakes``
+subfolder of ``vtk_ff`` every **WrDisDT** seconds. For each turbine, these are
+a wireframe file per output step that outlines all of its wake planes
+(*<RootName>.T<n*\ :sub:`t`\ *>.WakePlanesWireFrame.<n*\ :sub:`low`\ *>.vtk*)
+and a file per wake plane and output step with the wake velocity deficit on
+the plane. ParaView series files that list each set are written at the end of
+the simulation.
+
+The Wake Dynamics module writes its files to the folder `vtk_ff_planes` at the root
+of the simulation directory. The rest of this section describes these files.
 A VTK file is written for each plane, time step and turbine. 
 The number of planes written will increase with each **DT_Low** time step, until 
-the full number of planes **Num_Planes** is reached.
+the wake reaches the end of the buffer region set by **NumDFull** and
+**NumDBuff** (see :numref:`FF:Input:WD`), where the planes are removed.
 The coordinates of the planes are in the meandering frame of reference (not global coordinates)
 and using Cartesian coordinates.
 The following field are always written: 
