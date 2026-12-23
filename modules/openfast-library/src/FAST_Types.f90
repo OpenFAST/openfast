@@ -448,30 +448,30 @@ IMPLICIT NONE
 ! =======================
 ! =========  SoilDyn_Data  =======
   TYPE, PUBLIC :: SoilDyn_Data
-    TYPE(SlD_ContinuousStateType) , DIMENSION(:), ALLOCATABLE  :: x      !< Continuous states [-]
+    TYPE(SlD_ContinuousStateType) , DIMENSION(:,:), ALLOCATABLE  :: x      !< Continuous states [-]
     TYPE(SlD_ContinuousStateType)  :: dxdt      !< Continuous state derivatives [-]
-    TYPE(SlD_DiscreteStateType) , DIMENSION(:), ALLOCATABLE  :: xd      !< Discrete states [-]
-    TYPE(SlD_ConstraintStateType) , DIMENSION(:), ALLOCATABLE  :: z      !< Constraint states [-]
-    TYPE(SlD_OtherStateType) , DIMENSION(:), ALLOCATABLE  :: OtherSt      !< Other states [-]
-    TYPE(SlD_ParameterType)  :: p      !< Parameters [-]
+    TYPE(SlD_DiscreteStateType) , DIMENSION(:,:), ALLOCATABLE  :: xd      !< Discrete states [-]
+    TYPE(SlD_ConstraintStateType) , DIMENSION(:,:), ALLOCATABLE  :: z      !< Constraint states [-]
+    TYPE(SlD_OtherStateType) , DIMENSION(:,:), ALLOCATABLE  :: OtherSt      !< Other states [-]
+    TYPE(SlD_ParameterType) , DIMENSION(:), ALLOCATABLE  :: p      !< Parameters [-]
     TYPE(SlD_InputType)  :: u      !< System inputs [-]
-    TYPE(SlD_OutputType)  :: y      !< System outputs [-]
-    TYPE(SlD_MiscVarType)  :: m      !< Misc/optimization variables [-]
-    TYPE(SlD_InputType) , DIMENSION(:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
-    REAL(DbKi) , DIMENSION(:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
+    TYPE(SlD_OutputType) , DIMENSION(:), ALLOCATABLE  :: y      !< System outputs [-]
+    TYPE(SlD_MiscVarType) , DIMENSION(:), ALLOCATABLE  :: m      !< Misc/optimization variables [-]
+    TYPE(SlD_InputType) , DIMENSION(:,:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
+    REAL(DbKi) , DIMENSION(:,:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
   END TYPE SoilDyn_Data
 ! =======================
 ! =========  ExtPtfm_Data  =======
   TYPE, PUBLIC :: ExtPtfm_Data
-    TYPE(ExtPtfm_ContinuousStateType) , DIMENSION(:), ALLOCATABLE  :: x      !< Continuous states [-]
-    TYPE(ExtPtfm_DiscreteStateType) , DIMENSION(:), ALLOCATABLE  :: xd      !< Discrete states [-]
-    TYPE(ExtPtfm_ConstraintStateType) , DIMENSION(:), ALLOCATABLE  :: z      !< Constraint states [-]
-    TYPE(ExtPtfm_OtherStateType) , DIMENSION(:), ALLOCATABLE  :: OtherSt      !< Other states [-]
-    TYPE(ExtPtfm_ParameterType)  :: p      !< Parameters [-]
-    TYPE(ExtPtfm_OutputType)  :: y      !< System outputs [-]
-    TYPE(ExtPtfm_MiscVarType)  :: m      !< Misc/optimization variables [-]
-    TYPE(ExtPtfm_InputType) , DIMENSION(:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
-    REAL(DbKi) , DIMENSION(:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
+    TYPE(ExtPtfm_ContinuousStateType) , DIMENSION(:,:), ALLOCATABLE  :: x      !< Continuous states [-]
+    TYPE(ExtPtfm_DiscreteStateType) , DIMENSION(:,:), ALLOCATABLE  :: xd      !< Discrete states [-]
+    TYPE(ExtPtfm_ConstraintStateType) , DIMENSION(:,:), ALLOCATABLE  :: z      !< Constraint states [-]
+    TYPE(ExtPtfm_OtherStateType) , DIMENSION(:,:), ALLOCATABLE  :: OtherSt      !< Other states [-]
+    TYPE(ExtPtfm_ParameterType) , DIMENSION(:), ALLOCATABLE  :: p      !< Parameters [-]
+    TYPE(ExtPtfm_OutputType) , DIMENSION(:), ALLOCATABLE  :: y      !< System outputs [-]
+    TYPE(ExtPtfm_MiscVarType) , DIMENSION(:), ALLOCATABLE  :: m      !< Misc/optimization variables [-]
+    TYPE(ExtPtfm_InputType) , DIMENSION(:,:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
+    REAL(DbKi) , DIMENSION(:,:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
   END TYPE ExtPtfm_Data
 ! =======================
 ! =========  SeaState_Data  =======
@@ -489,16 +489,16 @@ IMPLICIT NONE
 ! =======================
 ! =========  HydroDyn_Data  =======
   TYPE, PUBLIC :: HydroDyn_Data
-    TYPE(HydroDyn_ContinuousStateType) , DIMENSION(:), ALLOCATABLE  :: x      !< Continuous states [-]
+    TYPE(HydroDyn_ContinuousStateType) , DIMENSION(:,:), ALLOCATABLE  :: x      !< Continuous states [-]
     TYPE(HydroDyn_ContinuousStateType)  :: dxdt      !< Continuous state derivatives [-]
-    TYPE(HydroDyn_DiscreteStateType) , DIMENSION(:), ALLOCATABLE  :: xd      !< Discrete states [-]
-    TYPE(HydroDyn_ConstraintStateType) , DIMENSION(:), ALLOCATABLE  :: z      !< Constraint states [-]
-    TYPE(HydroDyn_OtherStateType) , DIMENSION(:), ALLOCATABLE  :: OtherSt      !< Other states [-]
-    TYPE(HydroDyn_ParameterType)  :: p      !< Parameters [-]
-    TYPE(HydroDyn_OutputType)  :: y      !< System outputs [-]
-    TYPE(HydroDyn_MiscVarType)  :: m      !< Misc/optimization variables [-]
-    TYPE(HydroDyn_InputType) , DIMENSION(:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
-    REAL(DbKi) , DIMENSION(:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
+    TYPE(HydroDyn_DiscreteStateType) , DIMENSION(:,:), ALLOCATABLE  :: xd      !< Discrete states [-]
+    TYPE(HydroDyn_ConstraintStateType) , DIMENSION(:,:), ALLOCATABLE  :: z      !< Constraint states [-]
+    TYPE(HydroDyn_OtherStateType) , DIMENSION(:,:), ALLOCATABLE  :: OtherSt      !< Other states [-]
+    TYPE(HydroDyn_ParameterType) , DIMENSION(:), ALLOCATABLE  :: p      !< Parameters [-]
+    TYPE(HydroDyn_OutputType) , DIMENSION(:), ALLOCATABLE  :: y      !< System outputs [-]
+    TYPE(HydroDyn_MiscVarType) , DIMENSION(:), ALLOCATABLE  :: m      !< Misc/optimization variables [-]
+    TYPE(HydroDyn_InputType) , DIMENSION(:,:), ALLOCATABLE  :: Input      !< Array of inputs associated with InputTimes [-]
+    REAL(DbKi) , DIMENSION(:,:), ALLOCATABLE  :: InputTimes      !< Array of times associated with Input Array [-]
   END TYPE HydroDyn_Data
 ! =======================
 ! =========  IceFloe_Data  =======
@@ -618,11 +618,11 @@ IMPLICIT NONE
     TYPE(SeaSt_InitInputType)  :: InData_SeaSt      !< SeaSt Initialization input data [-]
     TYPE(SeaSt_InitOutputType)  :: OutData_SeaSt      !< SeaSt Initialization output data [-]
     TYPE(HydroDyn_InitInputType)  :: InData_HD      !< HD Initialization input data [-]
-    TYPE(HydroDyn_InitOutputType)  :: OutData_HD      !< HD Initialization output data [-]
+    TYPE(HydroDyn_InitOutputType) , DIMENSION(:), ALLOCATABLE  :: OutData_HD      !< HD Initialization output data [-]
     TYPE(SD_InitInputType)  :: InData_SD      !< SD Initialization input data [-]
     TYPE(SD_InitOutputType) , DIMENSION(:), ALLOCATABLE  :: OutData_SD      !< SD Initialization output data [-]
     TYPE(ExtPtfm_InitInputType)  :: InData_ExtPtfm      !< ExtPtfm Initialization input data [-]
-    TYPE(ExtPtfm_InitOutputType)  :: OutData_ExtPtfm      !< ExtPtfm Initialization output data [-]
+    TYPE(ExtPtfm_InitOutputType) , DIMENSION(:), ALLOCATABLE  :: OutData_ExtPtfm      !< ExtPtfm Initialization output data [-]
     TYPE(MAP_InitInputType)  :: InData_MAP      !< MAP Initialization input data [-]
     TYPE(MAP_InitOutputType)  :: OutData_MAP      !< MAP Initialization output data [-]
     TYPE(FEAM_InitInputType)  :: InData_FEAM      !< FEAM Initialization input data [-]
@@ -636,7 +636,7 @@ IMPLICIT NONE
     TYPE(IceD_InitInputType)  :: InData_IceD      !< IceD Initialization input data [-]
     TYPE(IceD_InitOutputType)  :: OutData_IceD      !< IceD Initialization output data (each instance will have the same output channels) [-]
     TYPE(SlD_InitInputType)  :: InData_SlD      !< SlD Initialization input data [-]
-    TYPE(SlD_InitOutputType)  :: OutData_SlD      !< SlD Initialization output data [-]
+    TYPE(SlD_InitOutputType) , DIMENSION(:), ALLOCATABLE  :: OutData_SlD      !< SlD Initialization output data [-]
   END TYPE FAST_InitData
 ! =======================
 ! =========  FAST_ExternInitType  =======
@@ -6316,113 +6316,162 @@ subroutine FAST_CopySoilDyn_Data(SrcSoilDyn_DataData, DstSoilDyn_DataData, CtrlC
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_CopySoilDyn_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(SrcSoilDyn_DataData%x)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%x)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%x)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%x)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%x)
       if (.not. allocated(DstSoilDyn_DataData%x)) then
-         allocate(DstSoilDyn_DataData%x(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%x(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%x.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_CopyContState(SrcSoilDyn_DataData%x(i1), DstSoilDyn_DataData%x(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_CopyContState(SrcSoilDyn_DataData%x(i1,i2), DstSoilDyn_DataData%x(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    call SlD_CopyContState(SrcSoilDyn_DataData%dxdt, DstSoilDyn_DataData%dxdt, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
    if (allocated(SrcSoilDyn_DataData%xd)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%xd)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%xd)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%xd)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%xd)
       if (.not. allocated(DstSoilDyn_DataData%xd)) then
-         allocate(DstSoilDyn_DataData%xd(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%xd(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%xd.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_CopyDiscState(SrcSoilDyn_DataData%xd(i1), DstSoilDyn_DataData%xd(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_CopyDiscState(SrcSoilDyn_DataData%xd(i1,i2), DstSoilDyn_DataData%xd(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcSoilDyn_DataData%z)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%z)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%z)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%z)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%z)
       if (.not. allocated(DstSoilDyn_DataData%z)) then
-         allocate(DstSoilDyn_DataData%z(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%z(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%z.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_CopyConstrState(SrcSoilDyn_DataData%z(i1), DstSoilDyn_DataData%z(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_CopyConstrState(SrcSoilDyn_DataData%z(i1,i2), DstSoilDyn_DataData%z(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcSoilDyn_DataData%OtherSt)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%OtherSt)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%OtherSt)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%OtherSt)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%OtherSt)
       if (.not. allocated(DstSoilDyn_DataData%OtherSt)) then
-         allocate(DstSoilDyn_DataData%OtherSt(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%OtherSt(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%OtherSt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_CopyOtherState(SrcSoilDyn_DataData%OtherSt(i1,i2), DstSoilDyn_DataData%OtherSt(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
+      end do
+   end if
+   if (allocated(SrcSoilDyn_DataData%p)) then
+      LB(1:1) = lbound(SrcSoilDyn_DataData%p)
+      UB(1:1) = ubound(SrcSoilDyn_DataData%p)
+      if (.not. allocated(DstSoilDyn_DataData%p)) then
+         allocate(DstSoilDyn_DataData%p(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%p.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
       do i1 = LB(1), UB(1)
-         call SlD_CopyOtherState(SrcSoilDyn_DataData%OtherSt(i1), DstSoilDyn_DataData%OtherSt(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SlD_CopyParam(SrcSoilDyn_DataData%p(i1), DstSoilDyn_DataData%p(i1), CtrlCode, ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   call SlD_CopyParam(SrcSoilDyn_DataData%p, DstSoilDyn_DataData%p, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
    call SlD_CopyInput(SrcSoilDyn_DataData%u, DstSoilDyn_DataData%u, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   call SlD_CopyOutput(SrcSoilDyn_DataData%y, DstSoilDyn_DataData%y, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call SlD_CopyMisc(SrcSoilDyn_DataData%m, DstSoilDyn_DataData%m, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcSoilDyn_DataData%y)) then
+      LB(1:1) = lbound(SrcSoilDyn_DataData%y)
+      UB(1:1) = ubound(SrcSoilDyn_DataData%y)
+      if (.not. allocated(DstSoilDyn_DataData%y)) then
+         allocate(DstSoilDyn_DataData%y(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%y.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_CopyOutput(SrcSoilDyn_DataData%y(i1), DstSoilDyn_DataData%y(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
+   if (allocated(SrcSoilDyn_DataData%m)) then
+      LB(1:1) = lbound(SrcSoilDyn_DataData%m)
+      UB(1:1) = ubound(SrcSoilDyn_DataData%m)
+      if (.not. allocated(DstSoilDyn_DataData%m)) then
+         allocate(DstSoilDyn_DataData%m(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%m.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_CopyMisc(SrcSoilDyn_DataData%m(i1), DstSoilDyn_DataData%m(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    if (allocated(SrcSoilDyn_DataData%Input)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%Input)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%Input)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%Input)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%Input)
       if (.not. allocated(DstSoilDyn_DataData%Input)) then
-         allocate(DstSoilDyn_DataData%Input(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%Input(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%Input.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_CopyInput(SrcSoilDyn_DataData%Input(i1), DstSoilDyn_DataData%Input(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_CopyInput(SrcSoilDyn_DataData%Input(i1,i2), DstSoilDyn_DataData%Input(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcSoilDyn_DataData%InputTimes)) then
-      LB(1:1) = lbound(SrcSoilDyn_DataData%InputTimes)
-      UB(1:1) = ubound(SrcSoilDyn_DataData%InputTimes)
+      LB(1:2) = lbound(SrcSoilDyn_DataData%InputTimes)
+      UB(1:2) = ubound(SrcSoilDyn_DataData%InputTimes)
       if (.not. allocated(DstSoilDyn_DataData%InputTimes)) then
-         allocate(DstSoilDyn_DataData%InputTimes(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstSoilDyn_DataData%InputTimes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstSoilDyn_DataData%InputTimes.', ErrStat, ErrMsg, RoutineName)
             return
@@ -6436,65 +6485,96 @@ subroutine FAST_DestroySoilDyn_Data(SoilDyn_DataData, ErrStat, ErrMsg)
    type(SoilDyn_Data), intent(inout) :: SoilDyn_DataData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_DestroySoilDyn_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(SoilDyn_DataData%x)) then
-      LB(1:1) = lbound(SoilDyn_DataData%x)
-      UB(1:1) = ubound(SoilDyn_DataData%x)
-      do i1 = LB(1), UB(1)
-         call SlD_DestroyContState(SoilDyn_DataData%x(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(SoilDyn_DataData%x)
+      UB(1:2) = ubound(SoilDyn_DataData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_DestroyContState(SoilDyn_DataData%x(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(SoilDyn_DataData%x)
    end if
    call SlD_DestroyContState(SoilDyn_DataData%dxdt, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (allocated(SoilDyn_DataData%xd)) then
-      LB(1:1) = lbound(SoilDyn_DataData%xd)
-      UB(1:1) = ubound(SoilDyn_DataData%xd)
-      do i1 = LB(1), UB(1)
-         call SlD_DestroyDiscState(SoilDyn_DataData%xd(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(SoilDyn_DataData%xd)
+      UB(1:2) = ubound(SoilDyn_DataData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_DestroyDiscState(SoilDyn_DataData%xd(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(SoilDyn_DataData%xd)
    end if
    if (allocated(SoilDyn_DataData%z)) then
-      LB(1:1) = lbound(SoilDyn_DataData%z)
-      UB(1:1) = ubound(SoilDyn_DataData%z)
-      do i1 = LB(1), UB(1)
-         call SlD_DestroyConstrState(SoilDyn_DataData%z(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(SoilDyn_DataData%z)
+      UB(1:2) = ubound(SoilDyn_DataData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_DestroyConstrState(SoilDyn_DataData%z(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(SoilDyn_DataData%z)
    end if
    if (allocated(SoilDyn_DataData%OtherSt)) then
-      LB(1:1) = lbound(SoilDyn_DataData%OtherSt)
-      UB(1:1) = ubound(SoilDyn_DataData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call SlD_DestroyOtherState(SoilDyn_DataData%OtherSt(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(SoilDyn_DataData%OtherSt)
+      UB(1:2) = ubound(SoilDyn_DataData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_DestroyOtherState(SoilDyn_DataData%OtherSt(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(SoilDyn_DataData%OtherSt)
    end if
-   call SlD_DestroyParam(SoilDyn_DataData%p, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(SoilDyn_DataData%p)) then
+      LB(1:1) = lbound(SoilDyn_DataData%p)
+      UB(1:1) = ubound(SoilDyn_DataData%p)
+      do i1 = LB(1), UB(1)
+         call SlD_DestroyParam(SoilDyn_DataData%p(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(SoilDyn_DataData%p)
+   end if
    call SlD_DestroyInput(SoilDyn_DataData%u, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call SlD_DestroyOutput(SoilDyn_DataData%y, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call SlD_DestroyMisc(SoilDyn_DataData%m, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (allocated(SoilDyn_DataData%Input)) then
-      LB(1:1) = lbound(SoilDyn_DataData%Input)
-      UB(1:1) = ubound(SoilDyn_DataData%Input)
+   if (allocated(SoilDyn_DataData%y)) then
+      LB(1:1) = lbound(SoilDyn_DataData%y)
+      UB(1:1) = ubound(SoilDyn_DataData%y)
       do i1 = LB(1), UB(1)
-         call SlD_DestroyInput(SoilDyn_DataData%Input(i1), ErrStat2, ErrMsg2)
+         call SlD_DestroyOutput(SoilDyn_DataData%y(i1), ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(SoilDyn_DataData%y)
+   end if
+   if (allocated(SoilDyn_DataData%m)) then
+      LB(1:1) = lbound(SoilDyn_DataData%m)
+      UB(1:1) = ubound(SoilDyn_DataData%m)
+      do i1 = LB(1), UB(1)
+         call SlD_DestroyMisc(SoilDyn_DataData%m(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(SoilDyn_DataData%m)
+   end if
+   if (allocated(SoilDyn_DataData%Input)) then
+      LB(1:2) = lbound(SoilDyn_DataData%Input)
+      UB(1:2) = ubound(SoilDyn_DataData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_DestroyInput(SoilDyn_DataData%Input(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(SoilDyn_DataData%Input)
    end if
@@ -6507,57 +6587,91 @@ subroutine FAST_PackSoilDyn_Data(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(SoilDyn_Data), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'FAST_PackSoilDyn_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, allocated(InData%x))
    if (allocated(InData%x)) then
-      call RegPackBounds(RF, 1, lbound(InData%x), ubound(InData%x))
-      LB(1:1) = lbound(InData%x)
-      UB(1:1) = ubound(InData%x)
-      do i1 = LB(1), UB(1)
-         call SlD_PackContState(RF, InData%x(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%x), ubound(InData%x))
+      LB(1:2) = lbound(InData%x)
+      UB(1:2) = ubound(InData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_PackContState(RF, InData%x(i1,i2)) 
+         end do
       end do
    end if
    call SlD_PackContState(RF, InData%dxdt) 
    call RegPack(RF, allocated(InData%xd))
    if (allocated(InData%xd)) then
-      call RegPackBounds(RF, 1, lbound(InData%xd), ubound(InData%xd))
-      LB(1:1) = lbound(InData%xd)
-      UB(1:1) = ubound(InData%xd)
-      do i1 = LB(1), UB(1)
-         call SlD_PackDiscState(RF, InData%xd(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%xd), ubound(InData%xd))
+      LB(1:2) = lbound(InData%xd)
+      UB(1:2) = ubound(InData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_PackDiscState(RF, InData%xd(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%z))
    if (allocated(InData%z)) then
-      call RegPackBounds(RF, 1, lbound(InData%z), ubound(InData%z))
-      LB(1:1) = lbound(InData%z)
-      UB(1:1) = ubound(InData%z)
-      do i1 = LB(1), UB(1)
-         call SlD_PackConstrState(RF, InData%z(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%z), ubound(InData%z))
+      LB(1:2) = lbound(InData%z)
+      UB(1:2) = ubound(InData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_PackConstrState(RF, InData%z(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%OtherSt))
    if (allocated(InData%OtherSt)) then
-      call RegPackBounds(RF, 1, lbound(InData%OtherSt), ubound(InData%OtherSt))
-      LB(1:1) = lbound(InData%OtherSt)
-      UB(1:1) = ubound(InData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call SlD_PackOtherState(RF, InData%OtherSt(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%OtherSt), ubound(InData%OtherSt))
+      LB(1:2) = lbound(InData%OtherSt)
+      UB(1:2) = ubound(InData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_PackOtherState(RF, InData%OtherSt(i1,i2)) 
+         end do
       end do
    end if
-   call SlD_PackParam(RF, InData%p) 
+   call RegPack(RF, allocated(InData%p))
+   if (allocated(InData%p)) then
+      call RegPackBounds(RF, 1, lbound(InData%p), ubound(InData%p))
+      LB(1:1) = lbound(InData%p)
+      UB(1:1) = ubound(InData%p)
+      do i1 = LB(1), UB(1)
+         call SlD_PackParam(RF, InData%p(i1)) 
+      end do
+   end if
    call SlD_PackInput(RF, InData%u) 
-   call SlD_PackOutput(RF, InData%y) 
-   call SlD_PackMisc(RF, InData%m) 
+   call RegPack(RF, allocated(InData%y))
+   if (allocated(InData%y)) then
+      call RegPackBounds(RF, 1, lbound(InData%y), ubound(InData%y))
+      LB(1:1) = lbound(InData%y)
+      UB(1:1) = ubound(InData%y)
+      do i1 = LB(1), UB(1)
+         call SlD_PackOutput(RF, InData%y(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%m))
+   if (allocated(InData%m)) then
+      call RegPackBounds(RF, 1, lbound(InData%m), ubound(InData%m))
+      LB(1:1) = lbound(InData%m)
+      UB(1:1) = ubound(InData%m)
+      do i1 = LB(1), UB(1)
+         call SlD_PackMisc(RF, InData%m(i1)) 
+      end do
+   end if
    call RegPack(RF, allocated(InData%Input))
    if (allocated(InData%Input)) then
-      call RegPackBounds(RF, 1, lbound(InData%Input), ubound(InData%Input))
-      LB(1:1) = lbound(InData%Input)
-      UB(1:1) = ubound(InData%Input)
-      do i1 = LB(1), UB(1)
-         call SlD_PackInput(RF, InData%Input(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%Input), ubound(InData%Input))
+      LB(1:2) = lbound(InData%Input)
+      UB(1:2) = ubound(InData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_PackInput(RF, InData%Input(i1,i2)) 
+         end do
       end do
    end if
    call RegPackAlloc(RF, InData%InputTimes)
@@ -6568,79 +6682,125 @@ subroutine FAST_UnPackSoilDyn_Data(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(SoilDyn_Data), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'FAST_UnPackSoilDyn_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    if (allocated(OutData%x)) deallocate(OutData%x)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%x(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%x(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%x.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_UnpackContState(RF, OutData%x(i1)) ! x 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_UnpackContState(RF, OutData%x(i1,i2)) ! x 
+         end do
       end do
    end if
    call SlD_UnpackContState(RF, OutData%dxdt) ! dxdt 
    if (allocated(OutData%xd)) deallocate(OutData%xd)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%xd(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%xd(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%xd.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_UnpackDiscState(RF, OutData%xd(i1)) ! xd 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_UnpackDiscState(RF, OutData%xd(i1,i2)) ! xd 
+         end do
       end do
    end if
    if (allocated(OutData%z)) deallocate(OutData%z)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%z(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%z(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%z.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_UnpackConstrState(RF, OutData%z(i1)) ! z 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_UnpackConstrState(RF, OutData%z(i1,i2)) ! z 
+         end do
       end do
    end if
    if (allocated(OutData%OtherSt)) deallocate(OutData%OtherSt)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%OtherSt(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OtherSt(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OtherSt.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_UnpackOtherState(RF, OutData%OtherSt(i1)) ! OtherSt 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_UnpackOtherState(RF, OutData%OtherSt(i1,i2)) ! OtherSt 
+         end do
       end do
    end if
-   call SlD_UnpackParam(RF, OutData%p) ! p 
-   call SlD_UnpackInput(RF, OutData%u) ! u 
-   call SlD_UnpackOutput(RF, OutData%y) ! y 
-   call SlD_UnpackMisc(RF, OutData%m) ! m 
-   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   if (allocated(OutData%p)) deallocate(OutData%p)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
       call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%Input(LB(1):UB(1)),stat=stat)
+      allocate(OutData%p(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%p.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_UnpackParam(RF, OutData%p(i1)) ! p 
+      end do
+   end if
+   call SlD_UnpackInput(RF, OutData%u) ! u 
+   if (allocated(OutData%y)) deallocate(OutData%y)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%y(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%y.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_UnpackOutput(RF, OutData%y(i1)) ! y 
+      end do
+   end if
+   if (allocated(OutData%m)) deallocate(OutData%m)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%m(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%m.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_UnpackMisc(RF, OutData%m(i1)) ! m 
+      end do
+   end if
+   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%Input(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Input.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call SlD_UnpackInput(RF, OutData%Input(i1)) ! Input 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call SlD_UnpackInput(RF, OutData%Input(i1,i2)) ! Input 
+         end do
       end do
    end if
    call RegUnpackAlloc(RF, OutData%InputTimes); if (RegCheckErr(RF, RoutineName)) return
@@ -6652,107 +6812,156 @@ subroutine FAST_CopyExtPtfm_Data(SrcExtPtfm_DataData, DstExtPtfm_DataData, CtrlC
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_CopyExtPtfm_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(SrcExtPtfm_DataData%x)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%x)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%x)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%x)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%x)
       if (.not. allocated(DstExtPtfm_DataData%x)) then
-         allocate(DstExtPtfm_DataData%x(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%x(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%x.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_CopyContState(SrcExtPtfm_DataData%x(i1), DstExtPtfm_DataData%x(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_CopyContState(SrcExtPtfm_DataData%x(i1,i2), DstExtPtfm_DataData%x(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcExtPtfm_DataData%xd)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%xd)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%xd)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%xd)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%xd)
       if (.not. allocated(DstExtPtfm_DataData%xd)) then
-         allocate(DstExtPtfm_DataData%xd(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%xd(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%xd.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_CopyDiscState(SrcExtPtfm_DataData%xd(i1), DstExtPtfm_DataData%xd(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_CopyDiscState(SrcExtPtfm_DataData%xd(i1,i2), DstExtPtfm_DataData%xd(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcExtPtfm_DataData%z)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%z)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%z)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%z)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%z)
       if (.not. allocated(DstExtPtfm_DataData%z)) then
-         allocate(DstExtPtfm_DataData%z(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%z(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%z.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_CopyConstrState(SrcExtPtfm_DataData%z(i1), DstExtPtfm_DataData%z(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_CopyConstrState(SrcExtPtfm_DataData%z(i1,i2), DstExtPtfm_DataData%z(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcExtPtfm_DataData%OtherSt)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%OtherSt)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%OtherSt)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%OtherSt)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%OtherSt)
       if (.not. allocated(DstExtPtfm_DataData%OtherSt)) then
-         allocate(DstExtPtfm_DataData%OtherSt(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%OtherSt(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%OtherSt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_CopyOtherState(SrcExtPtfm_DataData%OtherSt(i1,i2), DstExtPtfm_DataData%OtherSt(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
+      end do
+   end if
+   if (allocated(SrcExtPtfm_DataData%p)) then
+      LB(1:1) = lbound(SrcExtPtfm_DataData%p)
+      UB(1:1) = ubound(SrcExtPtfm_DataData%p)
+      if (.not. allocated(DstExtPtfm_DataData%p)) then
+         allocate(DstExtPtfm_DataData%p(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%p.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
       do i1 = LB(1), UB(1)
-         call ExtPtfm_CopyOtherState(SrcExtPtfm_DataData%OtherSt(i1), DstExtPtfm_DataData%OtherSt(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call ExtPtfm_CopyParam(SrcExtPtfm_DataData%p(i1), DstExtPtfm_DataData%p(i1), CtrlCode, ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   call ExtPtfm_CopyParam(SrcExtPtfm_DataData%p, DstExtPtfm_DataData%p, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call ExtPtfm_CopyOutput(SrcExtPtfm_DataData%y, DstExtPtfm_DataData%y, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call ExtPtfm_CopyMisc(SrcExtPtfm_DataData%m, DstExtPtfm_DataData%m, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcExtPtfm_DataData%y)) then
+      LB(1:1) = lbound(SrcExtPtfm_DataData%y)
+      UB(1:1) = ubound(SrcExtPtfm_DataData%y)
+      if (.not. allocated(DstExtPtfm_DataData%y)) then
+         allocate(DstExtPtfm_DataData%y(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%y.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_CopyOutput(SrcExtPtfm_DataData%y(i1), DstExtPtfm_DataData%y(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
+   if (allocated(SrcExtPtfm_DataData%m)) then
+      LB(1:1) = lbound(SrcExtPtfm_DataData%m)
+      UB(1:1) = ubound(SrcExtPtfm_DataData%m)
+      if (.not. allocated(DstExtPtfm_DataData%m)) then
+         allocate(DstExtPtfm_DataData%m(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%m.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_CopyMisc(SrcExtPtfm_DataData%m(i1), DstExtPtfm_DataData%m(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    if (allocated(SrcExtPtfm_DataData%Input)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%Input)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%Input)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%Input)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%Input)
       if (.not. allocated(DstExtPtfm_DataData%Input)) then
-         allocate(DstExtPtfm_DataData%Input(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%Input(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%Input.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_CopyInput(SrcExtPtfm_DataData%Input(i1), DstExtPtfm_DataData%Input(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_CopyInput(SrcExtPtfm_DataData%Input(i1,i2), DstExtPtfm_DataData%Input(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcExtPtfm_DataData%InputTimes)) then
-      LB(1:1) = lbound(SrcExtPtfm_DataData%InputTimes)
-      UB(1:1) = ubound(SrcExtPtfm_DataData%InputTimes)
+      LB(1:2) = lbound(SrcExtPtfm_DataData%InputTimes)
+      UB(1:2) = ubound(SrcExtPtfm_DataData%InputTimes)
       if (.not. allocated(DstExtPtfm_DataData%InputTimes)) then
-         allocate(DstExtPtfm_DataData%InputTimes(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstExtPtfm_DataData%InputTimes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstExtPtfm_DataData%InputTimes.', ErrStat, ErrMsg, RoutineName)
             return
@@ -6766,61 +6975,92 @@ subroutine FAST_DestroyExtPtfm_Data(ExtPtfm_DataData, ErrStat, ErrMsg)
    type(ExtPtfm_Data), intent(inout) :: ExtPtfm_DataData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_DestroyExtPtfm_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(ExtPtfm_DataData%x)) then
-      LB(1:1) = lbound(ExtPtfm_DataData%x)
-      UB(1:1) = ubound(ExtPtfm_DataData%x)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_DestroyContState(ExtPtfm_DataData%x(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(ExtPtfm_DataData%x)
+      UB(1:2) = ubound(ExtPtfm_DataData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_DestroyContState(ExtPtfm_DataData%x(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(ExtPtfm_DataData%x)
    end if
    if (allocated(ExtPtfm_DataData%xd)) then
-      LB(1:1) = lbound(ExtPtfm_DataData%xd)
-      UB(1:1) = ubound(ExtPtfm_DataData%xd)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_DestroyDiscState(ExtPtfm_DataData%xd(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(ExtPtfm_DataData%xd)
+      UB(1:2) = ubound(ExtPtfm_DataData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_DestroyDiscState(ExtPtfm_DataData%xd(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(ExtPtfm_DataData%xd)
    end if
    if (allocated(ExtPtfm_DataData%z)) then
-      LB(1:1) = lbound(ExtPtfm_DataData%z)
-      UB(1:1) = ubound(ExtPtfm_DataData%z)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_DestroyConstrState(ExtPtfm_DataData%z(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(ExtPtfm_DataData%z)
+      UB(1:2) = ubound(ExtPtfm_DataData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_DestroyConstrState(ExtPtfm_DataData%z(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(ExtPtfm_DataData%z)
    end if
    if (allocated(ExtPtfm_DataData%OtherSt)) then
-      LB(1:1) = lbound(ExtPtfm_DataData%OtherSt)
-      UB(1:1) = ubound(ExtPtfm_DataData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_DestroyOtherState(ExtPtfm_DataData%OtherSt(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(ExtPtfm_DataData%OtherSt)
+      UB(1:2) = ubound(ExtPtfm_DataData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_DestroyOtherState(ExtPtfm_DataData%OtherSt(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(ExtPtfm_DataData%OtherSt)
    end if
-   call ExtPtfm_DestroyParam(ExtPtfm_DataData%p, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call ExtPtfm_DestroyOutput(ExtPtfm_DataData%y, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call ExtPtfm_DestroyMisc(ExtPtfm_DataData%m, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (allocated(ExtPtfm_DataData%Input)) then
-      LB(1:1) = lbound(ExtPtfm_DataData%Input)
-      UB(1:1) = ubound(ExtPtfm_DataData%Input)
+   if (allocated(ExtPtfm_DataData%p)) then
+      LB(1:1) = lbound(ExtPtfm_DataData%p)
+      UB(1:1) = ubound(ExtPtfm_DataData%p)
       do i1 = LB(1), UB(1)
-         call ExtPtfm_DestroyInput(ExtPtfm_DataData%Input(i1), ErrStat2, ErrMsg2)
+         call ExtPtfm_DestroyParam(ExtPtfm_DataData%p(i1), ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ExtPtfm_DataData%p)
+   end if
+   if (allocated(ExtPtfm_DataData%y)) then
+      LB(1:1) = lbound(ExtPtfm_DataData%y)
+      UB(1:1) = ubound(ExtPtfm_DataData%y)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_DestroyOutput(ExtPtfm_DataData%y(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ExtPtfm_DataData%y)
+   end if
+   if (allocated(ExtPtfm_DataData%m)) then
+      LB(1:1) = lbound(ExtPtfm_DataData%m)
+      UB(1:1) = ubound(ExtPtfm_DataData%m)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_DestroyMisc(ExtPtfm_DataData%m(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ExtPtfm_DataData%m)
+   end if
+   if (allocated(ExtPtfm_DataData%Input)) then
+      LB(1:2) = lbound(ExtPtfm_DataData%Input)
+      UB(1:2) = ubound(ExtPtfm_DataData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_DestroyInput(ExtPtfm_DataData%Input(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(ExtPtfm_DataData%Input)
    end if
@@ -6833,55 +7073,89 @@ subroutine FAST_PackExtPtfm_Data(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(ExtPtfm_Data), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'FAST_PackExtPtfm_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, allocated(InData%x))
    if (allocated(InData%x)) then
-      call RegPackBounds(RF, 1, lbound(InData%x), ubound(InData%x))
-      LB(1:1) = lbound(InData%x)
-      UB(1:1) = ubound(InData%x)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_PackContState(RF, InData%x(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%x), ubound(InData%x))
+      LB(1:2) = lbound(InData%x)
+      UB(1:2) = ubound(InData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_PackContState(RF, InData%x(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%xd))
    if (allocated(InData%xd)) then
-      call RegPackBounds(RF, 1, lbound(InData%xd), ubound(InData%xd))
-      LB(1:1) = lbound(InData%xd)
-      UB(1:1) = ubound(InData%xd)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_PackDiscState(RF, InData%xd(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%xd), ubound(InData%xd))
+      LB(1:2) = lbound(InData%xd)
+      UB(1:2) = ubound(InData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_PackDiscState(RF, InData%xd(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%z))
    if (allocated(InData%z)) then
-      call RegPackBounds(RF, 1, lbound(InData%z), ubound(InData%z))
-      LB(1:1) = lbound(InData%z)
-      UB(1:1) = ubound(InData%z)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_PackConstrState(RF, InData%z(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%z), ubound(InData%z))
+      LB(1:2) = lbound(InData%z)
+      UB(1:2) = ubound(InData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_PackConstrState(RF, InData%z(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%OtherSt))
    if (allocated(InData%OtherSt)) then
-      call RegPackBounds(RF, 1, lbound(InData%OtherSt), ubound(InData%OtherSt))
-      LB(1:1) = lbound(InData%OtherSt)
-      UB(1:1) = ubound(InData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_PackOtherState(RF, InData%OtherSt(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%OtherSt), ubound(InData%OtherSt))
+      LB(1:2) = lbound(InData%OtherSt)
+      UB(1:2) = ubound(InData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_PackOtherState(RF, InData%OtherSt(i1,i2)) 
+         end do
       end do
    end if
-   call ExtPtfm_PackParam(RF, InData%p) 
-   call ExtPtfm_PackOutput(RF, InData%y) 
-   call ExtPtfm_PackMisc(RF, InData%m) 
+   call RegPack(RF, allocated(InData%p))
+   if (allocated(InData%p)) then
+      call RegPackBounds(RF, 1, lbound(InData%p), ubound(InData%p))
+      LB(1:1) = lbound(InData%p)
+      UB(1:1) = ubound(InData%p)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_PackParam(RF, InData%p(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%y))
+   if (allocated(InData%y)) then
+      call RegPackBounds(RF, 1, lbound(InData%y), ubound(InData%y))
+      LB(1:1) = lbound(InData%y)
+      UB(1:1) = ubound(InData%y)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_PackOutput(RF, InData%y(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%m))
+   if (allocated(InData%m)) then
+      call RegPackBounds(RF, 1, lbound(InData%m), ubound(InData%m))
+      LB(1:1) = lbound(InData%m)
+      UB(1:1) = ubound(InData%m)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_PackMisc(RF, InData%m(i1)) 
+      end do
+   end if
    call RegPack(RF, allocated(InData%Input))
    if (allocated(InData%Input)) then
-      call RegPackBounds(RF, 1, lbound(InData%Input), ubound(InData%Input))
-      LB(1:1) = lbound(InData%Input)
-      UB(1:1) = ubound(InData%Input)
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_PackInput(RF, InData%Input(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%Input), ubound(InData%Input))
+      LB(1:2) = lbound(InData%Input)
+      UB(1:2) = ubound(InData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_PackInput(RF, InData%Input(i1,i2)) 
+         end do
       end do
    end if
    call RegPackAlloc(RF, InData%InputTimes)
@@ -6892,77 +7166,123 @@ subroutine FAST_UnPackExtPtfm_Data(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(ExtPtfm_Data), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'FAST_UnPackExtPtfm_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    if (allocated(OutData%x)) deallocate(OutData%x)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%x(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%x(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%x.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_UnpackContState(RF, OutData%x(i1)) ! x 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_UnpackContState(RF, OutData%x(i1,i2)) ! x 
+         end do
       end do
    end if
    if (allocated(OutData%xd)) deallocate(OutData%xd)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%xd(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%xd(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%xd.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_UnpackDiscState(RF, OutData%xd(i1)) ! xd 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_UnpackDiscState(RF, OutData%xd(i1,i2)) ! xd 
+         end do
       end do
    end if
    if (allocated(OutData%z)) deallocate(OutData%z)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%z(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%z(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%z.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_UnpackConstrState(RF, OutData%z(i1)) ! z 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_UnpackConstrState(RF, OutData%z(i1,i2)) ! z 
+         end do
       end do
    end if
    if (allocated(OutData%OtherSt)) deallocate(OutData%OtherSt)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%OtherSt(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OtherSt(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OtherSt.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_UnpackOtherState(RF, OutData%OtherSt(i1)) ! OtherSt 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_UnpackOtherState(RF, OutData%OtherSt(i1,i2)) ! OtherSt 
+         end do
       end do
    end if
-   call ExtPtfm_UnpackParam(RF, OutData%p) ! p 
-   call ExtPtfm_UnpackOutput(RF, OutData%y) ! y 
-   call ExtPtfm_UnpackMisc(RF, OutData%m) ! m 
-   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   if (allocated(OutData%p)) deallocate(OutData%p)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
       call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%Input(LB(1):UB(1)),stat=stat)
+      allocate(OutData%p(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%p.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_UnpackParam(RF, OutData%p(i1)) ! p 
+      end do
+   end if
+   if (allocated(OutData%y)) deallocate(OutData%y)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%y(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%y.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_UnpackOutput(RF, OutData%y(i1)) ! y 
+      end do
+   end if
+   if (allocated(OutData%m)) deallocate(OutData%m)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%m(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%m.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_UnpackMisc(RF, OutData%m(i1)) ! m 
+      end do
+   end if
+   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%Input(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Input.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call ExtPtfm_UnpackInput(RF, OutData%Input(i1)) ! Input 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call ExtPtfm_UnpackInput(RF, OutData%Input(i1,i2)) ! Input 
+         end do
       end do
    end if
    call RegUnpackAlloc(RF, OutData%InputTimes); if (RegCheckErr(RF, RoutineName)) return
@@ -7296,110 +7616,159 @@ subroutine FAST_CopyHydroDyn_Data(SrcHydroDyn_DataData, DstHydroDyn_DataData, Ct
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_CopyHydroDyn_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(SrcHydroDyn_DataData%x)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%x)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%x)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%x)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%x)
       if (.not. allocated(DstHydroDyn_DataData%x)) then
-         allocate(DstHydroDyn_DataData%x(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%x(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%x.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_CopyContState(SrcHydroDyn_DataData%x(i1), DstHydroDyn_DataData%x(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_CopyContState(SrcHydroDyn_DataData%x(i1,i2), DstHydroDyn_DataData%x(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    call HydroDyn_CopyContState(SrcHydroDyn_DataData%dxdt, DstHydroDyn_DataData%dxdt, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
    if (allocated(SrcHydroDyn_DataData%xd)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%xd)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%xd)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%xd)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%xd)
       if (.not. allocated(DstHydroDyn_DataData%xd)) then
-         allocate(DstHydroDyn_DataData%xd(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%xd(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%xd.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_CopyDiscState(SrcHydroDyn_DataData%xd(i1), DstHydroDyn_DataData%xd(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_CopyDiscState(SrcHydroDyn_DataData%xd(i1,i2), DstHydroDyn_DataData%xd(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcHydroDyn_DataData%z)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%z)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%z)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%z)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%z)
       if (.not. allocated(DstHydroDyn_DataData%z)) then
-         allocate(DstHydroDyn_DataData%z(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%z(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%z.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_CopyConstrState(SrcHydroDyn_DataData%z(i1), DstHydroDyn_DataData%z(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_CopyConstrState(SrcHydroDyn_DataData%z(i1,i2), DstHydroDyn_DataData%z(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcHydroDyn_DataData%OtherSt)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%OtherSt)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%OtherSt)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%OtherSt)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%OtherSt)
       if (.not. allocated(DstHydroDyn_DataData%OtherSt)) then
-         allocate(DstHydroDyn_DataData%OtherSt(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%OtherSt(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%OtherSt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_CopyOtherState(SrcHydroDyn_DataData%OtherSt(i1,i2), DstHydroDyn_DataData%OtherSt(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
+      end do
+   end if
+   if (allocated(SrcHydroDyn_DataData%p)) then
+      LB(1:1) = lbound(SrcHydroDyn_DataData%p)
+      UB(1:1) = ubound(SrcHydroDyn_DataData%p)
+      if (.not. allocated(DstHydroDyn_DataData%p)) then
+         allocate(DstHydroDyn_DataData%p(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%p.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
       do i1 = LB(1), UB(1)
-         call HydroDyn_CopyOtherState(SrcHydroDyn_DataData%OtherSt(i1), DstHydroDyn_DataData%OtherSt(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call HydroDyn_CopyParam(SrcHydroDyn_DataData%p(i1), DstHydroDyn_DataData%p(i1), CtrlCode, ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   call HydroDyn_CopyParam(SrcHydroDyn_DataData%p, DstHydroDyn_DataData%p, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call HydroDyn_CopyOutput(SrcHydroDyn_DataData%y, DstHydroDyn_DataData%y, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call HydroDyn_CopyMisc(SrcHydroDyn_DataData%m, DstHydroDyn_DataData%m, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcHydroDyn_DataData%y)) then
+      LB(1:1) = lbound(SrcHydroDyn_DataData%y)
+      UB(1:1) = ubound(SrcHydroDyn_DataData%y)
+      if (.not. allocated(DstHydroDyn_DataData%y)) then
+         allocate(DstHydroDyn_DataData%y(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%y.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_CopyOutput(SrcHydroDyn_DataData%y(i1), DstHydroDyn_DataData%y(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
+   if (allocated(SrcHydroDyn_DataData%m)) then
+      LB(1:1) = lbound(SrcHydroDyn_DataData%m)
+      UB(1:1) = ubound(SrcHydroDyn_DataData%m)
+      if (.not. allocated(DstHydroDyn_DataData%m)) then
+         allocate(DstHydroDyn_DataData%m(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%m.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_CopyMisc(SrcHydroDyn_DataData%m(i1), DstHydroDyn_DataData%m(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    if (allocated(SrcHydroDyn_DataData%Input)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%Input)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%Input)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%Input)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%Input)
       if (.not. allocated(DstHydroDyn_DataData%Input)) then
-         allocate(DstHydroDyn_DataData%Input(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%Input(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%Input.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_CopyInput(SrcHydroDyn_DataData%Input(i1), DstHydroDyn_DataData%Input(i1), CtrlCode, ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-         if (ErrStat >= AbortErrLev) return
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_CopyInput(SrcHydroDyn_DataData%Input(i1,i2), DstHydroDyn_DataData%Input(i1,i2), CtrlCode, ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+            if (ErrStat >= AbortErrLev) return
+         end do
       end do
    end if
    if (allocated(SrcHydroDyn_DataData%InputTimes)) then
-      LB(1:1) = lbound(SrcHydroDyn_DataData%InputTimes)
-      UB(1:1) = ubound(SrcHydroDyn_DataData%InputTimes)
+      LB(1:2) = lbound(SrcHydroDyn_DataData%InputTimes)
+      UB(1:2) = ubound(SrcHydroDyn_DataData%InputTimes)
       if (.not. allocated(DstHydroDyn_DataData%InputTimes)) then
-         allocate(DstHydroDyn_DataData%InputTimes(LB(1):UB(1)), stat=ErrStat2)
+         allocate(DstHydroDyn_DataData%InputTimes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
             call SetErrStat(ErrID_Fatal, 'Error allocating DstHydroDyn_DataData%InputTimes.', ErrStat, ErrMsg, RoutineName)
             return
@@ -7413,63 +7782,94 @@ subroutine FAST_DestroyHydroDyn_Data(HydroDyn_DataData, ErrStat, ErrMsg)
    type(HydroDyn_Data), intent(inout) :: HydroDyn_DataData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_DestroyHydroDyn_Data'
    ErrStat = ErrID_None
    ErrMsg  = ''
    if (allocated(HydroDyn_DataData%x)) then
-      LB(1:1) = lbound(HydroDyn_DataData%x)
-      UB(1:1) = ubound(HydroDyn_DataData%x)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_DestroyContState(HydroDyn_DataData%x(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(HydroDyn_DataData%x)
+      UB(1:2) = ubound(HydroDyn_DataData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_DestroyContState(HydroDyn_DataData%x(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(HydroDyn_DataData%x)
    end if
    call HydroDyn_DestroyContState(HydroDyn_DataData%dxdt, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (allocated(HydroDyn_DataData%xd)) then
-      LB(1:1) = lbound(HydroDyn_DataData%xd)
-      UB(1:1) = ubound(HydroDyn_DataData%xd)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_DestroyDiscState(HydroDyn_DataData%xd(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(HydroDyn_DataData%xd)
+      UB(1:2) = ubound(HydroDyn_DataData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_DestroyDiscState(HydroDyn_DataData%xd(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(HydroDyn_DataData%xd)
    end if
    if (allocated(HydroDyn_DataData%z)) then
-      LB(1:1) = lbound(HydroDyn_DataData%z)
-      UB(1:1) = ubound(HydroDyn_DataData%z)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_DestroyConstrState(HydroDyn_DataData%z(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(HydroDyn_DataData%z)
+      UB(1:2) = ubound(HydroDyn_DataData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_DestroyConstrState(HydroDyn_DataData%z(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(HydroDyn_DataData%z)
    end if
    if (allocated(HydroDyn_DataData%OtherSt)) then
-      LB(1:1) = lbound(HydroDyn_DataData%OtherSt)
-      UB(1:1) = ubound(HydroDyn_DataData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_DestroyOtherState(HydroDyn_DataData%OtherSt(i1), ErrStat2, ErrMsg2)
-         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      LB(1:2) = lbound(HydroDyn_DataData%OtherSt)
+      UB(1:2) = ubound(HydroDyn_DataData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_DestroyOtherState(HydroDyn_DataData%OtherSt(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(HydroDyn_DataData%OtherSt)
    end if
-   call HydroDyn_DestroyParam(HydroDyn_DataData%p, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call HydroDyn_DestroyOutput(HydroDyn_DataData%y, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call HydroDyn_DestroyMisc(HydroDyn_DataData%m, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (allocated(HydroDyn_DataData%Input)) then
-      LB(1:1) = lbound(HydroDyn_DataData%Input)
-      UB(1:1) = ubound(HydroDyn_DataData%Input)
+   if (allocated(HydroDyn_DataData%p)) then
+      LB(1:1) = lbound(HydroDyn_DataData%p)
+      UB(1:1) = ubound(HydroDyn_DataData%p)
       do i1 = LB(1), UB(1)
-         call HydroDyn_DestroyInput(HydroDyn_DataData%Input(i1), ErrStat2, ErrMsg2)
+         call HydroDyn_DestroyParam(HydroDyn_DataData%p(i1), ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(HydroDyn_DataData%p)
+   end if
+   if (allocated(HydroDyn_DataData%y)) then
+      LB(1:1) = lbound(HydroDyn_DataData%y)
+      UB(1:1) = ubound(HydroDyn_DataData%y)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_DestroyOutput(HydroDyn_DataData%y(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(HydroDyn_DataData%y)
+   end if
+   if (allocated(HydroDyn_DataData%m)) then
+      LB(1:1) = lbound(HydroDyn_DataData%m)
+      UB(1:1) = ubound(HydroDyn_DataData%m)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_DestroyMisc(HydroDyn_DataData%m(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(HydroDyn_DataData%m)
+   end if
+   if (allocated(HydroDyn_DataData%Input)) then
+      LB(1:2) = lbound(HydroDyn_DataData%Input)
+      UB(1:2) = ubound(HydroDyn_DataData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_DestroyInput(HydroDyn_DataData%Input(i1,i2), ErrStat2, ErrMsg2)
+            call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         end do
       end do
       deallocate(HydroDyn_DataData%Input)
    end if
@@ -7482,56 +7882,90 @@ subroutine FAST_PackHydroDyn_Data(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(HydroDyn_Data), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'FAST_PackHydroDyn_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, allocated(InData%x))
    if (allocated(InData%x)) then
-      call RegPackBounds(RF, 1, lbound(InData%x), ubound(InData%x))
-      LB(1:1) = lbound(InData%x)
-      UB(1:1) = ubound(InData%x)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_PackContState(RF, InData%x(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%x), ubound(InData%x))
+      LB(1:2) = lbound(InData%x)
+      UB(1:2) = ubound(InData%x)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_PackContState(RF, InData%x(i1,i2)) 
+         end do
       end do
    end if
    call HydroDyn_PackContState(RF, InData%dxdt) 
    call RegPack(RF, allocated(InData%xd))
    if (allocated(InData%xd)) then
-      call RegPackBounds(RF, 1, lbound(InData%xd), ubound(InData%xd))
-      LB(1:1) = lbound(InData%xd)
-      UB(1:1) = ubound(InData%xd)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_PackDiscState(RF, InData%xd(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%xd), ubound(InData%xd))
+      LB(1:2) = lbound(InData%xd)
+      UB(1:2) = ubound(InData%xd)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_PackDiscState(RF, InData%xd(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%z))
    if (allocated(InData%z)) then
-      call RegPackBounds(RF, 1, lbound(InData%z), ubound(InData%z))
-      LB(1:1) = lbound(InData%z)
-      UB(1:1) = ubound(InData%z)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_PackConstrState(RF, InData%z(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%z), ubound(InData%z))
+      LB(1:2) = lbound(InData%z)
+      UB(1:2) = ubound(InData%z)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_PackConstrState(RF, InData%z(i1,i2)) 
+         end do
       end do
    end if
    call RegPack(RF, allocated(InData%OtherSt))
    if (allocated(InData%OtherSt)) then
-      call RegPackBounds(RF, 1, lbound(InData%OtherSt), ubound(InData%OtherSt))
-      LB(1:1) = lbound(InData%OtherSt)
-      UB(1:1) = ubound(InData%OtherSt)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_PackOtherState(RF, InData%OtherSt(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%OtherSt), ubound(InData%OtherSt))
+      LB(1:2) = lbound(InData%OtherSt)
+      UB(1:2) = ubound(InData%OtherSt)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_PackOtherState(RF, InData%OtherSt(i1,i2)) 
+         end do
       end do
    end if
-   call HydroDyn_PackParam(RF, InData%p) 
-   call HydroDyn_PackOutput(RF, InData%y) 
-   call HydroDyn_PackMisc(RF, InData%m) 
+   call RegPack(RF, allocated(InData%p))
+   if (allocated(InData%p)) then
+      call RegPackBounds(RF, 1, lbound(InData%p), ubound(InData%p))
+      LB(1:1) = lbound(InData%p)
+      UB(1:1) = ubound(InData%p)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_PackParam(RF, InData%p(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%y))
+   if (allocated(InData%y)) then
+      call RegPackBounds(RF, 1, lbound(InData%y), ubound(InData%y))
+      LB(1:1) = lbound(InData%y)
+      UB(1:1) = ubound(InData%y)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_PackOutput(RF, InData%y(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%m))
+   if (allocated(InData%m)) then
+      call RegPackBounds(RF, 1, lbound(InData%m), ubound(InData%m))
+      LB(1:1) = lbound(InData%m)
+      UB(1:1) = ubound(InData%m)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_PackMisc(RF, InData%m(i1)) 
+      end do
+   end if
    call RegPack(RF, allocated(InData%Input))
    if (allocated(InData%Input)) then
-      call RegPackBounds(RF, 1, lbound(InData%Input), ubound(InData%Input))
-      LB(1:1) = lbound(InData%Input)
-      UB(1:1) = ubound(InData%Input)
-      do i1 = LB(1), UB(1)
-         call HydroDyn_PackInput(RF, InData%Input(i1)) 
+      call RegPackBounds(RF, 2, lbound(InData%Input), ubound(InData%Input))
+      LB(1:2) = lbound(InData%Input)
+      UB(1:2) = ubound(InData%Input)
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_PackInput(RF, InData%Input(i1,i2)) 
+         end do
       end do
    end if
    call RegPackAlloc(RF, InData%InputTimes)
@@ -7542,78 +7976,124 @@ subroutine FAST_UnPackHydroDyn_Data(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(HydroDyn_Data), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'FAST_UnPackHydroDyn_Data'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    if (allocated(OutData%x)) deallocate(OutData%x)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%x(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%x(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%x.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_UnpackContState(RF, OutData%x(i1)) ! x 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_UnpackContState(RF, OutData%x(i1,i2)) ! x 
+         end do
       end do
    end if
    call HydroDyn_UnpackContState(RF, OutData%dxdt) ! dxdt 
    if (allocated(OutData%xd)) deallocate(OutData%xd)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%xd(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%xd(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%xd.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_UnpackDiscState(RF, OutData%xd(i1)) ! xd 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_UnpackDiscState(RF, OutData%xd(i1,i2)) ! xd 
+         end do
       end do
    end if
    if (allocated(OutData%z)) deallocate(OutData%z)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%z(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%z(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%z.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_UnpackConstrState(RF, OutData%z(i1)) ! z 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_UnpackConstrState(RF, OutData%z(i1,i2)) ! z 
+         end do
       end do
    end if
    if (allocated(OutData%OtherSt)) deallocate(OutData%OtherSt)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
-      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%OtherSt(LB(1):UB(1)),stat=stat)
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OtherSt(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OtherSt.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_UnpackOtherState(RF, OutData%OtherSt(i1)) ! OtherSt 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_UnpackOtherState(RF, OutData%OtherSt(i1,i2)) ! OtherSt 
+         end do
       end do
    end if
-   call HydroDyn_UnpackParam(RF, OutData%p) ! p 
-   call HydroDyn_UnpackOutput(RF, OutData%y) ! y 
-   call HydroDyn_UnpackMisc(RF, OutData%m) ! m 
-   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   if (allocated(OutData%p)) deallocate(OutData%p)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
       call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%Input(LB(1):UB(1)),stat=stat)
+      allocate(OutData%p(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%p.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_UnpackParam(RF, OutData%p(i1)) ! p 
+      end do
+   end if
+   if (allocated(OutData%y)) deallocate(OutData%y)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%y(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%y.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_UnpackOutput(RF, OutData%y(i1)) ! y 
+      end do
+   end if
+   if (allocated(OutData%m)) deallocate(OutData%m)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%m(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%m.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_UnpackMisc(RF, OutData%m(i1)) ! m 
+      end do
+   end if
+   if (allocated(OutData%Input)) deallocate(OutData%Input)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 2, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%Input(LB(1):UB(1),LB(2):UB(2)),stat=stat)
       if (stat /= 0) then 
          call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Input.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
-      do i1 = LB(1), UB(1)
-         call HydroDyn_UnpackInput(RF, OutData%Input(i1)) ! Input 
+      do i2 = LB(2), UB(2)
+         do i1 = LB(1), UB(1)
+            call HydroDyn_UnpackInput(RF, OutData%Input(i1,i2)) ! Input 
+         end do
       end do
    end if
    call RegUnpackAlloc(RF, OutData%InputTimes); if (RegCheckErr(RF, RoutineName)) return
@@ -9453,9 +9933,22 @@ subroutine FAST_CopyInitData(SrcInitDataData, DstInitDataData, CtrlCode, ErrStat
    call HydroDyn_CopyInitInput(SrcInitDataData%InData_HD, DstInitDataData%InData_HD, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   call HydroDyn_CopyInitOutput(SrcInitDataData%OutData_HD, DstInitDataData%OutData_HD, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcInitDataData%OutData_HD)) then
+      LB(1:1) = lbound(SrcInitDataData%OutData_HD)
+      UB(1:1) = ubound(SrcInitDataData%OutData_HD)
+      if (.not. allocated(DstInitDataData%OutData_HD)) then
+         allocate(DstInitDataData%OutData_HD(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitDataData%OutData_HD.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_CopyInitOutput(SrcInitDataData%OutData_HD(i1), DstInitDataData%OutData_HD(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    call SD_CopyInitInput(SrcInitDataData%InData_SD, DstInitDataData%InData_SD, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
@@ -9478,9 +9971,22 @@ subroutine FAST_CopyInitData(SrcInitDataData, DstInitDataData, CtrlCode, ErrStat
    call ExtPtfm_CopyInitInput(SrcInitDataData%InData_ExtPtfm, DstInitDataData%InData_ExtPtfm, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   call ExtPtfm_CopyInitOutput(SrcInitDataData%OutData_ExtPtfm, DstInitDataData%OutData_ExtPtfm, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcInitDataData%OutData_ExtPtfm)) then
+      LB(1:1) = lbound(SrcInitDataData%OutData_ExtPtfm)
+      UB(1:1) = ubound(SrcInitDataData%OutData_ExtPtfm)
+      if (.not. allocated(DstInitDataData%OutData_ExtPtfm)) then
+         allocate(DstInitDataData%OutData_ExtPtfm(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitDataData%OutData_ExtPtfm.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_CopyInitOutput(SrcInitDataData%OutData_ExtPtfm(i1), DstInitDataData%OutData_ExtPtfm(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    call MAP_CopyInitInput(SrcInitDataData%InData_MAP, DstInitDataData%InData_MAP, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
@@ -9520,9 +10026,22 @@ subroutine FAST_CopyInitData(SrcInitDataData, DstInitDataData, CtrlCode, ErrStat
    call SlD_CopyInitInput(SrcInitDataData%InData_SlD, DstInitDataData%InData_SlD, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   call SlD_CopyInitOutput(SrcInitDataData%OutData_SlD, DstInitDataData%OutData_SlD, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcInitDataData%OutData_SlD)) then
+      LB(1:1) = lbound(SrcInitDataData%OutData_SlD)
+      UB(1:1) = ubound(SrcInitDataData%OutData_SlD)
+      if (.not. allocated(DstInitDataData%OutData_SlD)) then
+         allocate(DstInitDataData%OutData_SlD(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitDataData%OutData_SlD.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_CopyInitOutput(SrcInitDataData%OutData_SlD(i1), DstInitDataData%OutData_SlD(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
 end subroutine
 
 subroutine FAST_DestroyInitData(InitDataData, ErrStat, ErrMsg)
@@ -9603,8 +10122,15 @@ subroutine FAST_DestroyInitData(InitDataData, ErrStat, ErrMsg)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call HydroDyn_DestroyInitInput(InitDataData%InData_HD, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call HydroDyn_DestroyInitOutput(InitDataData%OutData_HD, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitDataData%OutData_HD)) then
+      LB(1:1) = lbound(InitDataData%OutData_HD)
+      UB(1:1) = ubound(InitDataData%OutData_HD)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_DestroyInitOutput(InitDataData%OutData_HD(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InitDataData%OutData_HD)
+   end if
    call SD_DestroyInitInput(InitDataData%InData_SD, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (allocated(InitDataData%OutData_SD)) then
@@ -9618,8 +10144,15 @@ subroutine FAST_DestroyInitData(InitDataData, ErrStat, ErrMsg)
    end if
    call ExtPtfm_DestroyInitInput(InitDataData%InData_ExtPtfm, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call ExtPtfm_DestroyInitOutput(InitDataData%OutData_ExtPtfm, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitDataData%OutData_ExtPtfm)) then
+      LB(1:1) = lbound(InitDataData%OutData_ExtPtfm)
+      UB(1:1) = ubound(InitDataData%OutData_ExtPtfm)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_DestroyInitOutput(InitDataData%OutData_ExtPtfm(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InitDataData%OutData_ExtPtfm)
+   end if
    call MAP_DestroyInitInput(InitDataData%InData_MAP, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call MAP_DestroyInitOutput(InitDataData%OutData_MAP, ErrStat2, ErrMsg2)
@@ -9646,8 +10179,15 @@ subroutine FAST_DestroyInitData(InitDataData, ErrStat, ErrMsg)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call SlD_DestroyInitInput(InitDataData%InData_SlD, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call SlD_DestroyInitOutput(InitDataData%OutData_SlD, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitDataData%OutData_SlD)) then
+      LB(1:1) = lbound(InitDataData%OutData_SlD)
+      UB(1:1) = ubound(InitDataData%OutData_SlD)
+      do i1 = LB(1), UB(1)
+         call SlD_DestroyInitOutput(InitDataData%OutData_SlD(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InitDataData%OutData_SlD)
+   end if
 end subroutine
 
 subroutine FAST_PackInitData(RF, Indata)
@@ -9704,7 +10244,15 @@ subroutine FAST_PackInitData(RF, Indata)
    call SeaSt_PackInitInput(RF, InData%InData_SeaSt) 
    call SeaSt_PackInitOutput(RF, InData%OutData_SeaSt) 
    call HydroDyn_PackInitInput(RF, InData%InData_HD) 
-   call HydroDyn_PackInitOutput(RF, InData%OutData_HD) 
+   call RegPack(RF, allocated(InData%OutData_HD))
+   if (allocated(InData%OutData_HD)) then
+      call RegPackBounds(RF, 1, lbound(InData%OutData_HD), ubound(InData%OutData_HD))
+      LB(1:1) = lbound(InData%OutData_HD)
+      UB(1:1) = ubound(InData%OutData_HD)
+      do i1 = LB(1), UB(1)
+         call HydroDyn_PackInitOutput(RF, InData%OutData_HD(i1)) 
+      end do
+   end if
    call SD_PackInitInput(RF, InData%InData_SD) 
    call RegPack(RF, allocated(InData%OutData_SD))
    if (allocated(InData%OutData_SD)) then
@@ -9716,7 +10264,15 @@ subroutine FAST_PackInitData(RF, Indata)
       end do
    end if
    call ExtPtfm_PackInitInput(RF, InData%InData_ExtPtfm) 
-   call ExtPtfm_PackInitOutput(RF, InData%OutData_ExtPtfm) 
+   call RegPack(RF, allocated(InData%OutData_ExtPtfm))
+   if (allocated(InData%OutData_ExtPtfm)) then
+      call RegPackBounds(RF, 1, lbound(InData%OutData_ExtPtfm), ubound(InData%OutData_ExtPtfm))
+      LB(1:1) = lbound(InData%OutData_ExtPtfm)
+      UB(1:1) = ubound(InData%OutData_ExtPtfm)
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_PackInitOutput(RF, InData%OutData_ExtPtfm(i1)) 
+      end do
+   end if
    call MAP_PackInitInput(RF, InData%InData_MAP) 
    call MAP_PackInitOutput(RF, InData%OutData_MAP) 
    call FEAM_PackInitInput(RF, InData%InData_FEAM) 
@@ -9730,7 +10286,15 @@ subroutine FAST_PackInitData(RF, Indata)
    call IceD_PackInitInput(RF, InData%InData_IceD) 
    call IceD_PackInitOutput(RF, InData%OutData_IceD) 
    call SlD_PackInitInput(RF, InData%InData_SlD) 
-   call SlD_PackInitOutput(RF, InData%OutData_SlD) 
+   call RegPack(RF, allocated(InData%OutData_SlD))
+   if (allocated(InData%OutData_SlD)) then
+      call RegPackBounds(RF, 1, lbound(InData%OutData_SlD), ubound(InData%OutData_SlD))
+      LB(1:1) = lbound(InData%OutData_SlD)
+      UB(1:1) = ubound(InData%OutData_SlD)
+      do i1 = LB(1), UB(1)
+         call SlD_PackInitOutput(RF, InData%OutData_SlD(i1)) 
+      end do
+   end if
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -9802,7 +10366,19 @@ subroutine FAST_UnPackInitData(RF, OutData)
    call SeaSt_UnpackInitInput(RF, OutData%InData_SeaSt) ! InData_SeaSt 
    call SeaSt_UnpackInitOutput(RF, OutData%OutData_SeaSt) ! OutData_SeaSt 
    call HydroDyn_UnpackInitInput(RF, OutData%InData_HD) ! InData_HD 
-   call HydroDyn_UnpackInitOutput(RF, OutData%OutData_HD) ! OutData_HD 
+   if (allocated(OutData%OutData_HD)) deallocate(OutData%OutData_HD)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OutData_HD(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OutData_HD.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call HydroDyn_UnpackInitOutput(RF, OutData%OutData_HD(i1)) ! OutData_HD 
+      end do
+   end if
    call SD_UnpackInitInput(RF, OutData%InData_SD) ! InData_SD 
    if (allocated(OutData%OutData_SD)) deallocate(OutData%OutData_SD)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
@@ -9818,7 +10394,19 @@ subroutine FAST_UnPackInitData(RF, OutData)
       end do
    end if
    call ExtPtfm_UnpackInitInput(RF, OutData%InData_ExtPtfm) ! InData_ExtPtfm 
-   call ExtPtfm_UnpackInitOutput(RF, OutData%OutData_ExtPtfm) ! OutData_ExtPtfm 
+   if (allocated(OutData%OutData_ExtPtfm)) deallocate(OutData%OutData_ExtPtfm)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OutData_ExtPtfm(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OutData_ExtPtfm.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call ExtPtfm_UnpackInitOutput(RF, OutData%OutData_ExtPtfm(i1)) ! OutData_ExtPtfm 
+      end do
+   end if
    call MAP_UnpackInitInput(RF, OutData%InData_MAP) ! InData_MAP 
    call MAP_UnpackInitOutput(RF, OutData%OutData_MAP) ! OutData_MAP 
    call FEAM_UnpackInitInput(RF, OutData%InData_FEAM) ! InData_FEAM 
@@ -9832,7 +10420,19 @@ subroutine FAST_UnPackInitData(RF, OutData)
    call IceD_UnpackInitInput(RF, OutData%InData_IceD) ! InData_IceD 
    call IceD_UnpackInitOutput(RF, OutData%OutData_IceD) ! OutData_IceD 
    call SlD_UnpackInitInput(RF, OutData%InData_SlD) ! InData_SlD 
-   call SlD_UnpackInitOutput(RF, OutData%OutData_SlD) ! OutData_SlD 
+   if (allocated(OutData%OutData_SlD)) deallocate(OutData%OutData_SlD)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%OutData_SlD(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%OutData_SlD.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call SlD_UnpackInitOutput(RF, OutData%OutData_SlD(i1)) ! OutData_SlD 
+      end do
+   end if
 end subroutine
 
 subroutine FAST_CopyExternInitType(SrcExternInitTypeData, DstExternInitTypeData, CtrlCode, ErrStat, ErrMsg)

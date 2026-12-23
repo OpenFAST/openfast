@@ -132,11 +132,11 @@ subroutine FAST_InputMeshPointer(ModData, Turbine, MeshLoc, Mesh, iInput, ErrSta
       ! ExtLd doesn't have the typical input structure, using u
       Mesh => ExtLd_InputMeshPointer(Turbine%ExtLd%u, MeshLoc)
    case (Module_ExtPtfm)
-      Mesh => ExtPtfm_InputMeshPointer(Turbine%ExtPtfm%Input(iInput), MeshLoc)
+      Mesh => ExtPtfm_InputMeshPointer(Turbine%ExtPtfm%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_FEAM)
       Mesh => FEAM_InputMeshPointer(Turbine%FEAM%Input(iInput), MeshLoc)
    case (Module_HD)
-      Mesh => HydroDyn_InputMeshPointer(Turbine%HD%Input(iInput), MeshLoc)
+      Mesh => HydroDyn_InputMeshPointer(Turbine%HD%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_IceD)
       Mesh => IceD_InputMeshPointer(Turbine%IceD%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_IceF)
@@ -154,7 +154,7 @@ subroutine FAST_InputMeshPointer(ModData, Turbine, MeshLoc, Mesh, iInput, ErrSta
    case (Module_SeaSt)
       Mesh => SeaSt_InputMeshPointer(Turbine%SeaSt%Input(iInput), MeshLoc)
    case (Module_SlD)
-      Mesh => SlD_InputMeshPointer(Turbine%SlD%Input(iInput), MeshLoc)
+      Mesh => SlD_InputMeshPointer(Turbine%SlD%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_SrvD)
       Mesh => SrvD_InputMeshPointer(Turbine%SrvD%Input(iInput, ModData%Ins), MeshLoc)
    case default
@@ -205,11 +205,11 @@ subroutine FAST_OutputMeshPointer(ModData, Turbine, MeshLoc, Mesh, ErrStat, ErrM
    case (Module_ExtLd)
       Mesh => ExtLd_OutputMeshPointer(Turbine%ExtLd%y, MeshLoc)
    case (Module_ExtPtfm)
-      Mesh => ExtPtfm_OutputMeshPointer(Turbine%ExtPtfm%y, MeshLoc)
+      Mesh => ExtPtfm_OutputMeshPointer(Turbine%ExtPtfm%y(ModData%Ins), MeshLoc)
    case (Module_FEAM)
       Mesh => FEAM_OutputMeshPointer(Turbine%FEAM%y, MeshLoc)
    case (Module_HD)
-      Mesh => HydroDyn_OutputMeshPointer(Turbine%HD%y, MeshLoc)
+      Mesh => HydroDyn_OutputMeshPointer(Turbine%HD%y(ModData%Ins), MeshLoc)
    case (Module_IceD)
       Mesh => IceD_OutputMeshPointer(Turbine%IceD%y(ModData%Ins), MeshLoc)
    case (Module_IceF)
@@ -227,7 +227,7 @@ subroutine FAST_OutputMeshPointer(ModData, Turbine, MeshLoc, Mesh, ErrStat, ErrM
    case (Module_SeaSt)
       Mesh => SeaSt_OutputMeshPointer(Turbine%SeaSt%y, MeshLoc)
    case (Module_SlD)
-      Mesh => SlD_OutputMeshPointer(Turbine%SlD%y, MeshLoc)
+      Mesh => SlD_OutputMeshPointer(Turbine%SlD%y(ModData%Ins), MeshLoc)
    case (Module_SrvD)
       Mesh => SrvD_OutputMeshPointer(Turbine%SrvD%y(ModData%Ins), MeshLoc)
    case default
@@ -3112,7 +3112,7 @@ subroutine InitMappings_ExtPtfm(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrM
                        DstDispDL=DatLoc(ExtPtfm_y_FBMesh), &
                        ErrStat=ErrStat2, ErrMsg=ErrMsg2);  if (Failed()) return
 
-      if ( Turbine%ExtPtfm%p%nCB>0_IntKi) then
+      if ( Turbine%ExtPtfm%p(DstMod%Ins)%nCB>0_IntKi) then
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(HydroDyn_y_FAddDOF), &
                           DstMod=DstMod, DstDL=DatLoc(ExtPtfm_u_Fm), &
@@ -3304,7 +3304,7 @@ subroutine InitMappings_HD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                          DstDL=DatLoc(HydroDyn_u_WAMITMesh), &         ! HD%u%WAMITMesh
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
 
-      if ( Turbine%HD%p%HasAddDOF ) then
+      if ( Turbine%HD%p(DstMod%Ins)%HasAddDOF ) then
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(ExtPtfm_y_qm), &
                           DstMod=DstMod, DstDL=DatLoc(HydroDyn_u_qAddDOF), &
@@ -4623,11 +4623,11 @@ subroutine VarUnpackInput(ModData, Var, ValAry, T, iInput, ErrStat, ErrMsg)
    case (Module_ExtInfw)
       call ExtInfw_VarUnpackInput(Var, ValAry, T%ExtInfw%u)
    case (Module_ExtPtfm)
-      call ExtPtfm_VarUnpackInput(Var, ValAry, T%ExtPtfm%Input(iInput))
+      call ExtPtfm_VarUnpackInput(Var, ValAry, T%ExtPtfm%Input(iInput, ModData%Ins))
    case (Module_FEAM)
       call FEAM_VarUnpackInput(Var, ValAry, T%FEAM%Input(iInput))
    case (Module_HD)
-      call HydroDyn_VarUnpackInput(Var, ValAry, T%HD%Input(iInput))
+      call HydroDyn_VarUnpackInput(Var, ValAry, T%HD%Input(iInput, ModData%Ins))
    case (Module_IceD)
       call IceD_VarUnpackInput(Var, ValAry, T%IceD%Input(iInput, ModData%Ins))
    case (Module_IceF)
@@ -4678,11 +4678,11 @@ subroutine VarPackOutput(ModData, Var, ValAry, T, ErrStat, ErrMsg)
    case (Module_ExtInfw)
       call ExtInfw_VarPackOutput(Var, T%ExtInfw%y, ValAry)
    case (Module_ExtPtfm)
-      call ExtPtfm_VarPackOutput(Var, T%ExtPtfm%y, ValAry)
+      call ExtPtfm_VarPackOutput(Var, T%ExtPtfm%y(ModData%Ins), ValAry)
    case (Module_FEAM)
       call FEAM_VarPackOutput(Var, T%FEAM%y, ValAry)
    case (Module_HD)
-      call HydroDyn_VarPackOutput(Var, T%HD%y, ValAry)
+      call HydroDyn_VarPackOutput(Var, T%HD%y(ModData%Ins), ValAry)
    case (Module_IceD)
       call IceD_VarPackOutput(Var, T%IceD%y(ModData%Ins), ValAry)
    case (Module_IceF)
