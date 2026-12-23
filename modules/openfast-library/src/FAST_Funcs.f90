@@ -324,11 +324,11 @@ subroutine FAST_ExtrapInterp(ModData, t_global_next, T, ErrStat, ErrMsg)
       call ShiftInputTimes(T%Orca%InputTimes)
 
    case (Module_SD)
-      call SD_Input_ExtrapInterp(T%SD%Input(1:), T%SD%InputTimes, T%SD%Input(INPUT_TEMP), t_global_next, ErrStat2, ErrMsg2); if (Failed()) return
+      call SD_Input_ExtrapInterp(T%SD%Input(1:, ModData%Ins), T%SD%InputTimes(:, ModData%Ins), T%SD%Input(INPUT_TEMP, ModData%Ins), t_global_next, ErrStat2, ErrMsg2); if (Failed()) return
       do j = T%p_FAST%InterpOrder, 0, -1
-         call SD_CopyInput(T%SD%Input(j), T%SD%Input(j + 1), MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
+         call SD_CopyInput(T%SD%Input(j, ModData%Ins), T%SD%Input(j + 1, ModData%Ins), MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
       end do
-      call ShiftInputTimes(T%SD%InputTimes)
+      call ShiftInputTimes(T%SD%InputTimes(:, ModData%Ins))
 
    case (Module_SlD)
       call SlD_Input_ExtrapInterp(T%SlD%Input(1:), T%SlD%InputTimes, T%SlD%Input(INPUT_TEMP), t_global_next, ErrStat2, ErrMsg2); if (Failed()) return
@@ -456,7 +456,7 @@ subroutine FAST_InitInputStateArrays(ModAry, ThisTime, DT, T, ErrStat, ErrMsg)
          case (Module_Orca)
             T%Orca%InputTimes = InputTimes
          case (Module_SD)
-            T%SD%InputTimes = InputTimes
+            T%SD%InputTimes(:, ModData%Ins) = InputTimes
          case (Module_SeaSt)
             T%SeaSt%InputTimes = InputTimes
          case (Module_SlD)
@@ -717,10 +717,10 @@ subroutine FAST_UpdateStates(ModData, t_initial, n_t_global, T, ErrStat, ErrMsg)
       do j_ss = 1, ModData%SubSteps
          n_t_module = n_t_global*ModData%SubSteps + j_ss - 1
          t_module = n_t_module*ModData%DT + t_initial
-         call SD_UpdateStates(t_module, n_t_module, T%SD%Input(1:), T%SD%InputTimes, T%SD%p, &
-                                 T%SD%x(STATE_PRED), T%SD%xd(STATE_PRED), &
-                                 T%SD%z(STATE_PRED), T%SD%OtherSt(STATE_PRED), &
-                                 T%SD%m, ErrStat2, ErrMsg2)
+         call SD_UpdateStates(t_module, n_t_module, T%SD%Input(1:, ModData%Ins), T%SD%InputTimes(:, ModData%Ins), T%SD%p(ModData%Ins), &
+                                 T%SD%x(ModData%Ins, STATE_PRED), T%SD%xd(ModData%Ins, STATE_PRED), &
+                                 T%SD%z(ModData%Ins, STATE_PRED), T%SD%OtherSt(ModData%Ins, STATE_PRED), &
+                                 T%SD%m(ModData%Ins), ErrStat2, ErrMsg2)
          if (Failed()) return
       end do
 
@@ -897,9 +897,9 @@ subroutine FAST_CalcOutput(ModData, Mappings, ThisTime, iInput, iState, T, ErrSt
                            T%Orca%y, T%Orca%m, ErrStat2, ErrMsg2)
 
    case (Module_SD)
-      call SD_CalcOutput(ThisTime, T%SD%Input(iInput), T%SD%p, &
-                         T%SD%x(iState), T%SD%xd(iState), T%SD%z(iState), T%SD%OtherSt(iState), &
-                         T%SD%y, T%SD%m, ErrStat2, ErrMsg2)
+      call SD_CalcOutput(ThisTime, T%SD%Input(iInput, ModData%Ins), T%SD%p(ModData%Ins), &
+                         T%SD%x(ModData%Ins, iState), T%SD%xd(ModData%Ins, iState), T%SD%z(ModData%Ins, iState), T%SD%OtherSt(ModData%Ins, iState), &
+                         T%SD%y(ModData%Ins), T%SD%m(ModData%Ins), ErrStat2, ErrMsg2)
 
    case (Module_SeaSt)
       call SeaSt_CalcOutput(ThisTime, T%SeaSt%Input(iInput), T%SeaSt%p, &
@@ -1008,7 +1008,7 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
       case (Module_Orca)
          call Orca_VarsPackInput(ModData%Vars, T%Orca%Input(iInput), u_op)
       case (Module_SD)
-         call SD_VarsPackInput(ModData%Vars, T%SD%Input(iInput), u_op)
+         call SD_VarsPackInput(ModData%Vars, T%SD%Input(iInput, ModData%Ins), u_op)
       case (Module_SeaSt)
          call SeaSt_VarsPackInput(ModData%Vars, T%SeaSt%Input(iInput), u_op)
          call SeaSt_PackExtInputAry(ModData%Vars, T%SeaSt%Input(iInput), u_op)
@@ -1067,7 +1067,7 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
       case (Module_Orca)
          call Orca_VarsPackOutput(ModData%Vars, T%Orca%y, y_op)
       case (Module_SD)
-         call SD_VarsPackOutput(ModData%Vars, T%SD%y, y_op)
+         call SD_VarsPackOutput(ModData%Vars, T%SD%y(ModData%Ins), y_op)
       case (Module_SeaSt)
          call SeaSt_PackExtOutputAry(ModData%Vars, T%SeaSt%y, y_op)
          call SeaSt_VarsPackOutput(ModData%Vars, T%SeaSt%y, y_op)
@@ -1125,7 +1125,7 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
       case (Module_Orca)
          call Orca_VarsPackContState(ModData%Vars, T%Orca%x(iState), x_op)
       case (Module_SD)
-         call SD_VarsPackContState(ModData%Vars, T%SD%x(iState), x_op)
+         call SD_VarsPackContState(ModData%Vars, T%SD%x(ModData%Ins, iState), x_op)
       case (Module_SeaSt)
          call SeaSt_VarsPackContState(ModData%Vars, T%SeaSt%x(iState), x_op)
       case (Module_SrvD)
@@ -1271,11 +1271,11 @@ subroutine FAST_GetOP(ModData, ThisTime, iInput, iState, T, ErrStat, ErrMsg, &
 !        call Orca_VarsPackContStateDeriv(ModData%Vars, T%Orca%x(StateIndex), dx_op)
 
       case (Module_SD)
-         call SD_CalcContStateDeriv(ThisTime, T%SD%Input(iInput), T%SD%p, T%SD%x(iState), &
-                                    T%SD%xd(iState), T%SD%z(iState), T%SD%OtherSt(iState), &
-                                    T%SD%m, T%SD%m%dxdt_lin, ErrStat2, ErrMsg2)
+         call SD_CalcContStateDeriv(ThisTime, T%SD%Input(iInput, ModData%Ins), T%SD%p(ModData%Ins), T%SD%x(ModData%Ins, iState), &
+                                    T%SD%xd(ModData%Ins, iState), T%SD%z(ModData%Ins, iState), T%SD%OtherSt(ModData%Ins, iState), &
+                                    T%SD%m(ModData%Ins), T%SD%m(ModData%Ins)%dxdt_lin, ErrStat2, ErrMsg2)
          if (Failed()) return
-         call SD_VarsPackContStateDeriv(ModData%Vars, T%SD%m%dxdt_lin, dx_op)
+         call SD_VarsPackContStateDeriv(ModData%Vars, T%SD%m(ModData%Ins)%dxdt_lin, dx_op)
 
 !     case (Module_SeaSt)
 !        call SeaSt_VarsPackContStateDeriv(ModData%Vars, T%SeaSt%x(StateIndex), dx_op)
@@ -1364,7 +1364,7 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
       case (Module_Orca)
          call Orca_VarsUnpackInput(ModData%Vars, u_op, T%Orca%Input(iInput))
       case (Module_SD)
-         call SD_VarsUnpackInput(ModData%Vars, u_op, T%SD%Input(iInput))
+         call SD_VarsUnpackInput(ModData%Vars, u_op, T%SD%Input(iInput, ModData%Ins))
       case (Module_SeaSt)
          call SeaSt_VarsUnpackInput(ModData%Vars, u_op, T%SeaSt%Input(iInput))
       case (Module_SrvD)
@@ -1417,7 +1417,7 @@ subroutine FAST_SetOP(ModData, iInput, iState, T, ErrStat, ErrMsg, &
       case (Module_Orca)
          call Orca_VarsUnpackContState(ModData%Vars, x_op, T%Orca%x(iState))
       case (Module_SD)
-         call SD_VarsUnpackContState(ModData%Vars, x_op, T%SD%x(iState))
+         call SD_VarsUnpackContState(ModData%Vars, x_op, T%SD%x(ModData%Ins, iState))
       case (Module_SeaSt)
          call SeaSt_VarsUnpackContState(ModData%Vars, x_op, T%SeaSt%x(iState))
       case (Module_SrvD)
@@ -1519,8 +1519,8 @@ subroutine FAST_JacobianPInput(ModData, ThisTime, iInput, iState, T, ErrStat, Er
                              dYdu=dYdu, dXdu=dXdu)
 
    case (Module_SD)
-      call SD_JacobianPInput(ModData%Vars, ThisTime, T%SD%Input(iInput), T%SD%p, T%SD%x(iState), T%SD%xd(iState), &
-                             T%SD%z(iState), T%SD%OtherSt(iState), T%SD%y, T%SD%m, ErrStat2, ErrMsg2, &
+      call SD_JacobianPInput(ModData%Vars, ThisTime, T%SD%Input(iInput, ModData%Ins), T%SD%p(ModData%Ins), T%SD%x(ModData%Ins, iState), T%SD%xd(ModData%Ins, iState), &
+                             T%SD%z(ModData%Ins, iState), T%SD%OtherSt(ModData%Ins, iState), T%SD%y(ModData%Ins), T%SD%m(ModData%Ins), ErrStat2, ErrMsg2, &
                              dYdu=dYdu, dXdu=dXdu)
 
    case (Module_SeaSt)
@@ -1645,10 +1645,10 @@ subroutine FAST_JacobianPContState(ModData, ThisTime, iInput, iState, T, ErrStat
                                  dYdx=dYdx, dXdx=dXdx)
 
    case (Module_SD)
-      call SD_JacobianPContState(ModData%Vars, ThisTime, T%SD%Input(iInput), T%SD%p, &
-                                 T%SD%x(iState), T%SD%xd(iState), &
-                                 T%SD%z(iState), T%SD%OtherSt(iState), &
-                                 T%SD%y, T%SD%m, ErrStat2, ErrMsg2, &
+      call SD_JacobianPContState(ModData%Vars, ThisTime, T%SD%Input(iInput, ModData%Ins), T%SD%p(ModData%Ins), &
+                                 T%SD%x(ModData%Ins, iState), T%SD%xd(ModData%Ins, iState), &
+                                 T%SD%z(ModData%Ins, iState), T%SD%OtherSt(ModData%Ins, iState), &
+                                 T%SD%y(ModData%Ins), T%SD%m(ModData%Ins), ErrStat2, ErrMsg2, &
                                  dYdx=dYdx, dXdx=dXdx)
 
    case (Module_SeaSt)
@@ -1830,10 +1830,10 @@ subroutine FAST_CopyStates(ModData, T, iSrc, iDst, CtrlCode, ErrStat, ErrMsg)
 
    case (Module_SD)
 
-      call SD_CopyContState(T%SD%x(iSrc), T%SD%x(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
-      call SD_CopyDiscState(T%SD%xd(iSrc), T%SD%xd(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
-      call SD_CopyConstrState(T%SD%z(iSrc), T%SD%z(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
-      call SD_CopyOtherState(T%SD%OtherSt(iSrc), T%SD%OtherSt(iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call SD_CopyContState(T%SD%x(ModData%Ins, iSrc), T%SD%x(ModData%Ins, iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call SD_CopyDiscState(T%SD%xd(ModData%Ins, iSrc), T%SD%xd(ModData%Ins, iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call SD_CopyConstrState(T%SD%z(ModData%Ins, iSrc), T%SD%z(ModData%Ins, iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
+      call SD_CopyOtherState(T%SD%OtherSt(ModData%Ins, iSrc), T%SD%OtherSt(ModData%Ins, iDst), CtrlCode, ErrStat2, ErrMsg2); if (Failed()) return
 
    case (Module_SeaSt)
 
@@ -1957,7 +1957,7 @@ subroutine FAST_CopyInput(ModData, T, iSrc, iDst, CtrlCode, ErrStat, ErrMsg)
       call Orca_CopyInput(T%Orca%Input(iSrc), T%Orca%Input(iDst), CtrlCode, ErrStat2, ErrMsg2)
 
    case (Module_SD)
-      call SD_CopyInput(T%SD%Input(iSrc), T%SD%Input(iDst), CtrlCode, ErrStat2, ErrMsg2)
+      call SD_CopyInput(T%SD%Input(iSrc, ModData%Ins), T%SD%Input(iDst, ModData%Ins), CtrlCode, ErrStat2, ErrMsg2)
 
    case (Module_SeaSt)
       call SeaSt_CopyInput(T%SeaSt%Input(iSrc), T%SeaSt%Input(iDst), CtrlCode, ErrStat2, ErrMsg2)
@@ -2123,9 +2123,9 @@ subroutine FAST_ModEnd(Mods, T, ErrStat, ErrMsg)
                           T%Orca%z(STATE_CURR), T%Orca%OtherSt(STATE_CURR), T%Orca%y, T%Orca%m, ErrStat2, ErrMsg2)
 
          case (Module_SD)
-            call SD_End(T%SD%Input(1), T%SD%p, T%SD%x(STATE_CURR), T%SD%xd(STATE_CURR), &
-                        T%SD%z(STATE_CURR), T%SD%OtherSt(STATE_CURR), &
-                        T%SD%y, T%SD%m, ErrStat2, ErrMsg2)
+            call SD_End(T%SD%Input(1, ModData%Ins), T%SD%p(ModData%Ins), T%SD%x(ModData%Ins, STATE_CURR), T%SD%xd(ModData%Ins, STATE_CURR), &
+                        T%SD%z(ModData%Ins, STATE_CURR), T%SD%OtherSt(ModData%Ins, STATE_CURR), &
+                        T%SD%y(ModData%Ins), T%SD%m(ModData%Ins), ErrStat2, ErrMsg2)
 
          case (Module_SeaSt)
             call SeaSt_End(T%SeaSt%Input(1), T%SeaSt%p, T%SeaSt%x(STATE_CURR), T%SeaSt%xd(STATE_CURR), &

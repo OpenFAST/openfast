@@ -147,7 +147,7 @@ subroutine FAST_InputMeshPointer(ModData, Turbine, MeshLoc, Mesh, iInput, ErrSta
    case (Module_Orca)
       Mesh => Orca_InputMeshPointer(Turbine%Orca%Input(iInput), MeshLoc)
    case (Module_SD)
-      Mesh => SD_InputMeshPointer(Turbine%SD%Input(iInput), MeshLoc)
+      Mesh => SD_InputMeshPointer(Turbine%SD%Input(iInput, ModData%Ins), MeshLoc)
    case (Module_SeaSt)
       Mesh => SeaSt_InputMeshPointer(Turbine%SeaSt%Input(iInput), MeshLoc)
    case (Module_SlD)
@@ -220,7 +220,7 @@ subroutine FAST_OutputMeshPointer(ModData, Turbine, MeshLoc, Mesh, ErrStat, ErrM
    case (Module_Orca)
       Mesh => Orca_OutputMeshPointer(Turbine%Orca%y, MeshLoc)
    case (Module_SD)
-      Mesh => SD_OutputMeshPointer(Turbine%SD%y, MeshLoc)
+      Mesh => SD_OutputMeshPointer(Turbine%SD%y(ModData%Ins), MeshLoc)
    case (Module_SeaSt)
       Mesh => SeaSt_OutputMeshPointer(Turbine%SeaSt%y, MeshLoc)
    case (Module_SlD)
@@ -484,7 +484,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          if (Turbine%p_FAST%FarmIntegration) then
 
             ! Copy SD platform load mesh to substructure loads mesh
-            call MeshCopy(Turbine%SD%Input(INPUT_CURR)%LMesh, &
+            call MeshCopy(Turbine%SD%Input(INPUT_CURR, Mods(iModDst)%Ins)%LMesh, &
                           Turbine%m_Glue%Ext%SubstructureLoadsFF, &
                           MESH_NEWCOPY, ErrStat2, ErrMsg2); if(Failed()) return
             Turbine%m_Glue%Ext%SubstructureLoadsFF%Force = 0.0_ReKi
@@ -4545,7 +4545,7 @@ subroutine VarUnpackInput(ModData, Var, ValAry, T, iInput, ErrStat, ErrMsg)
    case (Module_Orca)
       call Orca_VarUnpackInput(Var, ValAry, T%Orca%Input(iInput))
    case (Module_SD)
-      call SD_VarUnpackInput(Var, ValAry, T%SD%Input(iInput))
+      call SD_VarUnpackInput(Var, ValAry, T%SD%Input(iInput, ModData%Ins))
    case (Module_SeaSt)
       call SeaSt_VarUnpackInput(Var, ValAry, T%SeaSt%Input(iInput))
    case (Module_SrvD)
@@ -4600,7 +4600,7 @@ subroutine VarPackOutput(ModData, Var, ValAry, T, ErrStat, ErrMsg)
    case (Module_Orca)
       call Orca_VarPackOutput(Var, T%Orca%y, ValAry)
    case (Module_SD)
-      call SD_VarPackOutput(Var, T%SD%y, ValAry)
+      call SD_VarPackOutput(Var, T%SD%y(ModData%Ins), ValAry)
    case (Module_SeaSt)
       call SeaSt_VarPackOutput(Var, T%SeaSt%y, ValAry)
    case (Module_SrvD)
@@ -5108,15 +5108,15 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
 
       ! Use Rotor 1 ServoDyn for SubDyn inputs
       if (ModSrc%iRotor == 1) then
-         if (allocated(T%SD%Input(iInput)%CableDeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
-            T%SD%Input(iInput)%CableDeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL   ! these should be sized identically during init
+         if (allocated(T%SD%Input(iInput, ModDst%Ins)%CableDeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
+            T%SD%Input(iInput, ModDst%Ins)%CableDeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL   ! these should be sized identically during init
          end if
       end if
 
    case (Custom_FF_to_SD)
 
-      T%SD%Input(iInput)%LMesh%Force  = T%SD%Input(iInput)%LMesh%Force  + T%m_Glue%Ext%SubstructureLoadsFF%Force
-      T%SD%Input(iInput)%LMesh%Moment = T%SD%Input(iInput)%LMesh%Moment + T%m_Glue%Ext%SubstructureLoadsFF%Moment
+      T%SD%Input(iInput, ModDst%Ins)%LMesh%Force  = T%SD%Input(iInput, ModDst%Ins)%LMesh%Force  + T%m_Glue%Ext%SubstructureLoadsFF%Force
+      T%SD%Input(iInput, ModDst%Ins)%LMesh%Moment = T%SD%Input(iInput, ModDst%Ins)%LMesh%Moment + T%m_Glue%Ext%SubstructureLoadsFF%Moment
 
 !-------------------------------------------------------------------------------
 ! ServoDyn Inputs

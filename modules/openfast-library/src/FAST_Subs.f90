@@ -1113,12 +1113,16 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    !----------------------------------------------------------------------------
 
    ! Allocate module data arrays
-   allocate(SD%Input           (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("SD%Input")) return
-   allocate(SD%InputTimes      (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%InputTimes")) return
-   allocate(SD%x               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%x")) return
-   allocate(SD%xd              (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%xd")) return
-   allocate(SD%z               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%z")) return
-   allocate(SD%OtherSt         (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%OtherSt")) return
+   allocate(SD%Input           (InputAryLB:InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("SD%Input")) return
+   allocate(SD%InputTimes      (InputAryUB, 1           ), stat=ErrStat2); if (FailedAlloc("SD%InputTimes")) return
+   allocate(SD%x               (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%x")) return
+   allocate(SD%xd              (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%xd")) return
+   allocate(SD%z               (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%z")) return
+   allocate(SD%OtherSt         (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%OtherSt")) return
+   allocate(SD%p               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%p")) return
+   allocate(SD%y               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%y")) return
+   allocate(SD%m               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%m")) return
+   allocate(Init%OutData_SD    (1                       ), stat=ErrStat2); if (FailedAlloc("Init%OutData_SD")) return
 
    ! Allocate module data arrays
    allocate(ExtPtfm%Input      (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%Input")) return
@@ -1175,21 +1179,21 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
       ! Call module initialization routine
       dt_module = p_FAST%DT
-      CALL SD_Init(Init%InData_SD, SD%Input(1), SD%p, &
-                   SD%x(STATE_CURR), SD%xd(STATE_CURR), &
-                   SD%z(STATE_CURR), SD%OtherSt(STATE_CURR), &
-                   SD%y, SD%m, dt_module, Init%OutData_SD, ErrStat2, ErrMsg2)
+      CALL SD_Init(Init%InData_SD, SD%Input(1, 1), SD%p(1), &
+                   SD%x(1, STATE_CURR), SD%xd(1, STATE_CURR), &
+                   SD%z(1, STATE_CURR), SD%OtherSt(1, STATE_CURR), &
+                   SD%y(1), SD%m(1), dt_module, Init%OutData_SD(1), ErrStat2, ErrMsg2)
       if (Failed()) return
 
       ! Add module to glue code
       CALL MV_AddModule(m_Glue%ModData, Module_SD, 'SD', 1, dt_module, p_FAST%DT, &
-                        Init%OutData_SD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+                        Init%OutData_SD(1)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
       if (Failed()) return
 
       ! Assign the initial positions for use by MoorDyn initialization (this overwrites the PlatformPosInit from ED above)
-      if (Init%OutData_SD%SDHasRBDoF) then
-         p_FAST%PlatformPosInit = Init%OutData_SD%PlatformPos
-      else if (.not.Init%OutData_SD%IsFloating) then
+      if (Init%OutData_SD(1)%SDHasRBDoF) then
+         p_FAST%PlatformPosInit = Init%OutData_SD(1)%PlatformPos
+      else if (.not.Init%OutData_SD(1)%IsFloating) then
          p_FAST%PlatformPosInit = 0.0_DbKi
       ! else
       !    Use PlatformPosInit from ED above
@@ -1242,9 +1246,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
       ! Initial platform position; PlatformPos(1:3) is effectively the initial position of the HD origin
       if ( p_FAST%CompSub == Module_SD ) then
-         if ( Init%OutData_SD%IsFloating ) then
-            if ( Init%OutData_SD%SDHasRBDoF ) then
-               Init%InData_HD%PlatformPos = Init%OutData_SD%PlatformPos
+         if ( Init%OutData_SD(1)%IsFloating ) then
+            if ( Init%OutData_SD(1)%SDHasRBDoF ) then
+               Init%InData_HD%PlatformPos = Init%OutData_SD(1)%PlatformPos
             else
                Init%InData_HD%PlatformPos = Init%OutData_ED(1)%PlatformPos
             end if
@@ -1814,8 +1818,8 @@ CONTAINS
    SUBROUTINE SetSrvDCableControls()
       ! There is probably a better method for doint this, but this will work for now.  Kind of an ugly bit of hacking.
       Init%InData_SrvD%NumCableControl = 0
-      if (allocated(Init%OutData_SD%CableCChanRqst)) then
-         Init%InData_SrvD%NumCableControl = max(Init%InData_SrvD%NumCableControl, size(Init%OutData_SD%CableCChanRqst))
+      if (allocated(Init%OutData_SD(1)%CableCChanRqst)) then
+         Init%InData_SrvD%NumCableControl = max(Init%InData_SrvD%NumCableControl, size(Init%OutData_SD(1)%CableCChanRqst))
       endif
       if (allocated(Init%OutData_MD%CableCChanRqst)) then
          Init%InData_SrvD%NumCableControl = max(Init%InData_SrvD%NumCableControl, size(Init%OutData_MD%CableCChanRqst))
@@ -1835,9 +1839,9 @@ CONTAINS
          Init%InData_SrvD%CableControlRequestor = ''
          do I=1,Init%InData_SrvD%NumCableControl
             ! SD -- lots of logic here since we don't know if SD did the requesting of the channels
-            if (allocated(Init%OutData_SD%CableCChanRqst)) then
-               if (I <= size(Init%OutData_SD%CableCChanRqst)) then
-                  if (Init%OutData_SD%CableCChanRqst(I)) then
+            if (allocated(Init%OutData_SD(1)%CableCChanRqst)) then
+               if (I <= size(Init%OutData_SD(1)%CableCChanRqst)) then
+                  if (Init%OutData_SD(1)%CableCChanRqst(I)) then
                      if (len_trim(Init%InData_SrvD%CableControlRequestor(I))>0) Init%InData_SrvD%CableControlRequestor(I) = trim(Init%InData_SrvD%CableControlRequestor(I))//', '
                      Init%InData_SrvD%CableControlRequestor(I) = trim(Init%InData_SrvD%CableControlRequestor(I))//trim(y_FAST%Module_Ver( Module_SD )%Name)
                   endif
@@ -1860,16 +1864,16 @@ CONTAINS
       if (Init%InData_SrvD%NumCableControl > 0) then
          !  SD has one array (CableDeltaL)
          if (allocated(SD%Input)) then
-            if (allocated(SD%Input(1)%CableDeltaL)) then
-               if (size(SD%Input(1)%CableDeltaL)<Init%InData_SrvD%NumCableControl) then
-                  deallocate(SD%Input(1)%CableDeltaL)
-                  call AllocAry(SD%Input(1)%CableDeltaL,Init%InData_SrvD%NumCableControl,'SD%Input(1)%CableDeltaL', ErrStat2, ErrMsg2)
+            if (allocated(SD%Input(1, 1)%CableDeltaL)) then
+               if (size(SD%Input(1, 1)%CableDeltaL)<Init%InData_SrvD%NumCableControl) then
+                  deallocate(SD%Input(1, 1)%CableDeltaL)
+                  call AllocAry(SD%Input(1, 1)%CableDeltaL,Init%InData_SrvD%NumCableControl,'SD%Input(1, 1)%CableDeltaL', ErrStat2, ErrMsg2)
                      call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
                   if (ErrStat >= abortErrLev) then ! make sure allocatable arrays are valid before setting them
                      call Cleanup()
                      return
                   endif
-                  SD%Input(1)%CableDeltaL = 0.0_ReKi
+                  SD%Input(1, 1)%CableDeltaL = 0.0_ReKi
                endif
             endif
          endif
@@ -1991,12 +1995,16 @@ CONTAINS
       allocate(SlD%xd              (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SlD%xd")) return
       allocate(SlD%z               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SlD%z")) return
       allocate(SlD%OtherSt         (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SlD%OtherSt")) return
-      allocate(SD%Input           (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("SD%Input")) return
-      allocate(SD%InputTimes      (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%InputTimes")) return
-      allocate(SD%x               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%x")) return
-      allocate(SD%xd              (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%xd")) return
-      allocate(SD%z               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%z")) return
-      allocate(SD%OtherSt         (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%OtherSt")) return
+      allocate(SD%Input           (InputAryLB:InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("SD%Input")) return
+      allocate(SD%InputTimes      (InputAryUB, 1           ), stat=ErrStat2); if (FailedAlloc("SD%InputTimes")) return
+      allocate(SD%x               (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%x")) return
+      allocate(SD%xd              (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%xd")) return
+      allocate(SD%z               (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%z")) return
+      allocate(SD%OtherSt         (1, StateAryUB           ), stat=ErrStat2); if (FailedAlloc("SD%OtherSt")) return
+      allocate(SD%p               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%p")) return
+      allocate(SD%y               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%y")) return
+      allocate(SD%m               (1                       ), stat=ErrStat2); if (FailedAlloc("SD%m")) return
+      allocate(Init%OutData_SD    (1                       ), stat=ErrStat2); if (FailedAlloc("Init%OutData_SD")) return
       allocate(ExtPtfm%Input      (InputAryLB:InputAryUB), stat=ErrStat2); if (FailedAlloc("ExtPtfm%Input")) return
       allocate(ExtPtfm%InputTimes (InputAryUB           ), stat=ErrStat2); if (FailedAlloc("ExtPtfm%InputTimes")) return
       allocate(ExtPtfm%x          (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("ExtPtfm%x")) return
@@ -2793,19 +2801,19 @@ CONTAINS
             end do
 
             dt_module = p_FAST%DT
-            CALL SD_Init(Init%InData_SD, SD%Input(1), SD%p, &
-                         SD%x(STATE_CURR), SD%xd(STATE_CURR), &
-                         SD%z(STATE_CURR), SD%OtherSt(STATE_CURR), &
-                         SD%y, SD%m, dt_module, Init%OutData_SD, ErrStat2, ErrMsg2)
+            CALL SD_Init(Init%InData_SD, SD%Input(1, 1), SD%p(1), &
+                         SD%x(1, STATE_CURR), SD%xd(1, STATE_CURR), &
+                         SD%z(1, STATE_CURR), SD%OtherSt(1, STATE_CURR), &
+                         SD%y(1), SD%m(1), dt_module, Init%OutData_SD(1), ErrStat2, ErrMsg2)
             if (Failed()) return
 
             CALL MV_AddModule(m_Glue%ModData, Module_SD, 'SD', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_SD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+                              Init%OutData_SD(1)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
             if (Failed()) return
 
-            if (Init%OutData_SD%SDHasRBDoF) then
-               p_FAST%PlatformPosInit = Init%OutData_SD%PlatformPos
-            else if (.not.Init%OutData_SD%IsFloating) then
+            if (Init%OutData_SD(1)%SDHasRBDoF) then
+               p_FAST%PlatformPosInit = Init%OutData_SD(1)%PlatformPos
+            else if (.not.Init%OutData_SD(1)%IsFloating) then
                p_FAST%PlatformPosInit = 0.0_DbKi
             end if
 
@@ -3139,9 +3147,9 @@ CONTAINS
             end associate
          end if
       case ('SD')
-         if (Init%OutData_SD%SDHasRBDoF) then
-            Pose = Init%OutData_SD%PlatformPos
-         else if (Init%OutData_SD%IsFloating) then
+         if (Init%OutData_SD(1)%SDHasRBDoF) then
+            Pose = Init%OutData_SD(1)%PlatformPos
+         else if (Init%OutData_SD(1)%IsFloating) then
             call FlexTopo_ConnSrc('SD1.TP(1)', Src2, Found2)
             if (Found2) call FlexTopo_SrcPose6(Src2, Pose)
          end if
@@ -3182,7 +3190,7 @@ CONTAINS
       case (Module_RD)
          Mesh => RD_OutputMeshPointer(RD%y, MotionDL)
       case (Module_SD)
-         Mesh => SD_OutputMeshPointer(SD%y, MotionDL)
+         Mesh => SD_OutputMeshPointer(SD%y(1), MotionDL)
       case (Module_ExtPtfm)
          Mesh => ExtPtfm_OutputMeshPointer(ExtPtfm%y, MotionDL)
       end select
@@ -3958,7 +3966,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    END IF
 
    IF ( p_FAST%CompSub == Module_SD ) THEN
-      y_FAST%Module_Ver( Module_SD )   = Init%OutData_SD%Ver
+      y_FAST%Module_Ver( Module_SD )   = Init%OutData_SD(1)%Ver
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_SD )))
    ELSE IF ( p_FAST%CompSub == Module_ExtPtfm ) THEN
       y_FAST%Module_Ver( Module_ExtPtfm )   = Init%OutData_ExtPtfm%Ver
@@ -4024,7 +4032,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    if (allocated(Init%OutData_ADsk%WriteOutputHdr))      y_FAST%numOuts(Module_ADsk)      = size(Init%OutData_ADsk%WriteOutputHdr)
    if (allocated(Init%OutData_SeaSt%WriteOutputHdr))     y_FAST%numOuts(Module_SeaSt)     = size(Init%OutData_SeaSt%WriteOutputHdr)
    if (allocated(Init%OutData_HD%WriteOutputHdr))        y_FAST%numOuts(Module_HD)        = size(Init%OutData_HD%WriteOutputHdr)
-   if (allocated(Init%OutData_SD%WriteOutputHdr))        y_FAST%numOuts(Module_SD)        = size(Init%OutData_SD%WriteOutputHdr)
+   if (allocated(Init%OutData_SD(1)%WriteOutputHdr))        y_FAST%numOuts(Module_SD)        = size(Init%OutData_SD(1)%WriteOutputHdr)
    if (allocated(Init%OutData_ExtPtfm%WriteOutputHdr))   y_FAST%numOuts(Module_ExtPtfm)   = size(Init%OutData_ExtPtfm%WriteOutputHdr)
    if (allocated(Init%OutData_MAP%WriteOutputHdr))       y_FAST%numOuts(Module_MAP)       = size(Init%OutData_MAP%WriteOutputHdr)
    if (allocated(Init%OutData_FEAM%WriteOutputHdr))      y_FAST%numOuts(Module_FEAM)      = size(Init%OutData_FEAM%WriteOutputHdr)
@@ -4217,8 +4225,8 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
 
    ! SubDyn
    do i = 1, y_FAST%numOuts(Module_SD) 
-      y_FAST%ChannelNames(indxNext) = Init%OutData_SD%WriteOutputHdr(i)
-      y_FAST%ChannelUnits(indxNext) = Init%OutData_SD%WriteOutputUnt(i)
+      y_FAST%ChannelNames(indxNext) = Init%OutData_SD(1)%WriteOutputHdr(i)
+      y_FAST%ChannelUnits(indxNext) = Init%OutData_SD(1)%WriteOutputUnt(i)
       indxNext = indxNext + 1
    end do
 
@@ -6872,7 +6880,7 @@ SUBROUTINE FAST_Reset_SubStep_T(t_initial, n_t_global, n_timesteps, Turbine, Err
          case (Module_Orca)
             Turbine%Orca%InputTimes = InputTimes
          case (Module_SD)
-            Turbine%SD%InputTimes = InputTimes
+            Turbine%SD%InputTimes(:, ModData%Ins) = InputTimes
          case (Module_SeaSt)
             Turbine%SeaSt%InputTimes = InputTimes
          case (Module_SrvD)
@@ -7284,7 +7292,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
          ! Generate glue-code output file
          CALL WrOutputLine(t_global, p_FAST, y_FAST, IfW%y%WriteOutput, ExtInfw%y%WriteOutput, &
                            ED%y, SED%y%WriteOutput, RD%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
-                           HD%y%WriteOutput, SD%y%WriteOutput, ExtPtfm%y%WriteOutput, MAPp%y%WriteOutput, &
+                           HD%y%WriteOutput, SD%y(1)%WriteOutput, ExtPtfm%y%WriteOutput, MAPp%y%WriteOutput, &
                            FEAM%y%WriteOutput, MD%y%WriteOutput, Orca%y%WriteOutput, IceF%y%WriteOutput, &
                            IceD%y, SlD%y%WriteOutput, BD%y, ErrStat, ErrMsg )
    ENDIF
@@ -7414,7 +7422,7 @@ SUBROUTINE FillOutputAry_T(T, Outputs)
                       T%SrvD%y, &
                       T%SeaSt%y%WriteOutput, &
                       T%HD%y%WriteOutput, &
-                      T%SD%y%WriteOutput, &
+                      T%SD%y(1)%WriteOutput, &
                       T%ExtPtfm%y%WriteOutput, &
                       T%MAP%y%WriteOutput, &
                       T%FEAM%y%WriteOutput, &
@@ -7651,8 +7659,8 @@ SUBROUTINE WriteVTK(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw,
          CALL WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, ExtPtfm, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
       ELSE IF (p_FAST%VTK_Type==VTK_Old) THEN
          if (p_FAST%CompElast /= Module_SED) then     !FIXME: SED is not included in these routines!!!!
-         CALL WriteInputMeshesToFile( ED%Input(1,:), AD%Input(1), SD%Input(1), HD%Input(1), MAPp%Input(1), BD%Input(1,:), TRIM(p_FAST%OutFileRoot)//'.InputMeshes.bin', ErrStat2, ErrMsg2)
-         CALL WriteMotionMeshesToFile(t_global, ED%y, SD%Input(1), SD%y, HD%Input(1), MAPp%Input(1), BD%y, BD%Input(1,:), y_FAST%UnGra, ErrStat2, ErrMsg2, TRIM(p_FAST%OutFileRoot)//'.gra')
+         CALL WriteInputMeshesToFile( ED%Input(1,:), AD%Input(1), SD%Input(1, 1), HD%Input(1), MAPp%Input(1), BD%Input(1,:), TRIM(p_FAST%OutFileRoot)//'.InputMeshes.bin', ErrStat2, ErrMsg2)
+         CALL WriteMotionMeshesToFile(t_global, ED%y, SD%Input(1, 1), SD%y(1), HD%Input(1), MAPp%Input(1), BD%y, BD%Input(1,:), y_FAST%UnGra, ErrStat2, ErrMsg2, TRIM(p_FAST%OutFileRoot)//'.gra')
          endif
       END IF
 
@@ -7952,10 +7960,10 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    ! SubDyn
    IF ( p_FAST%CompSub == Module_SD .and. allocated(SD%Input)) THEN
       !call MeshWrVTK(p_FAST%TurbinePos, SD%Input(1)%TPMesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_TPMesh_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
-      call MeshWrVTK(p_FAST%TurbinePos, SD%Input(1)%LMesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_LMesh_y2Mesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%y%y2Mesh )
-      call MeshWrVTK(p_FAST%TurbinePos, SD%Input(1)%LMesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_LMesh_y3Mesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%y%y3Mesh )
-      DO j = 1,size(SD%y%y1Mesh)
-         call MeshWrVTK(p_FAST%TurbinePos, SD%y%y1Mesh(j), trim(p_FAST%VTK_OutFileRoot)//'.SD_y1Mesh_TPMesh'//trim(num2lstr(j)), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%Input(1)%TPMesh(j) )
+      call MeshWrVTK(p_FAST%TurbinePos, SD%Input(1, 1)%LMesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_LMesh_y2Mesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%y(1)%y2Mesh )
+      call MeshWrVTK(p_FAST%TurbinePos, SD%Input(1, 1)%LMesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_LMesh_y3Mesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%y(1)%y3Mesh )
+      DO j = 1,size(SD%y(1)%y1Mesh)
+         call MeshWrVTK(p_FAST%TurbinePos, SD%y(1)%y1Mesh(j), trim(p_FAST%VTK_OutFileRoot)//'.SD_y1Mesh_TPMesh'//trim(num2lstr(j)), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SD%Input(1, 1)%TPMesh(j) )
       END DO
       !call MeshWrVTK(p_FAST%TurbinePos, SD%y%y3Mesh, trim(p_FAST%VTK_OutFileRoot)//'.SD_y3Mesh_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
    ELSE IF ( p_FAST%CompSub == Module_ExtPtfm .and. allocated(ExtPtfm%Input)) THEN
