@@ -2115,6 +2115,10 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
       if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_None .and. p%CompAero /= Module_AD) then
          call SetErrStat(ErrID_Fatal, 'CompAero must be 0 (None) or 2 (AeroDyn) when multiple rotors are present.', ErrStat, ErrMsg, RoutineName)
       end if
+#ifdef COMPILE_SIMULINK
+      ! The Simulink interface passes one set of controller inputs, so it supports only one rotor
+      call SetErrStat(ErrID_Fatal, 'Multiple rotors are not supported with the Simulink interface.', ErrStat, ErrMsg, RoutineName)
+#endif
    end if
 
    if ( p%WrVTK == VTK_Unknown ) then
@@ -4809,6 +4813,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
    INTEGER(IntKi), PARAMETER               :: n_t_global = -1     ! loop counter
    INTEGER(IntKi), PARAMETER               :: n_t_global_next = 0 ! loop counter
    REAL(DbKi)                              :: t_initial           ! next simulation time (t_global_next)
+   INTEGER(IntKi)                          :: iRot                ! rotor counter
 
    ErrStat = ErrID_None
    ErrMsg  = ""
@@ -4829,7 +4834,9 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
 
    ! Get initial ServoDyn and IfW/Lidar inputs from Simulink
    IF (Turbine%p_FAST%CompServo == Module_SrvD) then
-      CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,1))
+      do iRot = 1, Turbine%p_FAST%NRotors
+         CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,iRot))
+      end do
    end if
 
    ! Perform initial solve
