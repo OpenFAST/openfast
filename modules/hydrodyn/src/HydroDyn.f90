@@ -1283,12 +1283,12 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                   Inputs_WAMIT(I)%qAddDOFDotDot = Inputs(I)%qAddDOFDotDot
                end if
             end do
-            if (ErrStat > AbortErrLev) return
+            if (ErrStat >= AbortErrLev) return
 
             ! Update the WAMIT module states
             call WAMIT_UpdateStates( t, n, Inputs_WAMIT, InputTimes, p%WAMIT(1), x%WAMIT(1), xd%WAMIT(1), z%WAMIT, OtherState%WAMIT(1), m%WAMIT(1), ErrStat2, ErrMsg2 )
                call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-               if (ErrStat > AbortErrLev) return
+               if (ErrStat >= AbortErrLev) return
 
             ! deallocate temporary inputs
             do I=1,nTime
@@ -1322,7 +1322,7 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                      call AllocAry( Inputs_WAMIT(I)%qAddDOFDotDot, p%NAddDOF(iWAMIT), 'u%qAddDOFDotDot' , ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
                   end if
                end do
-               if (ErrStat > AbortErrLev) exit
+               if (ErrStat >= AbortErrLev) exit
                
                do I=1,nTime
                   ! We need to copy the iWAMIT-th node data from the Inputs(I)%WAMITMesh onto the 1st node of the Inputs_WAMIT(I)%Mesh
@@ -1337,14 +1337,14 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                      Inputs_WAMIT(I)%qAddDOF       = Inputs(I)%qAddDOF      (AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
                      Inputs_WAMIT(I)%qAddDOFDot    = Inputs(I)%qAddDOFDot   (AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
                      Inputs_WAMIT(I)%qAddDOFDotDot = Inputs(I)%qAddDOFDotDot(AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
-                     AddDOFCntr = AddDOFCntr + p%NAddDOF(iWAMIT)
                   end if
                end do
+               AddDOFCntr = AddDOFCntr + p%NAddDOF(iWAMIT)   ! offset of the next body's additional DOFs (the same at all input times)
             
                   ! UpdateStates for the iWAMIT-th body
                call WAMIT_UpdateStates( t, n, Inputs_WAMIT, InputTimes, p%WAMIT(iWAMIT), x%WAMIT(iWAMIT), xd%WAMIT(iWAMIT), z%WAMIT, OtherState%WAMIT(iWAMIT), m%WAMIT(iWAMIT), ErrStat2, ErrMsg2 )
                   call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )     
-                  if (ErrStat > AbortErrLev) exit
+                  if (ErrStat >= AbortErrLev) exit
 
                ! deallocate temporary inputs
                do I=1,nTime
@@ -1881,7 +1881,7 @@ SUBROUTINE HydroDyn_CalcContStateDeriv( Time, u, p, x, xd, z, OtherState, m, dxd
 
             ! UpdateStates for the iWAMIT-th body
          call WAMIT_CalcContStateDeriv( Time, m%u_WAMIT(iWAMIT), p%WAMIT(iWAMIT), x%WAMIT(iWAMIT), xd%WAMIT(iWAMIT), z%WAMIT, OtherState%WAMIT(iWAMIT), m%WAMIT(iWAMIT), dxdt%WAMIT(iWAMIT), ErrStat, ErrMsg ) 
-            if (ErrStat > AbortErrLev) exit
+            if (ErrStat >= AbortErrLev) exit
                
       end do
          

@@ -18,8 +18,13 @@ on:
 
   pull_request:
     types: [opened, synchronize, reopened] #labeled, assigned]
-    # Pull request event triggers are unrelated to paths
-    # paths-ignore:
+    # Skip PRs that only change these paths (evaluated over the whole PR diff)
+    paths-ignore:
+      - 'LICENSE'
+      - 'README.rst'
+      - 'docs/**'
+      - 'share/**'
+      - 'vs-build/**'
 
 env:
   FORTRAN_COMPILER: gfortran-14
@@ -51,7 +56,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Install dependencies
         run: |
           sudo apt-get update -y
@@ -89,12 +94,12 @@ jobs:
       python-version: ${{ steps.setup-python.outputs.python-version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Setup Python
         id: setup-python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: List files in workspace
@@ -139,7 +144,7 @@ jobs:
           --exclude='docs' --exclude='vs-build' --exclude='.git' \
           .
       - name: Save workspace for other jobs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: build-all-release
           path: workspace.tar
@@ -155,11 +160,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
       - name: Install dependencies
@@ -220,7 +225,7 @@ jobs:
       - name: Run VersionInfo tests
         uses: ./.github/actions/tests-module-version
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-modules-debug
@@ -233,7 +238,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
       - name: Install dependencies
@@ -241,7 +246,7 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y libatlas-base-dev
       - name: Set up MATLAB
-        uses: matlab-actions/setup-matlab@v2
+        uses: matlab-actions/setup-matlab@v3
         with:
           products: Simulink
       - name: Setup workspace
@@ -266,7 +271,7 @@ jobs:
         run: |
           cmake --build . --target FAST_SFunc
       - name: Run MATLAB tests and generate artifacts
-        uses: matlab-actions/run-tests@v2
+        uses: matlab-actions/run-tests@v3
         with:
           source-folder: ${{github.workspace}}/build/glue-codes/simulink; ${{github.workspace}}/glue-codes/simulink/examples
           test-results-junit: test-results/results.xml
@@ -291,7 +296,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -327,7 +332,7 @@ jobs:
       - name: Run SimplifiedElastoDyn tests
         uses: ./.github/actions/tests-module-simple-elastodyn
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-module-drivers
@@ -339,7 +344,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -370,7 +375,7 @@ jobs:
         run: |
           ctest -VV -L openfast_io
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-interfaces
@@ -391,7 +396,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -415,7 +420,7 @@ jobs:
         run: |
           ctest -VV -L aeromap -LE "cpp|linear|python"
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-OF
@@ -433,7 +438,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -452,7 +457,7 @@ jobs:
           -L openfast -L offshore -L "moordyn|mhk" \
           -LE "cpp|linear|python|fastlib|multirotor"
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-OF-offshore-mhk-md
@@ -470,7 +475,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -489,7 +494,7 @@ jobs:
           -L openfast -L offshore \
           -LE "cpp|linear|python|fastlib|multirotor|moordyn|mhk"
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-OF-offshore
@@ -507,7 +512,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -525,7 +530,7 @@ jobs:
           -L openfast -L multirotor \
           -LE "cpp|linear|python|fastlib"
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-OF-multirotor
@@ -543,7 +548,7 @@ jobs:
     needs: build-all-release
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -559,7 +564,7 @@ jobs:
         run: |
           ctest -VV -L linear
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-OF-linearization
@@ -579,7 +584,7 @@ jobs:
       OMP_NUM_THREADS: 2
     steps:
       - name: Restore workspace from artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: build-all-release
       - name: Untar workspace
@@ -598,7 +603,7 @@ jobs:
           # throughput the runner has (see CTEST_PARALLEL_LEVEL at the top of this file).
           ctest -VV -j1 -L fastfarm
       - name: Failing test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: failure()
         with:
           name: rtest-FF
