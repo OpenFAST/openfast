@@ -54,8 +54,11 @@ Source files
 Module coupling categories
 --------------------------
 
-Each module is assigned to exactly one coupling category during initialisation in
-``FAST_SolverInit``:
+Coupling categories are assigned to each module during initialisation in
+``FAST_SolverInit``.  The categories are bit flags, so a module can belong to
+more than one; for example, the tight-coupling modules are also flagged as
+Option 2 (see :ref:`glue-code-solver`), and ServoDyn is always Option 2 and Post,
+and also Option 1 when structural controllers are present.
 
 .. list-table::
    :header-rows: 1
@@ -67,8 +70,8 @@ Each module is assigned to exactly one coupling category during initialisation i
    * - Tight Coupling (TC)
      - ``MC_Tight``
      - States and accelerations are solved simultaneously via the generalized-alpha
-       Newton iteration.  ElastoDyn, BeamDyn, and SubDyn are tight-coupling modules
-       when ``ModCoupling`` ≥ 2.
+       Newton iteration.  ElastoDyn, BeamDyn, SubDyn, and ExtPtfm are
+       tight-coupling modules when ``ModCoupling`` ≥ 2.
    * - Option 1
      - ``MC_Option1``
      - Modules that are implicitly coupled and converged in the same

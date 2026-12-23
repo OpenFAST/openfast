@@ -63,7 +63,9 @@ All solver parameters are set in the main OpenFAST input file
      - real
      - Convergence tolerance.  The iteration stops when the root-mean-square
        of the Newton update vector (its `L2`-norm divided by the square root
-       of the number of values) falls below this value.
+       of the number of values) falls below this value.  The state part of
+       the update vector contains acceleration increments (m/s², rad/s²), not
+       displacements, so ``ConvTol`` should be chosen on that scale.
        Typical value: ``1.0e-4``.  Tighter tolerances increase
        computational cost but may be needed for stiff problems.
    * - ``NumCrctn``
@@ -204,8 +206,9 @@ Module ordering
 ---------------
 
 During ``FAST_SolverInit`` each module is categorised based on ``ModCoupling``
-and its own physics type, and assigned to one of the ordered index arrays
-in the ``Glue_TCParam`` structure:
+and its own physics type, and added to the ordered index arrays in the
+``Glue_TCParam`` structure.  A module may appear in more than one array, and
+its coupling category flags are the combination of the arrays it is in:
 
 .. list-table::
    :header-rows: 1
@@ -214,17 +217,35 @@ in the ``Glue_TCParam`` structure:
    * - Array
      - Modules (in order)
    * - ``iModTC``
-     - ElastoDyn, BeamDyn, SubDyn (when ``ModCoupling ≥ 2``)
+     - ElastoDyn, BeamDyn, SubDyn, ExtPtfm (when ``ModCoupling ≥ 2``)
    * - ``iModOpt1``
-     - ServoDyn (when StC active), SED, AD (MHK), ExtPtfm, HydroDyn, OrcaFlex,
-       MoorDyn; ED/BD/SD also appear here when ``ModCoupling = 1``
+     - ServoDyn (when structural controllers are present); ElastoDyn,
+       BeamDyn, SubDyn, ExtPtfm (when ``ModCoupling = 1``); SED, AeroDyn
+       (MHK), HydroDyn, OrcaFlex, MoorDyn
    * - ``iModOpt2``
-     - ServoDyn, SED, ED, BD, SD, InflowWind, SeaState, AeroDyn (land),
-       AeroDisk, ExtLoads, MAP++, FEAMooring, IceDyn, IceFloe, SoilDyn
+     - ServoDyn, SED, ElastoDyn, BeamDyn, SubDyn, ExtPtfm, InflowWind,
+       SeaState, AeroDyn (land), AeroDisk, ExtLoads, FEAMooring, IceDyn,
+       IceFloe, MAP++, SoilDyn
    * - ``iModPost``
      - ServoDyn, ExternalInflow
    * - ``iModInit``
-     - SED, ED, BD, SD, InflowWind, ExtLoads (Step 0 initialisation only)
+     - SED, ElastoDyn, BeamDyn, SubDyn, ExtPtfm, InflowWind, ExtLoads
+       (Step 0 initialisation only)
+
+``iModOpt2`` intentionally includes the tight-coupling modules (and the
+structural modules that are Option 1 when ``ModCoupling = 1``).  In the
+Option 2 step, every module in ``iModOpt2`` gets an input solve and a
+``CalcOutput``, but states are only advanced for modules that are not
+tight-coupling modules.  The tight-coupling modules are included so that their
+outputs are calculated from the *predicted* states before the explicitly coupled
+modules (AeroDyn, InflowWind, etc.) do their input solves.  A module that is in
+both ``iModOpt1`` and ``iModOpt2`` (e.g. ServoDyn with structural controllers,
+or SED) has its states advanced in the Option 2 step and not again in the
+Option 1 step.
+
+ExternalInflow is only in ``iModPost``: its input solve is done after the
+convergence iterations, alongside ServoDyn, because the external CFD code gets
+the final structural positions from OpenFAST through pointers.
 
 Jacobian construction
 ---------------------
@@ -391,8 +412,9 @@ update vector:
 
    e = \frac{\|\Delta \mathbf{z}\|_2}{\sqrt{N_J}}
 
-where :math:`\Delta \mathbf{z}` combines state and input updates (with the
-load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
+where :math:`\Delta \mathbf{z}` combines the state updates, which are
+acceleration increments :math:`\Delta\dot{v}` of the tight-coupling states,
+and the input updates (with the load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
 makes the error independent of the size of the model.  The loop
 exits if ``e < ConvTol`` (``ErrID_None``) or the iteration count reaches
 ``MaxConvIter`` (``ErrID_Fatal`` or ``ErrID_Warn`` depending on
