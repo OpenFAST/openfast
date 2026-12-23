@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings, FlexTopo_ParseSpec, &
                            FlexInstNum, FlexInst, FlexInstMax, FlexTopo_ReadFstTables, FlexTopo_InitOrder, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
-                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot, FlexTopo_CheckRDPorts, &
+                           FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes, FlexTopo_OptRot, FlexTopo_CheckPorts, &
                            InputFormat, InputFormat_Standard, InputFormat_FreeForm
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
@@ -1373,7 +1373,8 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       ! instead of relying on the single platform pose in PtfmInit
       if (allocated(RD%Input)) then
          if (RD%p%NPort >= RD_Port_MD) then
-            call MeshCopy(RD%y%PortMotion(RD_Port_MD), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+            allocate(Init%InData_MD%CplInitMotion(1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%CplInitMotion")) return
+            call MeshCopy(RD%y%PortMotion(RD_Port_MD), Init%InData_MD%CplInitMotion(1), MESH_NEWCOPY, ErrStat2, ErrMsg2)
             if (Failed()) return
          end if
       end if
@@ -1385,6 +1386,14 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
                    MD%z(STATE_CURR), MD%OtherSt(STATE_CURR), &
                    MD%y, MD%m, dt_module, Init%OutData_MD, ErrStat2, ErrMsg2 )
       if (Failed()) return
+
+      ! The Standard format connects one coupling mesh. Numbered ports are connected by the table of the FreeForm format.
+      if (MD%p%nTurbines > 1) then
+         ErrStat2 = ErrID_Fatal
+         ErrMsg2  = 'The MoorDyn input file uses '//trim(Num2LStr(MD%p%nTurbines))//' ports (Port<N> attachments). '// &
+                    'The Standard input format connects port 1 only; numbered ports need the FreeForm input format.'
+         if (Failed()) return
+      end if
 
       ! Add module to glue code
       CALL MV_AddModule(m_Glue%ModData, Module_MD, 'MD', 1, dt_module, p_FAST%DT, &
@@ -2598,7 +2607,8 @@ CONTAINS
             if (Failed()) return
 
             ! The connection table says what each port couples to; here only the port numbers are checked
-            call FlexTopo_CheckRDPorts(RD%p%NPort, ErrStat2, ErrMsg2)
+            call FlexTopo_CheckPorts('RD', 'PORT', RD%p%NPort, 'RigidDyn', 'in its PORT POINTS table', &
+                                     'No loads act on its points.', ErrStat2, ErrMsg2)
             if (Failed()) return
 
             CALL MV_AddModule(m_Glue%ModData, Module_RD, 'RD', 1, dt_module, p_FAST%DT, &
@@ -2897,22 +2907,38 @@ CONTAINS
          !-------------------------------------------------------------------------
          case (Module_MD)
 
-            allocate(Init%InData_MD%PtfmInit (6,1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%PtfmInit")) return
-            allocate(Init%InData_MD%TurbineRefPos(3,1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%TurbineRefPos")) return
-
             Init%InData_MD%FileName = FlexInst(iInst)%File
             Init%InData_MD%RootName = p_FAST%OutFileRoot
-
-            ! Initial position of the platform from the instance that drives the coupled objects
-            call FlexTopo_ConnSrc('MD1.COUPLED(1)', Src, Found)
+            ! MoorDyn takes its number of ports from its own input file, which is not known here. As a hint for its
+            ! initialization, it is given the initial pose of the ports that the connection table drives, as far as these
+            ! are numbered without a gap: "MD1.Coupled(1)", "MD1.Coupled(2)", ... A port without a pose starts at its
+            ! reference position, and FlexTopo_InitMotion then sets the states from the motion of the connected port.
+            ii = 0
+            do
+               call FlexTopo_ConnSrc('MD1.COUPLED('//trim(Num2LStr(ii + 1))//')', Src, Found)
+               if (.not. Found) exit
+               ii = ii + 1
+            end do
             ! Option for checking the second pass: MoorDyn is not told the initial pose here and starts at its
-            ! reference position, so that FlexTopo_InitMotion has to set its states from the connected port
-            if (FlexTopo_HasOpt(iInst, 'NoInitPose')) Found = .false.
-            Pose6 = 0.0_DbKi
-            if (Found) then
+            ! reference position, so that FlexTopo_InitMotion has to set its states from the connected ports
+            if (FlexTopo_HasOpt(iInst, 'NoInitPose')) ii = 0
+            allocate(Init%InData_MD%PtfmInit (6,max(1,ii)), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%PtfmInit")) return
+            allocate(Init%InData_MD%TurbineRefPos(3,1), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%TurbineRefPos")) return
+            allocate(Init%InData_MD%CplInitMotion(max(1,ii)), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%CplInitMotion")) return
+            Init%InData_MD%PtfmInit = 0.0_ReKi
+            do kk = 1, ii
+               call FlexTopo_ConnSrc('MD1.COUPLED('//trim(Num2LStr(kk))//')', Src, Found)
+               ! Initial position of the platform from the instance that drives the coupled objects of this port
                call FlexTopo_SrcPose6(Src, Pose6); if (Failed()) return
-            end if
-            Init%InData_MD%PtfmInit(:,1) = Pose6
+               Init%InData_MD%PtfmInit(:,kk) = Pose6
+               ! RigidDyn hands over the initial motion of the port that drives the coupled objects: they may sit on
+               ! different bodies, which the single pose cannot describe
+               call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+               if (TRIM(Abbr) == 'RD' .and. TRIM(PortName) == 'PORT' .and. Idx >= 1 .and. Idx <= RD%p%NPort) then
+                  call MeshCopy(RD%y%PortMotion(Idx), Init%InData_MD%CplInitMotion(kk), MESH_NEWCOPY, ErrStat2, ErrMsg2)
+                  if (Failed()) return
+               end if
+            end do
             Init%InData_MD%FarmSize = 0
             Init%InData_MD%TurbineRefPos(:,1) = 0.0_DbKi
             Init%InData_MD%g = p_FAST%Gravity
@@ -2932,20 +2958,18 @@ CONTAINS
             nullify(Init%InData_MD%WaveField)
             if (FlexTopo_Count(Module_SeaSt) > 0) Init%InData_MD%WaveField => Init%OutData_SeaSt%WaveField
 
-            ! RigidDyn hands over the initial motion of the port that drives the coupled objects
-            if (Found) then
-               call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
-               if (TRIM(Abbr) == 'RD' .and. TRIM(PortName) == 'PORT' .and. Idx >= 1 .and. Idx <= RD%p%NPort) then
-                  call MeshCopy(RD%y%PortMotion(Idx), Init%InData_MD%CplInitMotion, MESH_NEWCOPY, ErrStat2, ErrMsg2)
-                  if (Failed()) return
-               end if
-            end if
-
             dt_module = p_FAST%DT
             CALL MD_Init(Init%InData_MD, MD%Input(INPUT_CURR), MD%p, &
                          MD%x(STATE_CURR), MD%xd(STATE_CURR), &
                          MD%z(STATE_CURR), MD%OtherSt(STATE_CURR), &
                          MD%y, MD%m, dt_module, Init%OutData_MD, ErrStat2, ErrMsg2 )
+            if (Failed()) return
+
+            ! The connection table says what each port couples to; here only the port numbers are checked. A model
+            ! without coupled objects has one port with a placeholder node, which needs no connection.
+            call FlexTopo_CheckPorts('MD', 'COUPLED', MD%p%nTurbines, 'MoorDyn', 'in its input file (Port<N> attachments)', &
+                                     'Its coupled objects stay at their reference position.', ErrStat2, ErrMsg2, &
+                                     Skip=(MD%p%nCpldBodies + MD%p%nCpldRods + MD%p%nCpldPoints == 0))
             if (Failed()) return
 
             CALL MV_AddModule(m_Glue%ModData, Module_MD, 'MD', 1, dt_module, p_FAST%DT, &

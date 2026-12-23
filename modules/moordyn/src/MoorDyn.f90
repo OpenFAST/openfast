@@ -133,6 +133,9 @@ CONTAINS
       CHARACTER(40)                :: DepthValue           ! Temporarily stores the optional WtrDpth setting for MD, which could be a number or a filename
       CHARACTER(40)                :: WaterKinValue        ! Temporarily stores the optional WaterKin setting for MD, which is typically a filename
       INTEGER(IntKi)               :: nOpts                ! number of options lines in input file
+      INTEGER(IntKi)               :: nPortsInFile         ! highest port number among the "Port<N>" attachments in the input file
+      INTEGER(IntKi)               :: iPort                ! port (coupling mesh) that a coupled object is on
+      REAL(ReKi)                   :: PtfmInit6(6)         ! initial platform pose of one turbine or port
       CHARACTER(1024)              :: TempString1          !
       CHARACTER(1024)              :: TempString2          !
       CHARACTER(1024)              :: TempString3          !
@@ -240,30 +243,15 @@ CONTAINS
       m%PtfmInit = InitInp%PtfmInit(:,1)   ! is this copying necssary in case this is an individual instance in FAST.Farm?
 
       ! Check if this MoorDyn instance is being run from FAST.Farm (indicated by FarmSize > 0)
-      if (InitInp%FarmSize > 0) then
+      p%FarmMode = InitInp%FarmSize > 0
+      if (p%FarmMode) then
          CALL WrScr('   >>> MoorDyn is running in array mode <<< ')
          ! could make sure the size of this is right: SIZE(InitInp%FarmCoupledKinematics)  
          p%nTurbines = InitInp%FarmSize
       else ! FarmSize==0 indicates normal, FAST module mode
-         p%nTurbines = 1  ! if a regular FAST module mode, we treat it like a nTurbine=1 farm case
+         p%nTurbines = 1  ! one coupling mesh, unless the input file attaches objects to numbered ports (set after the first pass through the file)
       END IF
-
-      ! allocate some parameter arrays that are for each turbine (size 1 if regular OpenFAST use)
-      allocate( p%nCpldBodies(     p%nTurbines)) 
-      allocate( p%nCpldRods  (     p%nTurbines)) 
-      allocate( p%nCpldPoints  (     p%nTurbines)) 
-      allocate( p%TurbineRefPos(3, p%nTurbines))
-      
-      ! initialize the arrays (to zero, except for passed in farm turbine reference positions)
-      p%nCpldBodies = 0
-      p%nCpldRods   = 0
-      p%nCpldPoints   = 0
-      
-      if (InitInp%FarmSize > 0) then
-         p%TurbineRefPos = InitInp%TurbineRefPos  ! copy over turbine reference positions for later use
-      else    
-         p%TurbineRefPos = 0.0_DbKi               ! for now assuming this is zero for FAST use
-      end if
+      nPortsInFile = 0
 
       
       !---------------------------------------------------------------------------------------------
@@ -361,6 +349,7 @@ CONTAINS
                Line = NextLine(i)
                DO while (INDEX(Line, "---") == 0) ! while we DON'T find another header line
                   p%nBodies = p%nBodies + 1
+                  call CountPort(Line, 2)   ! attachment in column 2
                   Line = NextLine(i)
                END DO
 
@@ -374,6 +363,7 @@ CONTAINS
                Line = NextLine(i)
                DO while (INDEX(Line, "---") == 0) ! while we DON'T find another header line
                   p%nRods = p%nRods + 1
+                  call CountPort(Line, 3)   ! attachment in column 3
                   Line = NextLine(i)
                END DO
 
@@ -387,6 +377,7 @@ CONTAINS
                Line = NextLine(i)
                DO while (INDEX(Line, "---") == 0) ! while we DON'T find another header line
                   p%nPoints = p%nPoints + 1
+                  call CountPort(Line, 2)   ! attachment in column 2
                   Line = NextLine(i)
                END DO
 
@@ -621,6 +612,28 @@ CONTAINS
       end do
 
       p%nPointsExtra = p%nPoints + p%nFails      ! size of the point arrays: each line failure gets a point for the detached line ends
+
+      ! Number of coupling meshes. In FAST.Farm array mode there is one per turbine. Otherwise there is one per port:
+      ! objects with the attachment "Port<N>" are coupled through mesh N ("Coupled" and "Vessel" objects through mesh 1),
+      ! so the input file sets the number of ports and a glue code can connect each port to a different module.
+      if (.not. p%FarmMode) p%nTurbines = max(1, nPortsInFile)
+
+      ! allocate some parameter arrays that are for each turbine or port (size 1 if regular OpenFAST use without numbered ports)
+      allocate( p%nCpldBodies(     p%nTurbines)) 
+      allocate( p%nCpldRods  (     p%nTurbines)) 
+      allocate( p%nCpldPoints  (     p%nTurbines)) 
+      allocate( p%TurbineRefPos(3, p%nTurbines))
+      
+      ! initialize the arrays (to zero, except for passed in farm turbine reference positions)
+      p%nCpldBodies = 0
+      p%nCpldRods   = 0
+      p%nCpldPoints   = 0
+      
+      if (p%FarmMode) then
+         p%TurbineRefPos = InitInp%TurbineRefPos  ! copy over turbine reference positions for later use
+      else    
+         p%TurbineRefPos = 0.0_DbKi               ! for now assuming this is zero for FAST use
+      end if
 
       IF (wordy > 0) print *, "  Identified ", p%nLineTypes  , "LineTypes in input file."
       IF (wordy > 0) print *, "  Identified ", p%nRodTypes   , "RodTypes in input file."
@@ -1099,6 +1112,8 @@ CONTAINS
                   !----------- process body type -----------------
 
                   call DecomposeString(tempString1, let1, num1, let2, num2, let3)   ! note: this call is overkill (it's just a string) but leaving it here for potential future expansions
+                  ! a numbered port: "Port<N>" is a coupled object on coupling mesh N ("Port<N>Pinned": pinned coupled)
+                  call GetPort('Body', l, iPort); if (ErrStat >= AbortErrLev) then; CALL CleanUp(); return; end if
                   
                   if ((let1 == "ANCHOR") .or. (let1 == "FIXED") .or. (let1 == "FIX")) then   ! if a fixed body (this would just be used if someone wanted to temporarly fix a body that things were attached to)
                   
@@ -1108,22 +1123,22 @@ CONTAINS
                   else if ((let1 == "COUPLED") .or. (let1 == "VESSEL") .or. (let1 == "CPLD") .or. (let1 == "VES")) then    ! if a coupled body
                      
                      m%BodyList(l)%typeNum = -1
-                     p%nCpldBodies(1)=p%nCpldBodies(1)+1  ! add this body to coupled list                          
-                     m%CpldBodyIs(p%nCpldBodies(1),1) = l
+                     p%nCpldBodies(iPort)=p%nCpldBodies(iPort)+1  ! add this body to coupled list                          
+                     m%CpldBodyIs(p%nCpldBodies(iPort),iPort) = l
 
                      ! body initial position due to coupling will be adjusted later
 
                   else if ((let1 == "VESSELPINNED") .or. (let1 == "VESPIN") .or. (let1 == "COUPLEDPINNED") .or. (let1 == "CPLDPIN")) then  ! if a pinned coupled body, add to list and add 
                      m%BodyList(l)%typeNum = 2
                      
-                     p%nCpldBodies(1)=p%nCpldBodies(1)+1  ! add
+                     p%nCpldBodies(iPort)=p%nCpldBodies(iPort)+1  ! add
                      p%nFreeBodies   =p%nFreeBodies+1     ! add this pinned body to the free list because it is half free
                      
                      m%BodyStateIs1(p%nFreeBodies) = Nx+1
                      m%BodyStateIsN(p%nFreeBodies) = Nx+6
                      Nx = Nx + 6                                               ! add 6 state variables for each pinned body
                      
-                     m%CpldBodyIs(p%nCpldBodies(1),1) = l
+                     m%CpldBodyIs(p%nCpldBodies(iPort),iPort) = l
                      m%FreeBodyIs(p%nFreeBodies) = l
                    
                      
@@ -1263,6 +1278,8 @@ CONTAINS
                   !----------- process rod type -----------------
 
                   call DecomposeString(tempString2, let1, num1, let2, num2, let3)
+                  ! a numbered port: "Port<N>" is a coupled object on coupling mesh N ("Port<N>Pinned": pinned coupled)
+                  call GetPort('Rod', l, iPort); if (ErrStat >= AbortErrLev) then; CALL CleanUp(); return; end if
                   
                   if ((let1 == "ANCHOR") .or. (let1 == "FIXED") .or. (let1 == "FIX")) then
                      
@@ -1329,21 +1346,21 @@ CONTAINS
                   else if ((let1 == "VESSEL") .or. (let1 == "VES") .or. (let1 == "COUPLED") .or. (let1 == "CPLD")) then    ! if a rigidly coupled rod, add to list and add 
                      m%RodList(l)%typeNum = -2            
 
-                     p%nCpldRods(1)=p%nCpldRods(1)+1     ! add this rod to coupled list
+                     p%nCpldRods(iPort)=p%nCpldRods(iPort)+1     ! add this rod to coupled list
                      
-                     m%CpldRodIs(p%nCpldRods(1),1) = l
+                     m%CpldRodIs(p%nCpldRods(iPort),iPort) = l
                  
                   else if ((let1 == "VESSELPINNED") .or. (let1 == "VESPIN") .or. (let1 == "COUPLEDPINNED") .or. (let1 == "CPLDPIN")) then  ! if a pinned coupled rod, add to list and add 
                      m%RodList(l)%typeNum = -1
                      
-                     p%nCpldRods(1)=p%nCpldRods(1)+1  ! add
+                     p%nCpldRods(iPort)=p%nCpldRods(iPort)+1  ! add
                      p%nFreeRods   =p%nFreeRods+1     ! add this pinned rod to the free list because it is half free
                      
                      m%RodStateIs1(p%nFreeRods) = Nx+1
                      m%RodStateIsN(p%nFreeRods) = Nx+6
                      Nx = Nx + 6                                               ! add 6 state variables for each pinned rod
                      
-                     m%CpldRodIs(p%nCpldRods(1),1) = l
+                     m%CpldRodIs(p%nCpldRods(iPort),iPort) = l
                      m%FreeRodIs(p%nFreeRods) = l
                    
                   else if ((let1 == "TURBINE") .or. (let1 == "T")) then  ! turbine-coupled in FAST.Farm case
@@ -1510,6 +1527,8 @@ CONTAINS
                   !----------- process point type -----------------
 
                   call DecomposeString(tempString1, let1, num1, let2, num2, let3)
+                  ! a numbered port: "Port<N>" is a coupled object on coupling mesh N ("Port<N>Pinned": pinned coupled)
+                  call GetPort('Point', l, iPort); if (ErrStat >= AbortErrLev) then; CALL CleanUp(); return; end if
                   
                      if ((let1 == "ANCHOR") .or. (let1 == "FIXED") .or. (let1 == "FIX")) then
                          m%PointList(l)%typeNum = 1
@@ -1542,8 +1561,8 @@ CONTAINS
                   
                   else if ((let1 == "VESSEL") .or. (let1 == "VES") .or. (let1 == "COUPLED") .or. (let1 == "CPLD")) then    ! if a fairlead, add to list and add 
                      m%PointList(l)%typeNum = -1
-                     p%nCpldPoints(1)=p%nCpldPoints(1)+1                       
-                     m%CpldPointIs(p%nCpldPoints(1),1) = l
+                     p%nCpldPoints(iPort)=p%nCpldPoints(iPort)+1                       
+                     m%CpldPointIs(p%nCpldPoints(iPort),iPort) = l
                  
                   else if ((let1 == "POINT") .or. (let1 == "P") .or. (let1 == "FREE")) then
                      m%PointList(l)%typeNum = 0
@@ -3000,6 +3019,18 @@ CONTAINS
       ! (set up initial condition of each coupled object based on values specified by glue code) 
       ! Also create i/o meshes       
       
+      ! Ports are numbered without gaps: every port up to the highest one in the file needs at least one coupled object
+      if (.not. p%FarmMode .and. p%nTurbines > 1) then
+         DO iTurb = 1,p%nTurbines
+            if (p%nCpldBodies(iTurb) + p%nCpldRods(iTurb) + p%nCpldPoints(iTurb) == 0) then
+               ErrMsg2 = ' No object is attached to Port'//trim(Num2LStr(iTurb))//', but the input file uses Port'// &
+                         trim(Num2LStr(p%nTurbines))//'. Ports must be numbered from 1 without gaps ("Coupled" and "Vessel" objects are on port 1).'
+               CALL CheckError(ErrID_Fatal, ErrMsg2)
+               RETURN
+            end if
+         END DO
+      end if
+
       ALLOCATE ( u%CoupledKinematics(p%nTurbines), STAT = ErrStat2 )
       IF ( ErrStat2 /= ErrID_None ) THEN
          ErrMsg2 = ' Error allocating CoupledKinematics input array.'
@@ -3020,16 +3051,22 @@ CONTAINS
          ! CALL SmllRotTrans('PtfmInit', InitInp%PtfmInit(4,iTurb),InitInp%PtfmInit(5,iTurb),InitInp%PtfmInit(6,iTurb), OrMat, '', ErrStat2, ErrMsg2)
          ! CALL CheckError( ErrStat2, ErrMsg2 )
          ! IF (ErrStat >= AbortErrLev) RETURN
-         OrMat = EulerConstructZYX((/InitInp%PtfmInit(4,iTurb),InitInp%PtfmInit(5,iTurb),InitInp%PtfmInit(6,iTurb)/))
+         ! (a glue code that does not know the number of ports may pass fewer poses than there are ports: the others start at their reference position)
+         PtfmInit6 = 0.0_ReKi
+         if (iTurb <= size(InitInp%PtfmInit, 2)) PtfmInit6 = InitInp%PtfmInit(:,iTurb)
+         OrMat = EulerConstructZYX((/PtfmInit6(4),PtfmInit6(5),PtfmInit6(6)/))
 
          ! count number of coupling nodes needed for the mesh of this turbine
          K = p%nCpldBodies(iTurb) + p%nCpldRods(iTurb) + p%nCpldPoints(iTurb)
 
          ! Optional initial-motion mesh: the structure the coupled objects attach to may not move as one rigid platform
          ! (e.g., several RigidDyn bodies). Map that mesh onto the coupled objects' reference points with the standard
-         ! mesh mapping, so each object gets its own initial displacement and orientation. It describes one coupling
-         ! group (CoupledKinematics(1)), so it is not used in FAST.Farm farm-level mode (nTurbines > 1).
-         UseInitMotion = p%nTurbines == 1 .and. K > 0 .and. InitInp%CplInitMotion%Committed
+         ! mesh mapping, so each object gets its own initial displacement and orientation. There is one such mesh per
+         ! port (coupling mesh); a port without one uses PtfmInit. It is not used in FAST.Farm farm-level mode.
+         UseInitMotion = .false.
+         if (.not. p%FarmMode .and. K > 0 .and. allocated(InitInp%CplInitMotion)) then
+            if (iTurb <= size(InitInp%CplInitMotion)) UseInitMotion = InitInp%CplInitMotion(iTurb)%Committed
+         end if
          if (UseInitMotion) then
             CALL MeshCreate(BlankMesh=InitMotion, IOS=COMPONENT_INPUT, Nnodes=K, &
                             TranslationDisp=.TRUE., Orientation=.TRUE., ErrStat=ErrStat2, ErrMess=ErrMsg2)
@@ -3052,9 +3089,9 @@ CONTAINS
             END DO
             CALL MeshCommit(InitMotion, ErrStat2, ErrMsg2)
             CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
-            CALL MeshMapCreate(InitInp%CplInitMotion, InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
+            CALL MeshMapCreate(InitInp%CplInitMotion(iTurb), InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
             CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
-            CALL Transfer_Point_to_Point(InitInp%CplInitMotion, InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
+            CALL Transfer_Point_to_Point(InitInp%CplInitMotion(iTurb), InitMotion, InitMotionMap, ErrStat2, ErrMsg2)
             CALL CheckError( ErrStat2, ErrMsg2 ); IF (ErrStat >= AbortErrLev) RETURN
          end if
 
@@ -3102,9 +3139,9 @@ CONTAINS
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2  ! set the result as the current orientation of the body
 
             ! calculate initial body relative position, adjusted due to initial platform translations
-            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
-            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
-            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = PtfmInit6(1) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
+            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = PtfmInit6(2) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
+            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = PtfmInit6(3) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
             end if
             m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = EulerExtractZYX( OrMat2 )   ! apply rotation from PtfmInit onto input file's body orientation to get its true initial orientation (same conversion as at run time)
@@ -3135,9 +3172,9 @@ CONTAINS
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2          ! set the result as the current orientation of the rod <<<
 
             ! calculate initial rod relative position, adjusted due to initial platform rotations and translations  <<< could convert to array math
-            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
-            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
-            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = PtfmInit6(1) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
+            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = PtfmInit6(2) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
+            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = PtfmInit6(3) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
             end if
             m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) = OrMat2(3,:)     ! apply rotation from PtfmInit onto input file's rod orientation to get its true initial orientation (the Rod axis is the third row of the DCM)
@@ -3162,9 +3199,9 @@ CONTAINS
                u%CoupledKinematics(iTurb)%TranslationDisp(:,J) = InitMotion%TranslationDisp(:,J)
             else
             ! calculate initial point relative position, adjusted due to initial platform rotations and translations  <<< could convert to array math
-            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = InitInp%PtfmInit(1,iTurb) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
-            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
-            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
+            u%CoupledKinematics(iTurb)%TranslationDisp(1,J) = PtfmInit6(1) + OrMat(1,1)*rRef(1) + OrMat(2,1)*rRef(2) + OrMat(3,1)*rRef(3) - rRef(1)
+            u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = PtfmInit6(2) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
+            u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = PtfmInit6(3) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
             end if
             m%PointList(m%CpldPointIs(l,iTurb))%r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
             CALL MeshConstructElement(u%CoupledKinematics(iTurb), ELEMENT_POINT, ErrStat2, ErrMsg2, J)
@@ -3480,6 +3517,49 @@ CONTAINS
       !> If for some reason the file is truncated, it is possible to get into an infinite loop
       !! in a while looking for the next section and accidentally overstep the end of the array
       !! resulting in a segfault.  This function will trap that issue and return a section break
+      !> First pass through the file: if word number iWord of a table row is the attachment "Port<N>" or "Port<N>Pinned",
+      !! raise the number of ports found in the file to N
+      SUBROUTINE CountPort(RowLine, iWord)
+         CHARACTER(*),   INTENT(IN) :: RowLine
+         INTEGER(IntKi), INTENT(IN) :: iWord
+         CHARACTER(40)              :: Words(3)
+         CHARACTER(25)              :: l1, n1, l2, n2, l3
+         INTEGER(IntKi)             :: ios, N
+         Words = ''
+         READ(RowLine, *, IOSTAT=ios) Words(1:iWord)
+         if (ios /= 0) return     ! a row that cannot be read is reported in the second pass
+         call DecomposeString(Words(iWord), l1, n1, l2, n2, l3)
+         if (l1 /= "PORT" .or. len_trim(n1) == 0) return
+         READ(n1, *, IOSTAT=ios) N
+         if (ios == 0) nPortsInFile = max(nPortsInFile, N)
+      END SUBROUTINE CountPort
+
+      !> Attachment "Port<N>" or "Port<N>Pinned", as split by DecomposeString into let1, num1 and let2: returns the port
+      !! number N and replaces let1 by the matching coupled attachment, so that the object is then set up like a "Coupled"
+      !! or "CoupledPinned" object, on coupling mesh N. Any other attachment is left alone; coupled ones are on port 1.
+      SUBROUTINE GetPort(ObjName, ObjNum, PortNum)
+         CHARACTER(*),   INTENT(IN   ) :: ObjName
+         INTEGER(IntKi), INTENT(IN   ) :: ObjNum
+         INTEGER(IntKi), INTENT(  OUT) :: PortNum
+         INTEGER(IntKi)                :: ios
+         PortNum = 1
+         if (let1 /= "PORT") return
+         ios = -1
+         if (len_trim(num1) > 0) READ(num1, *, IOSTAT=ios) PortNum
+         if (ios /= 0 .or. PortNum < 1 .or. PortNum > p%nTurbines) then
+            PortNum = 1
+            CALL SetErrStat( ErrID_Fatal, "Invalid port number in the attachment of "//ObjName//" "//trim(Num2LStr(ObjNum))//" (expected Port<N> with N from 1).", ErrStat, ErrMsg, RoutineName )
+            return
+         end if
+         if (len_trim(let2) == 0) then
+            let1 = "COUPLED"
+         else if (let2 == "PINNED") then
+            let1 = "COUPLEDPINNED"
+         else
+            CALL SetErrStat( ErrID_Fatal, "Unidentified attachment of "//ObjName//" "//trim(Num2LStr(ObjNum))//": expected Port<N> or Port<N>Pinned.", ErrStat, ErrMsg, RoutineName )
+         end if
+      END SUBROUTINE GetPort
+
       CHARACTER(1024) function NextLine(i)
          integer, intent(inout) :: i      ! Current line number corresponding to contents of NextLine
          i=i+1             ! Increment to line next line.
@@ -3836,7 +3916,7 @@ CONTAINS
    !! positions and orientations on u%CoupledKinematics, for a glue code that knows the initial motion of the coupling
    !! points only after all modules are initialized. Velocities and accelerations on the inputs are not used: as in
    !! MD_Init, the system starts at rest. It does nothing when the coupled objects are already where the inputs place
-   !! them, unless Force is set. Farm-level use (more than one turbine) is not covered.
+   !! them, unless Force is set. Every port (coupling mesh) is covered; FAST.Farm array mode is not.
    SUBROUTINE MD_InitStatesFromInput(u, p, x, xd, z, other, m, Force, Changed, ErrStat, ErrMsg)
       TYPE(MD_InputType),           INTENT(INOUT)  :: u        ! INTENT(INOUT) only because its meshes are copied
       TYPE(MD_ParameterType),       INTENT(IN   )  :: p
@@ -3852,7 +3932,7 @@ CONTAINS
 
       CHARACTER(*), PARAMETER                      :: RoutineName = 'MD_InitStatesFromInput'
       REAL(DbKi), PARAMETER                        :: Tol = 1.0E-6_DbKi  ! (m, rad, -) far below what the relaxation resolves
-      INTEGER(IntKi), PARAMETER                    :: iTurb = 1
+      INTEGER(IntKi)                               :: iTurb
       TYPE(MD_InputType)                           :: u0       ! the inputs with zero velocities and accelerations
       REAL(DbKi)                                   :: r(3), ang(3), q(3)
       REAL(DbKi)                                   :: r6(6)
@@ -3863,53 +3943,55 @@ CONTAINS
       ErrStat = ErrID_None
       ErrMsg  = ''
       Changed = .false.
-      if (p%nTurbines /= 1) return
+      if (p%FarmMode) return
       if (.not. allocated(u%CoupledKinematics)) return
 
       ! first pass: see whether any coupled object is away from where the inputs place it.
       ! second pass (only if so, or if forced): place the coupled objects, as MD_Init does.
       do iPass = 1, 2
-         J = 0
-         do l = 1, p%nCpldBodies(iTurb)
-            J = J + 1
-            r   = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            ang = EulerExtractZYX( u%CoupledKinematics(iTurb)%Orientation(:,:,J) )
-            if (iPass == 1) then
-               if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
-               if (m%BodyList(m%CpldBodyIs(l,iTurb))%typeNum /= 2) then   ! a pinned body keeps its own rotation
-                  if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) - ang) > Tol)) Changed = .true.
+         do iTurb = 1, p%nTurbines
+            J = 0
+            do l = 1, p%nCpldBodies(iTurb)
+               J = J + 1
+               r   = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+               ang = EulerExtractZYX( u%CoupledKinematics(iTurb)%Orientation(:,:,J) )
+               if (iPass == 1) then
+                  if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
+                  if (m%BodyList(m%CpldBodyIs(l,iTurb))%typeNum /= 2) then   ! a pinned body keeps its own rotation
+                     if (any(abs(m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) - ang) > Tol)) Changed = .true.
+                  end if
+               else
+                  m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = r
+                  m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = ang
+                  CALL Body_InitializeUnfree( m%BodyList(m%CpldBodyIs(l,iTurb)), m )
                end if
-            else
-               m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = r
-               m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = ang
-               CALL Body_InitializeUnfree( m%BodyList(m%CpldBodyIs(l,iTurb)), m )
-            end if
-         end do
-         do l = 1, p%nCpldRods(iTurb)
-            J = J + 1
-            r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            q = u%CoupledKinematics(iTurb)%Orientation(3,:,J)   ! the rod axis is the third row of the DCM on the mesh
-            if (iPass == 1) then
-               if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
-               if (m%RodList(m%CpldRodIs(l,iTurb))%typeNum == -2) then   ! a pinned rod keeps its own direction
-                  if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) - q) > Tol)) Changed = .true.
+            end do
+            do l = 1, p%nCpldRods(iTurb)
+               J = J + 1
+               r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+               q = u%CoupledKinematics(iTurb)%Orientation(3,:,J)   ! the rod axis is the third row of the DCM on the mesh
+               if (iPass == 1) then
+                  if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) - r) > Tol)) Changed = .true.
+                  if (m%RodList(m%CpldRodIs(l,iTurb))%typeNum == -2) then   ! a pinned rod keeps its own direction
+                     if (any(abs(m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) - q) > Tol)) Changed = .true.
+                  end if
+               else
+                  r6(1:3) = r
+                  r6(4:6) = q
+                  m%RodList(m%CpldRodIs(l,iTurb))%r6 = r6
+                  CALL Rod_SetKinematics(m%RodList(m%CpldRodIs(l,iTurb)), r6, m%zeros6, m%zeros6, 0.0_DbKi, m)
                end if
-            else
-               r6(1:3) = r
-               r6(4:6) = q
-               m%RodList(m%CpldRodIs(l,iTurb))%r6 = r6
-               CALL Rod_SetKinematics(m%RodList(m%CpldRodIs(l,iTurb)), r6, m%zeros6, m%zeros6, 0.0_DbKi, m)
-            end if
-         end do
-         do l = 1, p%nCpldPoints(iTurb)
-            J = J + 1
-            r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            if (iPass == 1) then
-               if (any(abs(m%PointList(m%CpldPointIs(l,iTurb))%r - r) > Tol)) Changed = .true.
-            else
-               m%PointList(m%CpldPointIs(l,iTurb))%r = r
-               CALL Point_SetKinematics(m%PointList(m%CpldPointIs(l,iTurb)), r, m%zeros6(1:3), m%zeros6(1:3), 0.0_DbKi, m)
-            end if
+            end do
+            do l = 1, p%nCpldPoints(iTurb)
+               J = J + 1
+               r = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
+               if (iPass == 1) then
+                  if (any(abs(m%PointList(m%CpldPointIs(l,iTurb))%r - r) > Tol)) Changed = .true.
+               else
+                  m%PointList(m%CpldPointIs(l,iTurb))%r = r
+                  CALL Point_SetKinematics(m%PointList(m%CpldPointIs(l,iTurb)), r, m%zeros6(1:3), m%zeros6(1:3), 0.0_DbKi, m)
+               end if
+            end do
          end do
          if (iPass == 1) then
             if (Force) Changed = .true.
@@ -3922,10 +4004,12 @@ CONTAINS
          CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName); if (ErrStat >= AbortErrLev) return
       CALL MD_CopyInput(u, u0, MESH_NEWCOPY, ErrStat2, ErrMsg2)
          CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName); if (ErrStat >= AbortErrLev) return
-      u0%CoupledKinematics(iTurb)%TranslationVel = 0.0_ReKi
-      u0%CoupledKinematics(iTurb)%TranslationAcc = 0.0_ReKi
-      u0%CoupledKinematics(iTurb)%RotationVel    = 0.0_ReKi
-      u0%CoupledKinematics(iTurb)%RotationAcc    = 0.0_ReKi
+      do iTurb = 1, p%nTurbines
+         u0%CoupledKinematics(iTurb)%TranslationVel = 0.0_ReKi
+         u0%CoupledKinematics(iTurb)%TranslationAcc = 0.0_ReKi
+         u0%CoupledKinematics(iTurb)%RotationVel    = 0.0_ReKi
+         u0%CoupledKinematics(iTurb)%RotationAcc    = 0.0_ReKi
+      end do
       CALL MD_RelaxStates(u0, p, x, xd, z, other, m, ErrStat2, ErrMsg2)
          CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       CALL MD_DestroyInput(u0, ErrStat2, ErrMsg2)

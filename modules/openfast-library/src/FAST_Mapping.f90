@@ -61,7 +61,7 @@ type(FlexInstType), save, public    :: FlexInst(FlexInstMax)   !< Module instanc
 character(128), allocatable, save   :: FlexTopo_Conn(:,:)      !< (3, n): source port, destination port, kind (canonical names)
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_KeepTypes
-public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckRDPorts
+public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckPorts
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
                               Xfr_Point_to_Point = 1, &
@@ -980,17 +980,25 @@ logical function FlexTopo_HasConn(SrcPrefix, DstPrefix) result(Has)
    end do
 end function
 
-!> Check the connections that name a RigidDyn port against the ports RigidDyn has, and report ports without a connection
-subroutine FlexTopo_CheckRDPorts(NPort, ErrStat, ErrMsg)
-   integer(IntKi), intent(in)    :: NPort       !< number of ports of the RigidDyn instance
+!> Check the connections that name a numbered port of a module against the ports that module has, and report ports without
+!! a connection. The number of ports comes from the module (RigidDyn: PORT POINTS table, MoorDyn: Port<N> attachments), never
+!! from the connection table.
+subroutine FlexTopo_CheckPorts(Abbr, PortName, NPort, ModName, CountFrom, UnusedNote, ErrStat, ErrMsg, Skip)
+   character(*), intent(in)      :: Abbr        !< module abbreviation as in a port name, e.g. "RD"
+   character(*), intent(in)      :: PortName    !< name of the numbered port, in upper case, e.g. "PORT"
+   integer(IntKi), intent(in)    :: NPort       !< number of ports of the module instance
+   character(*), intent(in)      :: ModName     !< module name for messages
+   character(*), intent(in)      :: CountFrom   !< where the module takes its number of ports from, for the error message
+   character(*), intent(in)      :: UnusedNote  !< consequence of a port without a connection, for the warning
    integer(IntKi), intent(out)   :: ErrStat
    character(*), intent(out)     :: ErrMsg
+   logical, optional, intent(in) :: Skip(NPort) !< ports that are not reported when they have no connection
 
-   character(*), parameter    :: RoutineName = 'FlexTopo_CheckRDPorts'
+   character(*), parameter    :: RoutineName = 'FlexTopo_CheckPorts'
    integer(IntKi)             :: ErrStat2
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: i, j, Ins, Idx
-   character(128)             :: Abbr, PortName
+   character(128)             :: AbbrConn, PortConn
    logical                    :: Used(NPort)
 
    ErrStat = ErrID_None
@@ -999,12 +1007,12 @@ subroutine FlexTopo_CheckRDPorts(NPort, ErrStat, ErrMsg)
    if (allocated(FlexTopo_Conn)) then
       do i = 1, size(FlexTopo_Conn, 2)
          do j = 1, 2
-            call FlexTopo_ParseSpec(FlexTopo_Conn(j, i), Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
+            call FlexTopo_ParseSpec(FlexTopo_Conn(j, i), AbbrConn, Ins, PortConn, Idx, ErrStat2, ErrMsg2)
             if (ErrStat2 >= AbortErrLev) cycle     ! reported where the connection is made
-            if (trim(Abbr) /= 'RD' .or. trim(PortName) /= 'PORT') cycle
+            if (trim(AbbrConn) /= trim(Abbr) .or. trim(PortConn) /= trim(PortName)) cycle
             if (Idx < 1 .or. Idx > NPort) then
                call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_Conn(1, i))//' -> '//trim(FlexTopo_Conn(2, i))// &
-                               '": RigidDyn has '//trim(Num2LStr(NPort))//' port(s) in its PORT POINTS table.', ErrStat, ErrMsg, RoutineName)
+                               '": '//trim(ModName)//' has '//trim(Num2LStr(NPort))//' port(s) '//trim(CountFrom)//'.', ErrStat, ErrMsg, RoutineName)
                return
             end if
             Used(Idx) = .true.
@@ -1012,7 +1020,10 @@ subroutine FlexTopo_CheckRDPorts(NPort, ErrStat, ErrMsg)
       end do
    end if
    do i = 1, NPort
-      if (.not. Used(i)) call WrScr(' Warning: RigidDyn port '//trim(Num2LStr(i))//' has no connection. No loads act on its points.')
+      if (present(Skip)) then
+         if (Skip(i)) cycle
+      end if
+      if (.not. Used(i)) call WrScr(' Warning: '//trim(ModName)//' port '//trim(Num2LStr(i))//' has no connection. '//trim(UnusedNote))
    end do
 end subroutine
 
