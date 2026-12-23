@@ -33,10 +33,6 @@ MODULE RigidDyn_Types
 !---------------------------------------------------------------------------------------------------------------------------------
 USE NWTC_Library
 IMPLICIT NONE
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_NCpl                          = 3      ! Number of modules RigidDyn can couple to (size of coupling mesh arrays) [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_HD                        = 1      ! Coupling mesh index: HydroDyn [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_MD                        = 2      ! Coupling mesh index: MoorDyn [-]
-    INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Cpl_ED                        = 3      ! Coupling mesh index: ElastoDyn (reserved, not yet supported) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Spherical                 = 1      ! Joint type: spherical [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Revolute                  = 2      ! Joint type: revolute [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: RD_Jnt_Universal                 = 3      ! Joint type: universal [-]
@@ -125,18 +121,18 @@ IMPLICIT NONE
 ! =======================
 ! =========  RD_PointType  =======
   TYPE, PUBLIC :: RD_PointType
-    INTEGER(IntKi)  :: ID = 0_IntKi      !< Point ID (0 for automatic body RefPos markers) [-]
+    INTEGER(IntKi)  :: ID = 0_IntKi      !< Sensor ID, or row number in the port-point table [-]
     INTEGER(IntKi)  :: iBody = 0_IntKi      !< Owning body [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: PosRef = 0.0_R8Ki      !< Global position in the reference configuration [m]
     REAL(R8Ki) , DIMENSION(1:3)  :: sBar = 0.0_R8Ki      !< Offset from the CoG of the owning body (body axes) [m]
-    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplFlag = .false.      !< Couples to module {HD, MD, ED} [-]
+    INTEGER(IntKi)  :: iPort = 0      !< Port the point belongs to (0 for a sensor) [-]
   END TYPE RD_PointType
 ! =======================
-! =========  RD_CplType  =======
-  TYPE, PUBLIC :: RD_CplType
-    INTEGER(IntKi)  :: nNode = 0      !< Number of nodes in this module's coupling mesh [-]
-    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: iMarker      !< Marker index of each mesh node [-]
-  END TYPE RD_CplType
+! =========  RD_PortType  =======
+  TYPE, PUBLIC :: RD_PortType
+    INTEGER(IntKi)  :: nNode = 0      !< Number of nodes in the mesh of this port [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: iPt      !< Port-point index of each mesh node [-]
+  END TYPE RD_PortType
 ! =======================
 ! =========  RD_InputFile  =======
   TYPE, PUBLIC :: RD_InputFile
@@ -164,13 +160,8 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: JntSpr      !< Joint spring-damper table: JointID K C X0 (4,NJntSpr) [-]
     INTEGER(IntKi)  :: NJntDrv = 0_IntKi      !< Number of joint drives [-]
     TYPE(RD_DriveType) , DIMENSION(:), ALLOCATABLE  :: JntDrv      !< Joint drives (speeds in input units: deg/s or m/s) [-]
-    INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP [-]
-    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: BodyCpl      !< Body RefPos coupling flags (RD_NCpl,NBody) [-]
-    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BodyED      !< Body RefPos ElastoDyn rotor number, 0 = not coupled (NBody) [-]
-    INTEGER(IntKi)  :: NMarker = 0_IntKi      !< Number of extra coupling markers [-]
-    REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Marker      !< Marker table: MarkerID BodyID X Y Z (5,NMarker) [-]
-    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: MarkerCpl      !< Marker coupling flags (RD_NCpl,NMarker) [-]
-    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: MarkerED      !< Marker ElastoDyn rotor number, 0 = not coupled (NMarker) [-]
+    INTEGER(IntKi)  :: NPortPt = 0_IntKi      !< Number of port points [-]
+    REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: PortPt      !< Port-point table: PortID BodyID X Y Z (5,NPortPt) [-]
     INTEGER(IntKi)  :: NSensor = 0_IntKi      !< Number of sensors [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: Sensor      !< Sensor table: ID BodyID X Y Z (5,NSensor) [-]
     LOGICAL  :: SumPrint = .false.      !< Write a summary file [-]
@@ -195,10 +186,9 @@ IMPLICIT NONE
     CHARACTER(ChanLen) , DIMENSION(:), ALLOCATABLE  :: WriteOutputUnt      !< Units of the output-to-file channels [-]
     TYPE(ProgDesc)  :: Ver      !< This module's name, version, and date [-]
     TYPE(ModVarsType)  :: Vars      !< Module variables [-]
-    LOGICAL , DIMENSION(1:RD_NCpl)  :: CplActive = .false.      !< Modules with at least one coupled marker {HD, MD, ED} [-]
+    INTEGER(IntKi)  :: NPort = 0      !< Number of ports [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: BodyRefPos      !< Body reference points (3,NBody) [m]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: BodyInitPose      !< Initial pose of each body RefPos after projection: displacement and ZYX Euler angles (6,NBody) [m, rad]
-    INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP (0 if none) [-]
   END TYPE RD_InitOutputType
 ! =======================
 ! =========  RD_ContinuousStateType  =======
@@ -257,10 +247,10 @@ IMPLICIT NONE
     TYPE(RD_BushType) , DIMENSION(:), ALLOCATABLE  :: Bushing      !< Linear bushings [-]
     INTEGER(IntKi)  :: NAxial = 0_IntKi      !< Number of axial springs [-]
     TYPE(RD_AxialType) , DIMENSION(:), ALLOCATABLE  :: Axial      !< Axial springs [-]
-    INTEGER(IntKi)  :: NMarker = 0_IntKi      !< Number of coupling markers (NBody RefPos markers + user markers) [-]
-    TYPE(RD_PointType) , DIMENSION(:), ALLOCATABLE  :: Marker      !< Coupling markers [-]
-    TYPE(RD_CplType) , DIMENSION(1:RD_NCpl)  :: Cpl      !< Coupling mesh bookkeeping per module [-]
-    INTEGER(IntKi)  :: HDPRPBody = 0_IntKi      !< Body driving the HydroDyn PRP (0 if none) [-]
+    INTEGER(IntKi)  :: NPortPt = 0_IntKi      !< Number of port points [-]
+    TYPE(RD_PointType) , DIMENSION(:), ALLOCATABLE  :: PortPt      !< Port points, in table order [-]
+    INTEGER(IntKi)  :: NPort = 0_IntKi      !< Number of ports [-]
+    TYPE(RD_PortType) , DIMENSION(:), ALLOCATABLE  :: Port      !< Port bookkeeping (NPort) [-]
     INTEGER(IntKi)  :: NSensor = 0_IntKi      !< Number of sensors [-]
     TYPE(RD_PointType) , DIMENSION(:), ALLOCATABLE  :: Sensor      !< Sensors [-]
     REAL(R8Ki)  :: Lc = 0.0_R8Ki      !< Characteristic length (constraint scaling) [m]
@@ -277,14 +267,13 @@ IMPLICIT NONE
 ! =========  RD_InputType  =======
   TYPE, PUBLIC :: RD_InputType
     TYPE(MeshType)  :: BodyLoads      !< Loads at each body RefPos (driver) [-]
-    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplLoads      !< Loads from coupled modules {HD, MD, ED} [-]
+    TYPE(MeshType) , DIMENSION(:), ALLOCATABLE  :: PortLoads      !< Loads on the points of each port (NPort) [-]
   END TYPE RD_InputType
 ! =======================
 ! =========  RD_OutputType  =======
   TYPE, PUBLIC :: RD_OutputType
     TYPE(MeshType)  :: BodyMotion      !< Motion of each body RefPos [-]
-    TYPE(MeshType) , DIMENSION(1:RD_NCpl)  :: CplMotion      !< Motion of the coupling markers for {HD, MD, ED} [-]
-    TYPE(MeshType)  :: HDPRPMotion      !< Motion of the HydroDyn PRP body RefPos [-]
+    TYPE(MeshType) , DIMENSION(:), ALLOCATABLE  :: PortMotion      !< Motion of the points of each port (NPort) [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: WriteOutput      !< Data to be written to an output file [see WriteOutputUnt]
   END TYPE RD_OutputType
 ! =======================
@@ -328,11 +317,10 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: RD_x_v                           =   3 ! RD%v
    integer(IntKi), public, parameter :: RD_x_w                           =   4 ! RD%w
    integer(IntKi), public, parameter :: RD_u_BodyLoads                   =   5 ! RD%BodyLoads
-   integer(IntKi), public, parameter :: RD_u_CplLoads                    =   6 ! RD%CplLoads(DL%i1)
+   integer(IntKi), public, parameter :: RD_u_PortLoads                   =   6 ! RD%PortLoads(DL%i1)
    integer(IntKi), public, parameter :: RD_y_BodyMotion                  =   7 ! RD%BodyMotion
-   integer(IntKi), public, parameter :: RD_y_CplMotion                   =   8 ! RD%CplMotion(DL%i1)
-   integer(IntKi), public, parameter :: RD_y_HDPRPMotion                 =   9 ! RD%HDPRPMotion
-   integer(IntKi), public, parameter :: RD_y_WriteOutput                 =  10 ! RD%WriteOutput
+   integer(IntKi), public, parameter :: RD_y_PortMotion                  =   8 ! RD%PortMotion(DL%i1)
+   integer(IntKi), public, parameter :: RD_y_WriteOutput                 =   9 ! RD%WriteOutput
 
 contains
 
@@ -730,7 +718,7 @@ subroutine RD_CopyPointType(SrcPointTypeData, DstPointTypeData, CtrlCode, ErrSta
    DstPointTypeData%iBody = SrcPointTypeData%iBody
    DstPointTypeData%PosRef = SrcPointTypeData%PosRef
    DstPointTypeData%sBar = SrcPointTypeData%sBar
-   DstPointTypeData%CplFlag = SrcPointTypeData%CplFlag
+   DstPointTypeData%iPort = SrcPointTypeData%iPort
 end subroutine
 
 subroutine RD_DestroyPointType(PointTypeData, ErrStat, ErrMsg)
@@ -751,7 +739,7 @@ subroutine RD_PackPointType(RF, Indata)
    call RegPack(RF, InData%iBody)
    call RegPack(RF, InData%PosRef)
    call RegPack(RF, InData%sBar)
-   call RegPack(RF, InData%CplFlag)
+   call RegPack(RF, InData%iPort)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -764,67 +752,67 @@ subroutine RD_UnPackPointType(RF, OutData)
    call RegUnpack(RF, OutData%iBody); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%PosRef); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%sBar); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%CplFlag); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%iPort); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
-subroutine RD_CopyCplType(SrcCplTypeData, DstCplTypeData, CtrlCode, ErrStat, ErrMsg)
-   type(RD_CplType), intent(in) :: SrcCplTypeData
-   type(RD_CplType), intent(inout) :: DstCplTypeData
+subroutine RD_CopyPortType(SrcPortTypeData, DstPortTypeData, CtrlCode, ErrStat, ErrMsg)
+   type(RD_PortType), intent(in) :: SrcPortTypeData
+   type(RD_PortType), intent(inout) :: DstPortTypeData
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
    integer(B4Ki)                  :: LB(1), UB(1)
    integer(IntKi)                 :: ErrStat2
-   character(*), parameter        :: RoutineName = 'RD_CopyCplType'
+   character(*), parameter        :: RoutineName = 'RD_CopyPortType'
    ErrStat = ErrID_None
    ErrMsg  = ''
-   DstCplTypeData%nNode = SrcCplTypeData%nNode
-   if (allocated(SrcCplTypeData%iMarker)) then
-      LB(1:1) = lbound(SrcCplTypeData%iMarker)
-      UB(1:1) = ubound(SrcCplTypeData%iMarker)
-      if (.not. allocated(DstCplTypeData%iMarker)) then
-         allocate(DstCplTypeData%iMarker(LB(1):UB(1)), stat=ErrStat2)
+   DstPortTypeData%nNode = SrcPortTypeData%nNode
+   if (allocated(SrcPortTypeData%iPt)) then
+      LB(1:1) = lbound(SrcPortTypeData%iPt)
+      UB(1:1) = ubound(SrcPortTypeData%iPt)
+      if (.not. allocated(DstPortTypeData%iPt)) then
+         allocate(DstPortTypeData%iPt(LB(1):UB(1)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstCplTypeData%iMarker.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstPortTypeData%iPt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      DstCplTypeData%iMarker = SrcCplTypeData%iMarker
+      DstPortTypeData%iPt = SrcPortTypeData%iPt
    end if
 end subroutine
 
-subroutine RD_DestroyCplType(CplTypeData, ErrStat, ErrMsg)
-   type(RD_CplType), intent(inout) :: CplTypeData
+subroutine RD_DestroyPortType(PortTypeData, ErrStat, ErrMsg)
+   type(RD_PortType), intent(inout) :: PortTypeData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   character(*), parameter        :: RoutineName = 'RD_DestroyCplType'
+   character(*), parameter        :: RoutineName = 'RD_DestroyPortType'
    ErrStat = ErrID_None
    ErrMsg  = ''
-   if (allocated(CplTypeData%iMarker)) then
-      deallocate(CplTypeData%iMarker)
+   if (allocated(PortTypeData%iPt)) then
+      deallocate(PortTypeData%iPt)
    end if
 end subroutine
 
-subroutine RD_PackCplType(RF, Indata)
+subroutine RD_PackPortType(RF, Indata)
    type(RegFile), intent(inout) :: RF
-   type(RD_CplType), intent(in) :: InData
-   character(*), parameter         :: RoutineName = 'RD_PackCplType'
+   type(RD_PortType), intent(in) :: InData
+   character(*), parameter         :: RoutineName = 'RD_PackPortType'
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%nNode)
-   call RegPackAlloc(RF, InData%iMarker)
+   call RegPackAlloc(RF, InData%iPt)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
-subroutine RD_UnPackCplType(RF, OutData)
+subroutine RD_UnPackPortType(RF, OutData)
    type(RegFile), intent(inout)    :: RF
-   type(RD_CplType), intent(inout) :: OutData
-   character(*), parameter            :: RoutineName = 'RD_UnPackCplType'
+   type(RD_PortType), intent(inout) :: OutData
+   character(*), parameter            :: RoutineName = 'RD_UnPackPortType'
    integer(B4Ki)   :: LB(1), UB(1)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    call RegUnpack(RF, OutData%nNode); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%iMarker); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%iPt); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrStat, ErrMsg)
@@ -1044,67 +1032,18 @@ subroutine RD_CopyInputFile(SrcInputFileData, DstInputFileData, CtrlCode, ErrSta
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   DstInputFileData%HDPRPBody = SrcInputFileData%HDPRPBody
-   if (allocated(SrcInputFileData%BodyCpl)) then
-      LB(1:2) = lbound(SrcInputFileData%BodyCpl)
-      UB(1:2) = ubound(SrcInputFileData%BodyCpl)
-      if (.not. allocated(DstInputFileData%BodyCpl)) then
-         allocate(DstInputFileData%BodyCpl(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+   DstInputFileData%NPortPt = SrcInputFileData%NPortPt
+   if (allocated(SrcInputFileData%PortPt)) then
+      LB(1:2) = lbound(SrcInputFileData%PortPt)
+      UB(1:2) = ubound(SrcInputFileData%PortPt)
+      if (.not. allocated(DstInputFileData%PortPt)) then
+         allocate(DstInputFileData%PortPt(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%BodyCpl.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%PortPt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      DstInputFileData%BodyCpl = SrcInputFileData%BodyCpl
-   end if
-   if (allocated(SrcInputFileData%BodyED)) then
-      LB(1:1) = lbound(SrcInputFileData%BodyED)
-      UB(1:1) = ubound(SrcInputFileData%BodyED)
-      if (.not. allocated(DstInputFileData%BodyED)) then
-         allocate(DstInputFileData%BodyED(LB(1):UB(1)), stat=ErrStat2)
-         if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%BodyED.', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
-      end if
-      DstInputFileData%BodyED = SrcInputFileData%BodyED
-   end if
-   DstInputFileData%NMarker = SrcInputFileData%NMarker
-   if (allocated(SrcInputFileData%Marker)) then
-      LB(1:2) = lbound(SrcInputFileData%Marker)
-      UB(1:2) = ubound(SrcInputFileData%Marker)
-      if (.not. allocated(DstInputFileData%Marker)) then
-         allocate(DstInputFileData%Marker(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
-         if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%Marker.', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
-      end if
-      DstInputFileData%Marker = SrcInputFileData%Marker
-   end if
-   if (allocated(SrcInputFileData%MarkerCpl)) then
-      LB(1:2) = lbound(SrcInputFileData%MarkerCpl)
-      UB(1:2) = ubound(SrcInputFileData%MarkerCpl)
-      if (.not. allocated(DstInputFileData%MarkerCpl)) then
-         allocate(DstInputFileData%MarkerCpl(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
-         if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%MarkerCpl.', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
-      end if
-      DstInputFileData%MarkerCpl = SrcInputFileData%MarkerCpl
-   end if
-   if (allocated(SrcInputFileData%MarkerED)) then
-      LB(1:1) = lbound(SrcInputFileData%MarkerED)
-      UB(1:1) = ubound(SrcInputFileData%MarkerED)
-      if (.not. allocated(DstInputFileData%MarkerED)) then
-         allocate(DstInputFileData%MarkerED(LB(1):UB(1)), stat=ErrStat2)
-         if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputFileData%MarkerED.', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
-      end if
-      DstInputFileData%MarkerED = SrcInputFileData%MarkerED
+      DstInputFileData%PortPt = SrcInputFileData%PortPt
    end if
    DstInputFileData%NSensor = SrcInputFileData%NSensor
    if (allocated(SrcInputFileData%Sensor)) then
@@ -1200,20 +1139,8 @@ subroutine RD_DestroyInputFile(InputFileData, ErrStat, ErrMsg)
       end do
       deallocate(InputFileData%JntDrv)
    end if
-   if (allocated(InputFileData%BodyCpl)) then
-      deallocate(InputFileData%BodyCpl)
-   end if
-   if (allocated(InputFileData%BodyED)) then
-      deallocate(InputFileData%BodyED)
-   end if
-   if (allocated(InputFileData%Marker)) then
-      deallocate(InputFileData%Marker)
-   end if
-   if (allocated(InputFileData%MarkerCpl)) then
-      deallocate(InputFileData%MarkerCpl)
-   end if
-   if (allocated(InputFileData%MarkerED)) then
-      deallocate(InputFileData%MarkerED)
+   if (allocated(InputFileData%PortPt)) then
+      deallocate(InputFileData%PortPt)
    end if
    if (allocated(InputFileData%Sensor)) then
       deallocate(InputFileData%Sensor)
@@ -1262,13 +1189,8 @@ subroutine RD_PackInputFile(RF, Indata)
          call RD_PackDriveType(RF, InData%JntDrv(i1)) 
       end do
    end if
-   call RegPack(RF, InData%HDPRPBody)
-   call RegPackAlloc(RF, InData%BodyCpl)
-   call RegPackAlloc(RF, InData%BodyED)
-   call RegPack(RF, InData%NMarker)
-   call RegPackAlloc(RF, InData%Marker)
-   call RegPackAlloc(RF, InData%MarkerCpl)
-   call RegPackAlloc(RF, InData%MarkerED)
+   call RegPack(RF, InData%NPortPt)
+   call RegPackAlloc(RF, InData%PortPt)
    call RegPack(RF, InData%NSensor)
    call RegPackAlloc(RF, InData%Sensor)
    call RegPack(RF, InData%SumPrint)
@@ -1322,13 +1244,8 @@ subroutine RD_UnPackInputFile(RF, OutData)
          call RD_UnpackDriveType(RF, OutData%JntDrv(i1)) ! JntDrv 
       end do
    end if
-   call RegUnpack(RF, OutData%HDPRPBody); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%BodyCpl); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%BodyED); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%NMarker); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%Marker); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%MarkerCpl); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%MarkerED); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NPortPt); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%PortPt); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NSensor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Sensor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SumPrint); if (RegCheckErr(RF, RoutineName)) return
@@ -1442,7 +1359,7 @@ subroutine RD_CopyInitOutput(SrcInitOutputData, DstInitOutputData, CtrlCode, Err
    call NWTC_Library_CopyModVarsType(SrcInitOutputData%Vars, DstInitOutputData%Vars, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   DstInitOutputData%CplActive = SrcInitOutputData%CplActive
+   DstInitOutputData%NPort = SrcInitOutputData%NPort
    if (allocated(SrcInitOutputData%BodyRefPos)) then
       LB(1:2) = lbound(SrcInitOutputData%BodyRefPos)
       UB(1:2) = ubound(SrcInitOutputData%BodyRefPos)
@@ -1467,7 +1384,6 @@ subroutine RD_CopyInitOutput(SrcInitOutputData, DstInitOutputData, CtrlCode, Err
       end if
       DstInitOutputData%BodyInitPose = SrcInitOutputData%BodyInitPose
    end if
-   DstInitOutputData%HDPRPBody = SrcInitOutputData%HDPRPBody
 end subroutine
 
 subroutine RD_DestroyInitOutput(InitOutputData, ErrStat, ErrMsg)
@@ -1506,10 +1422,9 @@ subroutine RD_PackInitOutput(RF, Indata)
    call RegPackAlloc(RF, InData%WriteOutputUnt)
    call NWTC_Library_PackProgDesc(RF, InData%Ver) 
    call NWTC_Library_PackModVarsType(RF, InData%Vars) 
-   call RegPack(RF, InData%CplActive)
+   call RegPack(RF, InData%NPort)
    call RegPackAlloc(RF, InData%BodyRefPos)
    call RegPackAlloc(RF, InData%BodyInitPose)
-   call RegPack(RF, InData%HDPRPBody)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1525,10 +1440,9 @@ subroutine RD_UnPackInitOutput(RF, OutData)
    call RegUnpackAlloc(RF, OutData%WriteOutputUnt); if (RegCheckErr(RF, RoutineName)) return
    call NWTC_Library_UnpackProgDesc(RF, OutData%Ver) ! Ver 
    call NWTC_Library_UnpackModVarsType(RF, OutData%Vars) ! Vars 
-   call RegUnpack(RF, OutData%CplActive); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NPort); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BodyRefPos); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BodyInitPose); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%HDPRPBody); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine RD_CopyContState(SrcContStateData, DstContStateData, CtrlCode, ErrStat, ErrMsg)
@@ -2041,31 +1955,40 @@ subroutine RD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   DstParamData%NMarker = SrcParamData%NMarker
-   if (allocated(SrcParamData%Marker)) then
-      LB(1:1) = lbound(SrcParamData%Marker)
-      UB(1:1) = ubound(SrcParamData%Marker)
-      if (.not. allocated(DstParamData%Marker)) then
-         allocate(DstParamData%Marker(LB(1):UB(1)), stat=ErrStat2)
+   DstParamData%NPortPt = SrcParamData%NPortPt
+   if (allocated(SrcParamData%PortPt)) then
+      LB(1:1) = lbound(SrcParamData%PortPt)
+      UB(1:1) = ubound(SrcParamData%PortPt)
+      if (.not. allocated(DstParamData%PortPt)) then
+         allocate(DstParamData%PortPt(LB(1):UB(1)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%Marker.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%PortPt.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
       do i1 = LB(1), UB(1)
-         call RD_CopyPointType(SrcParamData%Marker(i1), DstParamData%Marker(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call RD_CopyPointType(SrcParamData%PortPt(i1), DstParamData%PortPt(i1), CtrlCode, ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
       end do
    end if
-   LB(1:1) = lbound(SrcParamData%Cpl)
-   UB(1:1) = ubound(SrcParamData%Cpl)
-   do i1 = LB(1), UB(1)
-      call RD_CopyCplType(SrcParamData%Cpl(i1), DstParamData%Cpl(i1), CtrlCode, ErrStat2, ErrMsg2)
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-      if (ErrStat >= AbortErrLev) return
-   end do
-   DstParamData%HDPRPBody = SrcParamData%HDPRPBody
+   DstParamData%NPort = SrcParamData%NPort
+   if (allocated(SrcParamData%Port)) then
+      LB(1:1) = lbound(SrcParamData%Port)
+      UB(1:1) = ubound(SrcParamData%Port)
+      if (.not. allocated(DstParamData%Port)) then
+         allocate(DstParamData%Port(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%Port.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_CopyPortType(SrcParamData%Port(i1), DstParamData%Port(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    DstParamData%NSensor = SrcParamData%NSensor
    if (allocated(SrcParamData%Sensor)) then
       LB(1:1) = lbound(SrcParamData%Sensor)
@@ -2234,21 +2157,24 @@ subroutine RD_DestroyParam(ParamData, ErrStat, ErrMsg)
       end do
       deallocate(ParamData%Axial)
    end if
-   if (allocated(ParamData%Marker)) then
-      LB(1:1) = lbound(ParamData%Marker)
-      UB(1:1) = ubound(ParamData%Marker)
+   if (allocated(ParamData%PortPt)) then
+      LB(1:1) = lbound(ParamData%PortPt)
+      UB(1:1) = ubound(ParamData%PortPt)
       do i1 = LB(1), UB(1)
-         call RD_DestroyPointType(ParamData%Marker(i1), ErrStat2, ErrMsg2)
+         call RD_DestroyPointType(ParamData%PortPt(i1), ErrStat2, ErrMsg2)
          call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       end do
-      deallocate(ParamData%Marker)
+      deallocate(ParamData%PortPt)
    end if
-   LB(1:1) = lbound(ParamData%Cpl)
-   UB(1:1) = ubound(ParamData%Cpl)
-   do i1 = LB(1), UB(1)
-      call RD_DestroyCplType(ParamData%Cpl(i1), ErrStat2, ErrMsg2)
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   end do
+   if (allocated(ParamData%Port)) then
+      LB(1:1) = lbound(ParamData%Port)
+      UB(1:1) = ubound(ParamData%Port)
+      do i1 = LB(1), UB(1)
+         call RD_DestroyPortType(ParamData%Port(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ParamData%Port)
+   end if
    if (allocated(ParamData%Sensor)) then
       LB(1:1) = lbound(ParamData%Sensor)
       UB(1:1) = ubound(ParamData%Sensor)
@@ -2354,22 +2280,26 @@ subroutine RD_PackParam(RF, Indata)
          call RD_PackAxialType(RF, InData%Axial(i1)) 
       end do
    end if
-   call RegPack(RF, InData%NMarker)
-   call RegPack(RF, allocated(InData%Marker))
-   if (allocated(InData%Marker)) then
-      call RegPackBounds(RF, 1, lbound(InData%Marker), ubound(InData%Marker))
-      LB(1:1) = lbound(InData%Marker)
-      UB(1:1) = ubound(InData%Marker)
+   call RegPack(RF, InData%NPortPt)
+   call RegPack(RF, allocated(InData%PortPt))
+   if (allocated(InData%PortPt)) then
+      call RegPackBounds(RF, 1, lbound(InData%PortPt), ubound(InData%PortPt))
+      LB(1:1) = lbound(InData%PortPt)
+      UB(1:1) = ubound(InData%PortPt)
       do i1 = LB(1), UB(1)
-         call RD_PackPointType(RF, InData%Marker(i1)) 
+         call RD_PackPointType(RF, InData%PortPt(i1)) 
       end do
    end if
-   LB(1:1) = lbound(InData%Cpl)
-   UB(1:1) = ubound(InData%Cpl)
-   do i1 = LB(1), UB(1)
-      call RD_PackCplType(RF, InData%Cpl(i1)) 
-   end do
-   call RegPack(RF, InData%HDPRPBody)
+   call RegPack(RF, InData%NPort)
+   call RegPack(RF, allocated(InData%Port))
+   if (allocated(InData%Port)) then
+      call RegPackBounds(RF, 1, lbound(InData%Port), ubound(InData%Port))
+      LB(1:1) = lbound(InData%Port)
+      UB(1:1) = ubound(InData%Port)
+      do i1 = LB(1), UB(1)
+         call RD_PackPortType(RF, InData%Port(i1)) 
+      end do
+   end if
    call RegPack(RF, InData%NSensor)
    call RegPack(RF, allocated(InData%Sensor))
    if (allocated(InData%Sensor)) then
@@ -2498,26 +2428,34 @@ subroutine RD_UnPackParam(RF, OutData)
          call RD_UnpackAxialType(RF, OutData%Axial(i1)) ! Axial 
       end do
    end if
-   call RegUnpack(RF, OutData%NMarker); if (RegCheckErr(RF, RoutineName)) return
-   if (allocated(OutData%Marker)) deallocate(OutData%Marker)
+   call RegUnpack(RF, OutData%NPortPt); if (RegCheckErr(RF, RoutineName)) return
+   if (allocated(OutData%PortPt)) deallocate(OutData%PortPt)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
       call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
-      allocate(OutData%Marker(LB(1):UB(1)),stat=stat)
+      allocate(OutData%PortPt(LB(1):UB(1)),stat=stat)
       if (stat /= 0) then 
-         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Marker.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%PortPt.', RF%ErrStat, RF%ErrMsg, RoutineName)
          return
       end if
       do i1 = LB(1), UB(1)
-         call RD_UnpackPointType(RF, OutData%Marker(i1)) ! Marker 
+         call RD_UnpackPointType(RF, OutData%PortPt(i1)) ! PortPt 
       end do
    end if
-   LB(1:1) = lbound(OutData%Cpl)
-   UB(1:1) = ubound(OutData%Cpl)
-   do i1 = LB(1), UB(1)
-      call RD_UnpackCplType(RF, OutData%Cpl(i1)) ! Cpl 
-   end do
-   call RegUnpack(RF, OutData%HDPRPBody); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NPort); if (RegCheckErr(RF, RoutineName)) return
+   if (allocated(OutData%Port)) deallocate(OutData%Port)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%Port(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%Port.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call RD_UnpackPortType(RF, OutData%Port(i1)) ! Port 
+      end do
+   end if
    call RegUnpack(RF, OutData%NSensor); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%Sensor)) deallocate(OutData%Sensor)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
@@ -2571,13 +2509,22 @@ subroutine RD_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
    call MeshCopy(SrcInputData%BodyLoads, DstInputData%BodyLoads, CtrlCode, ErrStat2, ErrMsg2 )
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   LB(1:1) = lbound(SrcInputData%CplLoads)
-   UB(1:1) = ubound(SrcInputData%CplLoads)
-   do i1 = LB(1), UB(1)
-      call MeshCopy(SrcInputData%CplLoads(i1), DstInputData%CplLoads(i1), CtrlCode, ErrStat2, ErrMsg2 )
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-      if (ErrStat >= AbortErrLev) return
-   end do
+   if (allocated(SrcInputData%PortLoads)) then
+      LB(1:1) = lbound(SrcInputData%PortLoads)
+      UB(1:1) = ubound(SrcInputData%PortLoads)
+      if (.not. allocated(DstInputData%PortLoads)) then
+         allocate(DstInputData%PortLoads(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInputData%PortLoads.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshCopy(SrcInputData%PortLoads(i1), DstInputData%PortLoads(i1), CtrlCode, ErrStat2, ErrMsg2 )
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
 end subroutine
 
 subroutine RD_DestroyInput(InputData, ErrStat, ErrMsg)
@@ -2593,12 +2540,15 @@ subroutine RD_DestroyInput(InputData, ErrStat, ErrMsg)
    ErrMsg  = ''
    call MeshDestroy( InputData%BodyLoads, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   LB(1:1) = lbound(InputData%CplLoads)
-   UB(1:1) = ubound(InputData%CplLoads)
-   do i1 = LB(1), UB(1)
-      call MeshDestroy( InputData%CplLoads(i1), ErrStat2, ErrMsg2)
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   end do
+   if (allocated(InputData%PortLoads)) then
+      LB(1:1) = lbound(InputData%PortLoads)
+      UB(1:1) = ubound(InputData%PortLoads)
+      do i1 = LB(1), UB(1)
+         call MeshDestroy( InputData%PortLoads(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InputData%PortLoads)
+   end if
 end subroutine
 
 subroutine RD_PackInput(RF, Indata)
@@ -2609,11 +2559,15 @@ subroutine RD_PackInput(RF, Indata)
    integer(B4Ki)   :: LB(1), UB(1)
    if (RF%ErrStat >= AbortErrLev) return
    call MeshPack(RF, InData%BodyLoads) 
-   LB(1:1) = lbound(InData%CplLoads)
-   UB(1:1) = ubound(InData%CplLoads)
-   do i1 = LB(1), UB(1)
-      call MeshPack(RF, InData%CplLoads(i1)) 
-   end do
+   call RegPack(RF, allocated(InData%PortLoads))
+   if (allocated(InData%PortLoads)) then
+      call RegPackBounds(RF, 1, lbound(InData%PortLoads), ubound(InData%PortLoads))
+      LB(1:1) = lbound(InData%PortLoads)
+      UB(1:1) = ubound(InData%PortLoads)
+      do i1 = LB(1), UB(1)
+         call MeshPack(RF, InData%PortLoads(i1)) 
+      end do
+   end if
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2623,13 +2577,23 @@ subroutine RD_UnPackInput(RF, OutData)
    character(*), parameter            :: RoutineName = 'RD_UnPackInput'
    integer(B4Ki)   :: i1
    integer(B4Ki)   :: LB(1), UB(1)
+   integer(IntKi)  :: stat
+   logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    call MeshUnpack(RF, OutData%BodyLoads) ! BodyLoads 
-   LB(1:1) = lbound(OutData%CplLoads)
-   UB(1:1) = ubound(OutData%CplLoads)
-   do i1 = LB(1), UB(1)
-      call MeshUnpack(RF, OutData%CplLoads(i1)) ! CplLoads 
-   end do
+   if (allocated(OutData%PortLoads)) deallocate(OutData%PortLoads)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%PortLoads(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%PortLoads.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshUnpack(RF, OutData%PortLoads(i1)) ! PortLoads 
+      end do
+   end if
 end subroutine
 
 subroutine RD_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrMsg)
@@ -2648,16 +2612,22 @@ subroutine RD_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrMsg
    call MeshCopy(SrcOutputData%BodyMotion, DstOutputData%BodyMotion, CtrlCode, ErrStat2, ErrMsg2 )
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   LB(1:1) = lbound(SrcOutputData%CplMotion)
-   UB(1:1) = ubound(SrcOutputData%CplMotion)
-   do i1 = LB(1), UB(1)
-      call MeshCopy(SrcOutputData%CplMotion(i1), DstOutputData%CplMotion(i1), CtrlCode, ErrStat2, ErrMsg2 )
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-      if (ErrStat >= AbortErrLev) return
-   end do
-   call MeshCopy(SrcOutputData%HDPRPMotion, DstOutputData%HDPRPMotion, CtrlCode, ErrStat2, ErrMsg2 )
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcOutputData%PortMotion)) then
+      LB(1:1) = lbound(SrcOutputData%PortMotion)
+      UB(1:1) = ubound(SrcOutputData%PortMotion)
+      if (.not. allocated(DstOutputData%PortMotion)) then
+         allocate(DstOutputData%PortMotion(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstOutputData%PortMotion.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshCopy(SrcOutputData%PortMotion(i1), DstOutputData%PortMotion(i1), CtrlCode, ErrStat2, ErrMsg2 )
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    if (allocated(SrcOutputData%WriteOutput)) then
       LB(1:1) = lbound(SrcOutputData%WriteOutput)
       UB(1:1) = ubound(SrcOutputData%WriteOutput)
@@ -2685,14 +2655,15 @@ subroutine RD_DestroyOutput(OutputData, ErrStat, ErrMsg)
    ErrMsg  = ''
    call MeshDestroy( OutputData%BodyMotion, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   LB(1:1) = lbound(OutputData%CplMotion)
-   UB(1:1) = ubound(OutputData%CplMotion)
-   do i1 = LB(1), UB(1)
-      call MeshDestroy( OutputData%CplMotion(i1), ErrStat2, ErrMsg2)
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   end do
-   call MeshDestroy( OutputData%HDPRPMotion, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(OutputData%PortMotion)) then
+      LB(1:1) = lbound(OutputData%PortMotion)
+      UB(1:1) = ubound(OutputData%PortMotion)
+      do i1 = LB(1), UB(1)
+         call MeshDestroy( OutputData%PortMotion(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(OutputData%PortMotion)
+   end if
    if (allocated(OutputData%WriteOutput)) then
       deallocate(OutputData%WriteOutput)
    end if
@@ -2706,12 +2677,15 @@ subroutine RD_PackOutput(RF, Indata)
    integer(B4Ki)   :: LB(1), UB(1)
    if (RF%ErrStat >= AbortErrLev) return
    call MeshPack(RF, InData%BodyMotion) 
-   LB(1:1) = lbound(InData%CplMotion)
-   UB(1:1) = ubound(InData%CplMotion)
-   do i1 = LB(1), UB(1)
-      call MeshPack(RF, InData%CplMotion(i1)) 
-   end do
-   call MeshPack(RF, InData%HDPRPMotion) 
+   call RegPack(RF, allocated(InData%PortMotion))
+   if (allocated(InData%PortMotion)) then
+      call RegPackBounds(RF, 1, lbound(InData%PortMotion), ubound(InData%PortMotion))
+      LB(1:1) = lbound(InData%PortMotion)
+      UB(1:1) = ubound(InData%PortMotion)
+      do i1 = LB(1), UB(1)
+         call MeshPack(RF, InData%PortMotion(i1)) 
+      end do
+   end if
    call RegPackAlloc(RF, InData%WriteOutput)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -2726,12 +2700,19 @@ subroutine RD_UnPackOutput(RF, OutData)
    logical         :: IsAllocAssoc
    if (RF%ErrStat /= ErrID_None) return
    call MeshUnpack(RF, OutData%BodyMotion) ! BodyMotion 
-   LB(1:1) = lbound(OutData%CplMotion)
-   UB(1:1) = ubound(OutData%CplMotion)
-   do i1 = LB(1), UB(1)
-      call MeshUnpack(RF, OutData%CplMotion(i1)) ! CplMotion 
-   end do
-   call MeshUnpack(RF, OutData%HDPRPMotion) ! HDPRPMotion 
+   if (allocated(OutData%PortMotion)) deallocate(OutData%PortMotion)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%PortMotion(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%PortMotion.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshUnpack(RF, OutData%PortMotion(i1)) ! PortMotion 
+      end do
+   end if
    call RegUnpackAlloc(RF, OutData%WriteOutput); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -3270,10 +3251,12 @@ SUBROUTINE RD_Input_ExtrapInterp1(u1, u2, tin, u_out, tin_out, ErrStat, ErrMsg )
    
    CALL MeshExtrapInterp1(u1%BodyLoads, u2%BodyLoads, tin, u_out%BodyLoads, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   do i1 = lbound(u_out%CplLoads,1),ubound(u_out%CplLoads,1)
-      CALL MeshExtrapInterp1(u1%CplLoads(i1), u2%CplLoads(i1), tin, u_out%CplLoads(i1), tin_out, ErrStat2, ErrMsg2)
-         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   END DO
+   IF (ALLOCATED(u_out%PortLoads) .AND. ALLOCATED(u1%PortLoads)) THEN
+      do i1 = lbound(u_out%PortLoads,1),ubound(u_out%PortLoads,1)
+         CALL MeshExtrapInterp1(u1%PortLoads(i1), u2%PortLoads(i1), tin, u_out%PortLoads(i1), tin_out, ErrStat2, ErrMsg2)
+            CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+      END DO
+   END IF ! check if allocated
 END SUBROUTINE
 
 SUBROUTINE RD_Input_ExtrapInterp2(u1, u2, u3, tin, u_out, tin_out, ErrStat, ErrMsg )
@@ -3333,10 +3316,12 @@ SUBROUTINE RD_Input_ExtrapInterp2(u1, u2, u3, tin, u_out, tin_out, ErrStat, ErrM
    a3 = (t_out - t(1))*(t_out - t(2))/((t(3) - t(1))*(t(3) - t(2)))
    CALL MeshExtrapInterp2(u1%BodyLoads, u2%BodyLoads, u3%BodyLoads, tin, u_out%BodyLoads, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   do i1 = lbound(u_out%CplLoads,1),ubound(u_out%CplLoads,1)
-      CALL MeshExtrapInterp2(u1%CplLoads(i1), u2%CplLoads(i1), u3%CplLoads(i1), tin, u_out%CplLoads(i1), tin_out, ErrStat2, ErrMsg2)
-         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   END DO
+   IF (ALLOCATED(u_out%PortLoads) .AND. ALLOCATED(u1%PortLoads)) THEN
+      do i1 = lbound(u_out%PortLoads,1),ubound(u_out%PortLoads,1)
+         CALL MeshExtrapInterp2(u1%PortLoads(i1), u2%PortLoads(i1), u3%PortLoads(i1), tin, u_out%PortLoads(i1), tin_out, ErrStat2, ErrMsg2)
+            CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+      END DO
+   END IF ! check if allocated
 END SUBROUTINE
 
 subroutine RD_Output_ExtrapInterp(y, t, y_out, t_out, ErrStat, ErrMsg)
@@ -3438,12 +3423,12 @@ SUBROUTINE RD_Output_ExtrapInterp1(y1, y2, tin, y_out, tin_out, ErrStat, ErrMsg 
    
    CALL MeshExtrapInterp1(y1%BodyMotion, y2%BodyMotion, tin, y_out%BodyMotion, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   do i1 = lbound(y_out%CplMotion,1),ubound(y_out%CplMotion,1)
-      CALL MeshExtrapInterp1(y1%CplMotion(i1), y2%CplMotion(i1), tin, y_out%CplMotion(i1), tin_out, ErrStat2, ErrMsg2)
-         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   END DO
-   CALL MeshExtrapInterp1(y1%HDPRPMotion, y2%HDPRPMotion, tin, y_out%HDPRPMotion, tin_out, ErrStat2, ErrMsg2)
-      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+   IF (ALLOCATED(y_out%PortMotion) .AND. ALLOCATED(y1%PortMotion)) THEN
+      do i1 = lbound(y_out%PortMotion,1),ubound(y_out%PortMotion,1)
+         CALL MeshExtrapInterp1(y1%PortMotion(i1), y2%PortMotion(i1), tin, y_out%PortMotion(i1), tin_out, ErrStat2, ErrMsg2)
+            CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+      END DO
+   END IF ! check if allocated
    IF (ALLOCATED(y_out%WriteOutput) .AND. ALLOCATED(y1%WriteOutput)) THEN
       y_out%WriteOutput = a1*y1%WriteOutput + a2*y2%WriteOutput
    END IF ! check if allocated
@@ -3506,12 +3491,12 @@ SUBROUTINE RD_Output_ExtrapInterp2(y1, y2, y3, tin, y_out, tin_out, ErrStat, Err
    a3 = (t_out - t(1))*(t_out - t(2))/((t(3) - t(1))*(t(3) - t(2)))
    CALL MeshExtrapInterp2(y1%BodyMotion, y2%BodyMotion, y3%BodyMotion, tin, y_out%BodyMotion, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   do i1 = lbound(y_out%CplMotion,1),ubound(y_out%CplMotion,1)
-      CALL MeshExtrapInterp2(y1%CplMotion(i1), y2%CplMotion(i1), y3%CplMotion(i1), tin, y_out%CplMotion(i1), tin_out, ErrStat2, ErrMsg2)
-         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
-   END DO
-   CALL MeshExtrapInterp2(y1%HDPRPMotion, y2%HDPRPMotion, y3%HDPRPMotion, tin, y_out%HDPRPMotion, tin_out, ErrStat2, ErrMsg2)
-      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+   IF (ALLOCATED(y_out%PortMotion) .AND. ALLOCATED(y1%PortMotion)) THEN
+      do i1 = lbound(y_out%PortMotion,1),ubound(y_out%PortMotion,1)
+         CALL MeshExtrapInterp2(y1%PortMotion(i1), y2%PortMotion(i1), y3%PortMotion(i1), tin, y_out%PortMotion(i1), tin_out, ErrStat2, ErrMsg2)
+            CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+      END DO
+   END IF ! check if allocated
    IF (ALLOCATED(y_out%WriteOutput) .AND. ALLOCATED(y1%WriteOutput)) THEN
       y_out%WriteOutput = a1*y1%WriteOutput + a2*y2%WriteOutput + a3*y3%WriteOutput
    END IF ! check if allocated
@@ -3525,8 +3510,8 @@ function RD_InputMeshPointer(u, DL) result(Mesh)
    select case (DL%Num)
    case (RD_u_BodyLoads)
        Mesh => u%BodyLoads
-   case (RD_u_CplLoads)
-       Mesh => u%CplLoads(DL%i1)
+   case (RD_u_PortLoads)
+       Mesh => u%PortLoads(DL%i1)
    end select
 end function
 
@@ -3538,10 +3523,8 @@ function RD_OutputMeshPointer(y, DL) result(Mesh)
    select case (DL%Num)
    case (RD_y_BodyMotion)
        Mesh => y%BodyMotion
-   case (RD_y_CplMotion)
-       Mesh => y%CplMotion(DL%i1)
-   case (RD_y_HDPRPMotion)
-       Mesh => y%HDPRPMotion
+   case (RD_y_PortMotion)
+       Mesh => y%PortMotion(DL%i1)
    end select
 end function
 
@@ -3668,8 +3651,8 @@ subroutine RD_VarPackInput(V, u, ValAry)
       select case (DL%Num)
       case (RD_u_BodyLoads)
          call MV_PackMesh(V, u%BodyLoads, ValAry)                             ! Mesh
-      case (RD_u_CplLoads)
-         call MV_PackMesh(V, u%CplLoads(DL%i1), ValAry)                       ! Mesh
+      case (RD_u_PortLoads)
+         call MV_PackMesh(V, u%PortLoads(DL%i1), ValAry)                      ! Mesh
       case default
          VarVals = 0.0_R8Ki
       end select
@@ -3694,8 +3677,8 @@ subroutine RD_VarUnpackInput(V, ValAry, u)
       select case (DL%Num)
       case (RD_u_BodyLoads)
          call MV_UnpackMesh(V, ValAry, u%BodyLoads)                           ! Mesh
-      case (RD_u_CplLoads)
-         call MV_UnpackMesh(V, ValAry, u%CplLoads(DL%i1))                     ! Mesh
+      case (RD_u_PortLoads)
+         call MV_UnpackMesh(V, ValAry, u%PortLoads(DL%i1))                    ! Mesh
       end select
    end associate
 end subroutine
@@ -3706,8 +3689,8 @@ function RD_InputFieldName(DL) result(Name)
    select case (DL%Num)
    case (RD_u_BodyLoads)
        Name = "u%BodyLoads"
-   case (RD_u_CplLoads)
-       Name = "u%CplLoads("//trim(Num2LStr(DL%i1))//")"
+   case (RD_u_PortLoads)
+       Name = "u%PortLoads("//trim(Num2LStr(DL%i1))//")"
    case default
        Name = "Unknown Field"
    end select
@@ -3731,10 +3714,8 @@ subroutine RD_VarPackOutput(V, y, ValAry)
       select case (DL%Num)
       case (RD_y_BodyMotion)
          call MV_PackMesh(V, y%BodyMotion, ValAry)                            ! Mesh
-      case (RD_y_CplMotion)
-         call MV_PackMesh(V, y%CplMotion(DL%i1), ValAry)                      ! Mesh
-      case (RD_y_HDPRPMotion)
-         call MV_PackMesh(V, y%HDPRPMotion, ValAry)                           ! Mesh
+      case (RD_y_PortMotion)
+         call MV_PackMesh(V, y%PortMotion(DL%i1), ValAry)                     ! Mesh
       case (RD_y_WriteOutput)
          VarVals = y%WriteOutput(V%iLB:V%iUB)                                 ! Rank 1 Array
       case default
@@ -3761,10 +3742,8 @@ subroutine RD_VarUnpackOutput(V, ValAry, y)
       select case (DL%Num)
       case (RD_y_BodyMotion)
          call MV_UnpackMesh(V, ValAry, y%BodyMotion)                          ! Mesh
-      case (RD_y_CplMotion)
-         call MV_UnpackMesh(V, ValAry, y%CplMotion(DL%i1))                    ! Mesh
-      case (RD_y_HDPRPMotion)
-         call MV_UnpackMesh(V, ValAry, y%HDPRPMotion)                         ! Mesh
+      case (RD_y_PortMotion)
+         call MV_UnpackMesh(V, ValAry, y%PortMotion(DL%i1))                   ! Mesh
       case (RD_y_WriteOutput)
          y%WriteOutput(V%iLB:V%iUB) = VarVals                                 ! Rank 1 Array
       end select
@@ -3777,10 +3756,8 @@ function RD_OutputFieldName(DL) result(Name)
    select case (DL%Num)
    case (RD_y_BodyMotion)
        Name = "y%BodyMotion"
-   case (RD_y_CplMotion)
-       Name = "y%CplMotion("//trim(Num2LStr(DL%i1))//")"
-   case (RD_y_HDPRPMotion)
-       Name = "y%HDPRPMotion"
+   case (RD_y_PortMotion)
+       Name = "y%PortMotion("//trim(Num2LStr(DL%i1))//")"
    case (RD_y_WriteOutput)
        Name = "y%WriteOutput"
    case default

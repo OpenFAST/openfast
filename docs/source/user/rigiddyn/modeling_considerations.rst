@@ -102,47 +102,52 @@ with stiff bushings.
 Coupling to HydroDyn and MoorDyn
 --------------------------------
 
-To couple a body to HydroDyn or MoorDyn, set its flag for that module in the
-module coupling table (:ref:`rd-coupling-input`). Nothing else is needed: the
-HydroDyn and MoorDyn nodes do not have to coincide with any RigidDyn point.
+RigidDyn exchanges motions and loads with other modules through ports. A port
+is a set of points fixed to the bodies, entered in the port-point table
+(:ref:`rd-coupling-input`). OpenFAST connects **port 1 to HydroDyn** and
+**port 2 to MoorDyn**. No module is assigned to further ports yet, and
+OpenFAST stops with an error if the file has more than two ports, or if a port
+is present while its module is not enabled.
+
+To couple a body to a module, give that module's port at least one point on
+the body, for example the body's reference point. Nothing else is needed: the
+HydroDyn and MoorDyn nodes do not have to coincide with any port point.
 OpenFAST's mesh mapping passes the motion of the body to each node, including
-the effect of rotation on a node away from the body's reference point, and
-passes the node loads back to the body, including their moments. For a single
-body, or for bodies that are far apart compared with their size, flagging the
-bodies is all there is to it.
+the effect of rotation on a node away from the port point, and passes the node
+loads back to the body, including their moments. For a single body, or for
+bodies that are far apart compared with their size, one point per body is all
+there is to it.
 
 Which body a node belongs to
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-When several bodies couple to the same module, OpenFAST assigns each HydroDyn
-or MoorDyn node to one body. It connects the node to the **nearest** RigidDyn
-coupling point for that module: the reference points of the flagged bodies and
-any coupling markers flagged for the module. The node then moves with the body
-that owns that point, and its loads go to that body. The nearest point is
-found once, in the reference configuration, from the reference positions in the
-RigidDyn, HydroDyn, and MoorDyn input files. So the HydroDyn and MoorDyn
-geometry must be given in the same reference configuration as the RigidDyn
-geometry.
+When a port has points on several bodies, OpenFAST assigns each HydroDyn or
+MoorDyn node to one body. It connects the node to the **nearest** point of
+that module's port. The node then moves with the body that owns that point,
+and its loads go to that body. The nearest point is found once, in the
+reference configuration, from the reference positions in the RigidDyn,
+HydroDyn, and MoorDyn input files. So the HydroDyn and MoorDyn geometry must
+be given in the same reference configuration as the RigidDyn geometry.
 
-The reference points alone can give the wrong assignment for long or
-articulated bodies. A node near the end of one body may be closer to the
-reference point of its neighbor. Coupling markers fix this: they add coupling
-points on a body without changing anything else. Place them so that every node
-of a body is closer to a point on that body than to any point on another body,
-for example near both ends of each body and on both sides of each joint.
-RigidDyn does not yet report which body each node was assigned to, so check
-the placement against the geometry.
+One point per body can give the wrong assignment for long or articulated
+bodies. A node near the end of one body may be closer to the point of its
+neighbor. More port points fix this: they add nodes to the port without
+changing anything else. Place them so that every node of a body is closer to a
+point on that body than to any point on another body, for example near both
+ends of each body and on both sides of each joint. RigidDyn does not yet
+report which body each node was assigned to, so check the placement against
+the geometry.
 
-Two coupling points on different bodies at the same location would make the
-assignment ambiguous, and RigidDyn stops with an error. This happens, for
-example, when two hinged bodies both have their reference point at the hinge.
-Set the reference point flag of one body to FALSE and couple it through a
-marker elsewhere on that body.
+Two points of the same port at the same location on different bodies would
+make the assignment ambiguous, and RigidDyn stops with an error. This happens,
+for example, when two hinged bodies both have their reference point at the
+hinge and both reference points are entered in the same port. Move one of the
+two points elsewhere on its body.
 
-The three-rod example in :ref:`rd-appendix` shows a typical layout. Each rod
-has HydroDyn markers near both ends, slightly away from the joints. Only the
-outer rods carry mooring lines, so they couple to MoorDyn through markers at
-their outer ends instead of their reference points.
+The three-rod example in :ref:`rd-appendix` shows a typical layout. Port 1
+holds the reference point of each rod and a point near both ends of each rod,
+slightly away from the joints. Only the outer rods carry mooring lines, so
+port 2 holds one point at the outer end of each.
 
 .. _rd-coupling-hd:
 
@@ -163,12 +168,17 @@ both modules refer to the same point. For several potential-flow bodies, set
 HydroDyn's **NBody** and **NBodyMod** as for any multi-body HydroDyn model.
 
 **Platform reference point.** HydroDyn also takes the motion of a single
-platform reference point (PRP). RigidDyn supplies the reference point of body
-**HDPRPBody**. HydroDyn uses the PRP for its load outputs about the PRP and
-for its large-yaw options (**PtfmYMod**). The initial pose of this body is
-passed to HydroDyn as the initial platform position. With several bodies that
-yaw relative to each other, a single platform yaw is not defined; use
-**PtfmYMod** = 0.
+platform reference point (PRP), which lies at the global origin in the
+reference configuration. OpenFAST connects it to port 1 like any other
+HydroDyn node. The PRP therefore moves with the body that owns the port-1
+point **nearest the origin**. To choose the body, give it a port-1 point at or
+near the origin, nearer than any port-1 point of another body. OpenFAST does
+not check this choice: if points of two bodies are equally near the origin,
+one of them is used without a message. HydroDyn uses the PRP for its load
+outputs about the PRP and for its large-yaw options (**PtfmYMod**). The
+initial pose of the same body is passed to HydroDyn as the initial platform
+position. With several bodies that yaw relative to each other, a single
+platform yaw is not defined; use **PtfmYMod** = 0.
 
 .. _rd-coupling-md:
 
@@ -176,8 +186,7 @@ MoorDyn
 ~~~~~~~
 
 Each coupled MoorDyn object (a coupled point, body, or rod, for example a
-fairlead) is attached to the nearest coupling point flagged for MoorDyn, as
-described above. It need not sit at that point. MoorDyn computes its initial line
+fairlead) is attached to the nearest point of port 2, as described above. It need not sit at that point. MoorDyn computes its initial line
 shapes from the initial pose of the RigidDyn bodies, so lines attached to
 different bodies start correctly even when the bodies are displaced or
 rotated relative to each other.

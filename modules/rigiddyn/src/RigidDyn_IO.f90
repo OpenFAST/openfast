@@ -60,8 +60,6 @@ module RigidDyn_IO
    character(10), parameter :: SysQty(4) = [character(10) :: 'KINENERGY', 'POTENERGY', 'CNSTRPOS', 'CNSTRVEL']
    character(10), parameter :: SysUnt(4) = [character(10) :: '(J)', '(J)', '(-)', '(1/s)']
 
-   character(4), parameter, public :: RD_CplName(RD_NCpl) = [character(4) :: 'HD', 'MD', 'ED']
-
    public :: RD_ParseInputFile, RD_ValidateInput, RD_SetOutParam, RD_CalcWriteOutput, RD_WriteSummary
    public :: RD_Energy, RD_DriveLoad
 
@@ -113,7 +111,7 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       call SetErrStat(ErrID_Fatal, 'NBody must be at least 1.', ErrStat, ErrMsg, RoutineName); return
    end if
    allocate(F%BodyName(F%NBody), F%RefPos(3,F%NBody), F%Mass(F%NBody), F%CoG(3,F%NBody), F%InertiaRef(F%NBody), &
-            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%BodyDOF(6,F%NBody), F%Damp(6,F%NBody), F%BodyCpl(RD_NCpl,F%NBody), F%BodyED(F%NBody), &
+            F%Inertia(6,F%NBody), F%IC(12,F%NBody), F%BodyDOF(6,F%NBody), F%Damp(6,F%NBody), &
             stat=ios)
    if (ios /= 0) then
       call SetErrStat(ErrID_Fatal, 'Error allocating body arrays.', ErrStat, ErrMsg, RoutineName); return
@@ -263,30 +261,17 @@ subroutine RD_ParseInputFile(InputFile, RootName, Interval, FileInfo, F, UnEc, E
       end associate
    end do
 
-   !------ MODULE COUPLING
+   !------ PORT POINTS: one row per node of a port
    call SkipLines(1)
-   call ParseVar(FileInfo, CurLine, 'HDPRPBody', F%HDPRPBody, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   call ParseVar(FileInfo, CurLine, 'NPortPt', F%NPortPt, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+   if (CountError('NPortPt', F%NPortPt)) return
+   allocate(F%PortPt(5, F%NPortPt))
    call SkipLines(2)
-   do i = 1, F%NBody
-      ! HD and MD flags, then the ElastoDyn rotor number (0 = not coupled)
-      read(FileInfo%Lines(CurLine), *, iostat=ios) id, F%BodyCpl(RD_Cpl_HD:RD_Cpl_MD,i), F%BodyED(i)
-      if (RowError('MODULE COUPLING', 1 + RD_NCpl)) return
-      F%BodyCpl(RD_Cpl_ED,i) = F%BodyED(i) /= 0
+   do i = 1, F%NPortPt
+      read(FileInfo%Lines(CurLine), *, iostat=ios) id, ib1, rv(1:3)
+      if (RowError('PORT POINTS', 5)) return
+      F%PortPt(:,i) = [real(id,R8Ki), real(ib1,R8Ki), rv(1:3)]
    end do
-
-   !------ COUPLING MARKERS
-   call SkipLines(1)
-   call ParseVar(FileInfo, CurLine, 'NMarker', F%NMarker, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
-   if (CountError('NMarker', F%NMarker)) return
-   allocate(F%Marker(5, F%NMarker), F%MarkerCpl(RD_NCpl, F%NMarker), F%MarkerED(F%NMarker))
-   call SkipLines(2)
-   do i = 1, F%NMarker
-      read(FileInfo%Lines(CurLine), *, iostat=ios) id, ib1, rv(1:3), F%MarkerCpl(RD_Cpl_HD:RD_Cpl_MD,i), F%MarkerED(i)
-      if (RowError('COUPLING MARKERS', 5 + RD_NCpl)) return
-      F%MarkerCpl(RD_Cpl_ED,i) = F%MarkerED(i) /= 0
-      F%Marker(:,i) = [real(id,R8Ki), real(ib1,R8Ki), rv(1:3)]
-   end do
-
    !------ SENSORS
    call SkipLines(1)
    call ParseVar(FileInfo, CurLine, 'NSensor', F%NSensor, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
@@ -340,7 +325,7 @@ contains
          RowError = .true.; return
       end if
       if (Table == 'BODIES' .or. Table == 'INERTIA' .or. Table == 'INITIAL CONDITIONS' .or. Table == 'BODY DOFS' .or. &
-          Table == 'BODY DAMPING' .or. Table == 'MODULE COUPLING') then
+          Table == 'BODY DAMPING') then
          if (id /= i) then
             call SetErrStat(ErrID_Fatal, 'Table '//Table//': BodyID must be listed in order 1..NBody; found '// &
                             trim(Num2LStr(id))//' in row '//trim(Num2LStr(i))//' at '//trim(where)//'.', &
@@ -435,7 +420,6 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
 
    integer(IntKi)        :: i, j, ib1, ib2, ic
    real(R8Ki)            :: a1(3), a2(3)
-   logical               :: anyHD
    character(*), parameter :: RoutineName = 'RD_ValidateInput'
 
    ErrStat = ErrID_None
@@ -454,7 +438,6 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
    call CheckIDs('Bushing',         nint(F%Bushing(1,:)))
    call CheckIDs('Axial spring',    nint(F%Axial(1,:)))
    call CheckIDs('Joint',           F%JointID)
-   call CheckIDs('Coupling marker', nint(F%Marker(1,:)))
    call CheckIDs('Sensor',          nint(F%Sensor(1,:)))
 
    do i = 1, F%NBushing
@@ -520,10 +503,19 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
       end do
    end do
 
-   do i = 1, F%NMarker
-      ib1 = nint(F%Marker(2,i))
-      if (ib1 < 1 .or. ib1 > F%NBody) call Fatal('Coupling marker '//trim(Num2LStr(nint(F%Marker(1,i))))// &
-                                                  ': BodyID must be between 1 and NBody.')
+   ! Port points: each names a port and a body; ports are numbered 1, 2, ... and each has at least one point
+   do i = 1, F%NPortPt
+      ic  = nint(F%PortPt(1,i))
+      ib1 = nint(F%PortPt(2,i))
+      if (ic < 1) call Fatal('Port point row '//trim(Num2LStr(i))//': PortID must be positive.')
+      if (ib1 < 1 .or. ib1 > F%NBody) call Fatal('Port point row '//trim(Num2LStr(i))//': BodyID must be between 1 and NBody.')
+   end do
+   do ic = 1, F%NPortPt
+      if (ic > maxval(nint(F%PortPt(1,:)))) exit
+      if (.not. any(nint(F%PortPt(1,:)) == ic)) then
+         call Fatal('Port '//trim(Num2LStr(ic))//' has no points. Ports must be numbered 1, 2, ... without gaps.')
+         exit
+      end if
    end do
    do i = 1, F%NSensor
       ib1 = nint(F%Sensor(2,i))
@@ -531,16 +523,6 @@ subroutine RD_ValidateInput(F, ErrStat, ErrMsg)
                                                   ': BodyID must be between 1 and NBody.')
    end do
 
-   ! Coupling: ElastoDyn is not supported yet
-   if (any(F%BodyED /= 0) .or. any(F%MarkerED /= 0)) &
-      call Fatal('Coupling to ElastoDyn is not yet supported; set ED to 0 in the module coupling and coupling markers tables.')
-   anyHD = any(F%BodyCpl(RD_Cpl_HD,:)) .or. any(F%MarkerCpl(RD_Cpl_HD,:))
-   if (anyHD) then
-      if (F%HDPRPBody < 1 .or. F%HDPRPBody > F%NBody) &
-         call Fatal('HDPRPBody must be a body ID between 1 and NBody when any body couples to HydroDyn.')
-   else if (F%HDPRPBody < 0 .or. F%HDPRPBody > F%NBody) then
-      call Fatal('HDPRPBody must be 0 (none) or a body ID between 1 and NBody.')
-   end if
 
 contains
    subroutine Fatal(Msg)
@@ -1022,18 +1004,16 @@ subroutine RD_WriteSummary(RootName, p, x, OtherSt, InitCorr, nRedundant, ErrSta
    end do
    write(Un, '()')
 
-   write(Un, '(A)') '---------------- Coupling ----------------'
-   do ic = 1, RD_NCpl
-      write(Un, '(A,A,A,I6)') 'Module ', RD_CplName(ic), ': mesh nodes = ', p%Cpl(ic)%nNode
-      do i = 1, p%Cpl(ic)%nNode
-         r = p%Cpl(ic)%iMarker(i)
-         write(Un, '(A,I5,A,I4,A,I5,A,3ES15.6)') '   node ', i, '  body ', p%Marker(r)%iBody, '  marker ID ', &
-               p%Marker(r)%ID, '  position (m):', p%Marker(r)%PosRef
+   write(Un, '(A)') '---------------- Ports ----------------'
+   do ic = 1, p%NPort
+      write(Un, '(A,I3,A,I6)') 'Port ', ic, ': mesh nodes = ', p%Port(ic)%nNode
+      do i = 1, p%Port(ic)%nNode
+         r = p%Port(ic)%iPt(i)
+         write(Un, '(A,I5,A,I4,A,I5,A,3ES15.6)') '   node ', i, '  body ', p%PortPt(r)%iBody, '  table row ', &
+               p%PortPt(r)%ID, '  position (m):', p%PortPt(r)%PosRef
       end do
    end do
-   write(Un, '(A,I4)') 'HydroDyn PRP body: ', p%HDPRPBody
    write(Un, '()')
-
    write(Un, '(A)') '---------------- Output channels ----------------'
    do i = 1, p%NumOuts
       write(Un, '(I6,2X,A,2X,A)') i, p%OutParam(i)%Name, p%OutParam(i)%Units

@@ -38,7 +38,7 @@ All geometry is given in the **reference configuration**: the undisplaced
 configuration in which every body's axes are aligned with the global axes. In
 this configuration, every point is entered by its global coordinates. This
 applies to the body reference points and centers of gravity, joint locations
-and axes, bushing and spring end points, coupling markers, and sensors.
+and axes, bushing and spring end points, port points, and sensors.
 
 Each body has a **reference point** (**RefX**, **RefY**, **RefZ**). It is the
 point whose motion is reported by the body output channels, the point about

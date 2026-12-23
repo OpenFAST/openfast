@@ -45,9 +45,12 @@ Articulated floating cylinder (OpenFAST)
 A horizontal floating cylinder is split into three rods, joined by a spherical
 joint and a revolute joint. HydroDyn applies strip-theory loads, and the outer
 ends hang on guide ropes modeled in MoorDyn (regression test
-``Floating_Cylinder_RigidDyn_3Rods``). Markers 1 to 6 place HydroDyn coupling
-points near both ends of each rod, so every Morison node is assigned to its
-own rod (:ref:`rd-coupling`). Markers 7 and 8 are the MoorDyn fairleads. The
+``Floating_Cylinder_RigidDyn_3Rods``). Port 1, which OpenFAST connects to
+HydroDyn, holds the reference point of each rod and a point near both ends of
+each rod, so every Morison node is assigned to its own rod
+(:ref:`rd-coupling`). The HydroDyn platform reference point follows the middle
+rod, whose reference point is at the origin. Port 2, which OpenFAST connects
+to MoorDyn, holds the two fairleads. The
 model is selected in the OpenFAST input file with **CompElast** = 4,
 **NRotors** = 0, and **EDFile** set to this file.
 

@@ -165,10 +165,7 @@ subroutine RD_Init(InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut,
    end do
    y%WriteOutput = 0.0_ReKi
    InitOut%Ver = RD_Ver
-   do k = 1, RD_NCpl
-      InitOut%CplActive(k) = p%Cpl(k)%nNode > 0
-   end do
-   InitOut%HDPRPBody = p%HDPRPBody
+   InitOut%NPort = p%NPort
    allocate(InitOut%BodyRefPos(3, p%NBody), InitOut%BodyInitPose(6, p%NBody))
    call RD_BodyKin(p, x, m)
    do k = 1, p%NBody
@@ -321,27 +318,25 @@ contains
    end subroutine
 
    subroutine InitMeshes()
-      integer(IntKi) :: ic, n, im, kb
+      integer(IntKi) :: ic, n, im
       ! Body RefPos motion/loads (driver, VTK, outputs)
       call CreatePointMesh(y%BodyMotion, p%NBody, p%RefPos); if (ErrStat >= AbortErrLev) return
       call MeshCopy(y%BodyMotion, u%BodyLoads, MESH_SIBLING, ErrStat2, ErrMsg2, IOS=COMPONENT_INPUT, &
                     Force=.true., Moment=.true.); if (Failed()) return
       u%BodyLoads%Force = 0.0_ReKi; u%BodyLoads%Moment = 0.0_ReKi
-      ! Coupling meshes, one pair per module with at least one marker
-      do ic = 1, RD_NCpl
-         n = p%Cpl(ic)%nNode
-         if (n == 0) cycle
-         call CreatePointMesh(y%CplMotion(ic), n, reshape([(p%Marker(p%Cpl(ic)%iMarker(im))%PosRef, im = 1, n)], [3, n]))
-            if (ErrStat >= AbortErrLev) return
-         call MeshCopy(y%CplMotion(ic), u%CplLoads(ic), MESH_SIBLING, ErrStat2, ErrMsg2, IOS=COMPONENT_INPUT, &
-                       Force=.true., Moment=.true.); if (Failed()) return
-         u%CplLoads(ic)%Force = 0.0_ReKi; u%CplLoads(ic)%Moment = 0.0_ReKi
-      end do
-      ! HydroDyn PRP
-      if (p%HDPRPBody > 0) then
-         kb = p%HDPRPBody
-         call CreatePointMesh(y%HDPRPMotion, 1, reshape(p%RefPos(:,kb), [3, 1])); if (ErrStat >= AbortErrLev) return
+      ! Port meshes: one motion mesh and one load mesh per port, with the nodes in the order of the port-point table
+      allocate(y%PortMotion(p%NPort), u%PortLoads(p%NPort), stat=ErrStat2)
+      if (ErrStat2 /= 0) then
+         call SetErrStat(ErrID_Fatal, 'Error allocating the port meshes.', ErrStat, ErrMsg, RoutineName); return
       end if
+      do ic = 1, p%NPort
+         n = p%Port(ic)%nNode
+         call CreatePointMesh(y%PortMotion(ic), n, reshape([(p%PortPt(p%Port(ic)%iPt(im))%PosRef, im = 1, n)], [3, n]))
+            if (ErrStat >= AbortErrLev) return
+         call MeshCopy(y%PortMotion(ic), u%PortLoads(ic), MESH_SIBLING, ErrStat2, ErrMsg2, IOS=COMPONENT_INPUT, &
+                       Force=.true., Moment=.true.); if (Failed()) return
+         u%PortLoads(ic)%Force = 0.0_ReKi; u%PortLoads(ic)%Moment = 0.0_ReKi
+      end do
    end subroutine
 
    subroutine CreatePointMesh(Mesh, nNode, Pos)
@@ -388,17 +383,16 @@ contains
                                                     trim(Lbl)//' angular velocity Y, rad/s', &
                                                     trim(Lbl)//' angular velocity Z, rad/s'])
          end do
-         ! Inputs: coupling meshes only (BodyLoads is driver-only, Plan 3.3)
-         do ic = 1, RD_NCpl
-            call MV_AddMeshVar(Vars%u, trim(RD_CplName(ic))//' coupling', LoadFields, DatLoc(RD_u_CplLoads, ic), &
-                               Mesh=u%CplLoads(ic), Perturbs=[PertF, PertM])
+         ! Inputs: port meshes only (BodyLoads is driver-only, Plan 3.3)
+         do ic = 1, p%NPort
+            call MV_AddMeshVar(Vars%u, 'Port '//trim(Num2LStr(ic)), LoadFields, DatLoc(RD_u_PortLoads, ic), &
+                               Mesh=u%PortLoads(ic), Perturbs=[PertF, PertM])
          end do
-         ! Outputs: coupling meshes, HD PRP, WriteOutput
-         do ic = 1, RD_NCpl
-            call MV_AddMeshVar(Vars%y, trim(RD_CplName(ic))//' coupling', MotionFields, DatLoc(RD_y_CplMotion, ic), &
-                               Mesh=y%CplMotion(ic))
+         ! Outputs: port meshes, WriteOutput
+         do ic = 1, p%NPort
+            call MV_AddMeshVar(Vars%y, 'Port '//trim(Num2LStr(ic)), MotionFields, DatLoc(RD_y_PortMotion, ic), &
+                               Mesh=y%PortMotion(ic))
          end do
-         call MV_AddMeshVar(Vars%y, 'HD PRP', MotionFields, DatLoc(RD_y_HDPRPMotion), Mesh=y%HDPRPMotion)
          do i = 1, p%NumOuts
             call MV_AddVar(Vars%y, p%OutParam(i)%Name, FieldScalar, DatLoc(RD_y_WriteOutput), iAry=i, Flags=VF_WriteOut, &
                            LinNames=[trim(p%OutParam(i)%Name)//', '//trim(p%OutParam(i)%Units)])
@@ -413,7 +407,7 @@ contains
 end subroutine RD_Init
 
 !----------------------------------------------------------------------------------------------------------------------------------
-!> Derived parameters: inertia, geometry of joints and force elements, constraint primitives, markers, sensors, scaling.
+!> Derived parameters: inertia, geometry of joints and force elements, constraint primitives, port points, sensors, scaling.
 subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
    type(RD_InitInputType),  intent(in   ) :: InitInp
    type(RD_InputFile),      intent(in   ) :: F
@@ -651,53 +645,40 @@ subroutine SetParameters(InitInp, F, Interval, p, ErrStat, ErrMsg)
       if (p%Axial(i)%L0 < 0.0_R8Ki) p%Axial(i)%L0 = TwoNorm(P2 - P1)
    end do
 
-   !------ Coupling markers: body RefPos markers first, then user markers (Plan 5.1)
-   p%NMarker = NB + F%NMarker
-   allocate(p%Marker(p%NMarker))
-   do k = 1, NB
-      p%Marker(k)%ID      = 0
-      p%Marker(k)%iBody   = k
-      p%Marker(k)%PosRef  = p%RefPos(:,k)
-      p%Marker(k)%sBar    = p%sBarRef(:,k)
-      p%Marker(k)%CplFlag = F%BodyCpl(:,k)
+   !------ Port points and ports. The nodes of a port's mesh follow the row order of the port-point table.
+   p%NPortPt = F%NPortPt
+   allocate(p%PortPt(p%NPortPt))
+   do i = 1, p%NPortPt
+      k = nint(F%PortPt(2,i))
+      p%PortPt(i)%ID     = i
+      p%PortPt(i)%iPort  = nint(F%PortPt(1,i))
+      p%PortPt(i)%iBody  = k
+      p%PortPt(i)%PosRef = F%PortPt(3:5,i)
+      p%PortPt(i)%sBar   = F%PortPt(3:5,i) - p%rCoGRef(:,k)
    end do
-   do i = 1, F%NMarker
-      k = nint(F%Marker(2,i))
-      p%Marker(NB+i)%ID      = nint(F%Marker(1,i))
-      p%Marker(NB+i)%iBody   = k
-      p%Marker(NB+i)%PosRef  = F%Marker(3:5,i)
-      p%Marker(NB+i)%sBar    = F%Marker(3:5,i) - p%rCoGRef(:,k)
-      p%Marker(NB+i)%CplFlag = F%MarkerCpl(:,i)
-   end do
-   do ic = 1, RD_NCpl
-      n = count([(p%Marker(i)%CplFlag(ic), i = 1, p%NMarker)])
-      p%Cpl(ic)%nNode = n
-      allocate(p%Cpl(ic)%iMarker(n))
-      n = 0
-      do i = 1, p%NMarker
-         if (p%Marker(i)%CplFlag(ic)) then
-            n = n + 1
-            p%Cpl(ic)%iMarker(n) = i
-         end if
-      end do
+   p%NPort = 0
+   if (p%NPortPt > 0) p%NPort = maxval(p%PortPt%iPort)
+   allocate(p%Port(p%NPort))
+   do ic = 1, p%NPort
+      n = count(p%PortPt%iPort == ic)
+      p%Port(ic)%nNode = n
+      allocate(p%Port(ic)%iPt(n))
+      p%Port(ic)%iPt = pack([(i, i = 1, p%NPortPt)], p%PortPt%iPort == ic)
       ! Coincident nodes owned by different bodies make the nearest-neighbor assignment ambiguous (Plan 5.2)
-      do i = 1, p%Cpl(ic)%nNode
+      do i = 1, n
          do j = 1, i - 1
-            b1 = p%Marker(p%Cpl(ic)%iMarker(i))%iBody
-            b2 = p%Marker(p%Cpl(ic)%iMarker(j))%iBody
-            if (b1 /= b2 .and. TwoNorm(p%Marker(p%Cpl(ic)%iMarker(i))%PosRef - p%Marker(p%Cpl(ic)%iMarker(j))%PosRef) &
+            b1 = p%PortPt(p%Port(ic)%iPt(i))%iBody
+            b2 = p%PortPt(p%Port(ic)%iPt(j))%iBody
+            if (b1 /= b2 .and. TwoNorm(p%PortPt(p%Port(ic)%iPt(i))%PosRef - p%PortPt(p%Port(ic)%iPt(j))%PosRef) &
                                < 1.0e-6_R8Ki*p%Lc) then
-               call SetErrStat(ErrID_Fatal, 'Coupling to '//trim(RD_CplName(ic))//': bodies '//trim(Num2LStr(b1))// &
-                               ' and '//trim(Num2LStr(b2))//' have coincident coupling points. Couple one of them through '// &
-                               'a marker placed elsewhere on that body.', ErrStat, ErrMsg, RoutineName)
+               call SetErrStat(ErrID_Fatal, 'Port '//trim(Num2LStr(ic))//': bodies '//trim(Num2LStr(b1))// &
+                               ' and '//trim(Num2LStr(b2))//' have coincident port points. Move one of the two points '// &
+                               'elsewhere on its body.', ErrStat, ErrMsg, RoutineName)
                return
             end if
          end do
       end do
    end do
-   p%HDPRPBody = F%HDPRPBody
-   if (p%Cpl(RD_Cpl_HD)%nNode == 0) p%HDPRPBody = 0
-
    !------ Sensors
    p%NSensor = F%NSensor
    allocate(p%Sensor(F%NSensor))
@@ -932,7 +913,7 @@ subroutine RD_ProjectStates(t, p, x, OtherState, m, ErrStat, ErrMsg)
 end subroutine RD_ProjectStates
 
 !----------------------------------------------------------------------------------------------------------------------------------
-!> Outputs: motion of the body RefPos points, coupling markers and the HD PRP (Theory 7.2), and WriteOutput (Theory 7.3).
+!> Outputs: motion of the body RefPos points and of the port points (Theory 7.2), and WriteOutput (Theory 7.3).
 subroutine RD_CalcOutput(t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg)
    real(DbKi),                   intent(in   ) :: t
    type(RD_InputType),           intent(in   ) :: u
@@ -963,14 +944,13 @@ subroutine RD_CalcOutput(t, u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg)
          call SetNodeMotion(y%BodyMotion, k, k, p%sBarRef(:,k))
       end do
    end if
-   do ic = 1, RD_NCpl
-      if (.not. y%CplMotion(ic)%Committed) cycle
-      do n = 1, p%Cpl(ic)%nNode
-         im = p%Cpl(ic)%iMarker(n)
-         call SetNodeMotion(y%CplMotion(ic), n, p%Marker(im)%iBody, p%Marker(im)%sBar)
+   do ic = 1, p%NPort
+      if (.not. y%PortMotion(ic)%Committed) cycle
+      do n = 1, p%Port(ic)%nNode
+         im = p%Port(ic)%iPt(n)
+         call SetNodeMotion(y%PortMotion(ic), n, p%PortPt(im)%iBody, p%PortPt(im)%sBar)
       end do
    end do
-   if (y%HDPRPMotion%Committed) call SetNodeMotion(y%HDPRPMotion, 1, p%HDPRPBody, p%sBarRef(:,p%HDPRPBody))
 
    if (allocated(y%WriteOutput)) call RD_CalcWriteOutput(p, x, m, y%WriteOutput)
 
@@ -1097,13 +1077,13 @@ subroutine RD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
          iCol = Vars%u(i)%iLoc(1) + j - 1
          nd = (j - 1)/3 + 1
          c  = mod(j - 1, 3) + 1
-         im = p%Cpl(ic)%iMarker(nd)
-         k  = p%Marker(im)%iBody
+         im = p%Port(ic)%iPt(nd)
+         k  = p%PortPt(im)%iBody
 
          ! Unit load -> generalized force -> acceleration
          dQ = 0.0_R8Ki
          if (Vars%u(i)%Field == FieldForce) then
-            lev = matmul(m%R(:,:,k), p%Marker(im)%sBar)
+            lev = matmul(m%R(:,:,k), p%PortPt(im)%sBar)
             dQ(6*k-6+c,1)   = 1.0_R8Ki
             dQ(6*k-2:6*k,1) = RD_Cross(lev, unitv(c))
          else
@@ -1132,12 +1112,9 @@ subroutine RD_JacobianPInput(Vars, t, u, p, x, xd, z, OtherState, y, m, ErrStat,
                r0 = Vars%y(iv)%iLoc(1)
                do nn = 1, Vars%y(iv)%Nodes
                   select case (Vars%y(iv)%DL%Num)
-                  case (RD_y_CplMotion)
-                     kk = p%Marker(p%Cpl(Vars%y(iv)%DL%i1)%iMarker(nn))%iBody
-                     sb = p%Marker(p%Cpl(Vars%y(iv)%DL%i1)%iMarker(nn))%sBar
-                  case (RD_y_HDPRPMotion)
-                     kk = p%HDPRPBody
-                     sb = p%sBarRef(:,kk)
+                  case (RD_y_PortMotion)
+                     kk = p%PortPt(p%Port(Vars%y(iv)%DL%i1)%iPt(nn))%iBody
+                     sb = p%PortPt(p%Port(Vars%y(iv)%DL%i1)%iPt(nn))%sBar
                   case default
                      cycle
                   end select

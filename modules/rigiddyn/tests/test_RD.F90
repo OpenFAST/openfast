@@ -86,10 +86,9 @@ end subroutine
 !==================================================================================================================================
 
 !> Assemble an input file (Plan 6 layout) from table rows; damping rows are zero.
-subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, Cpl, Markers, Sensors, Outs, L, DOFs, Drv)
-   character(*), intent(in) :: Bodies(:), Inertia(:), IC(:), Bush(:), Axial(:), Joints(:), Spr(:), Cpl(:), Markers(:), &
+subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, Ports, Sensors, Outs, L, DOFs, Drv)
+   character(*), intent(in) :: Bodies(:), Inertia(:), IC(:), Bush(:), Axial(:), Joints(:), Spr(:), Ports(:), &
                                Sensors(:), Outs(:)
-   integer,      intent(in) :: HDPRPBody
    character(LL), allocatable, intent(out) :: L(:)
    character(*), optional, intent(in) :: DOFs(:)     !< BODY DOFS rows (default: all DOFs free)
    character(*), optional, intent(in) :: Drv(:)      !< JOINT DRIVES rows (default: none)
@@ -130,10 +129,8 @@ subroutine BuildFile(Bodies, Inertia, IC, Bush, Axial, Joints, Spr, HDPRPBody, C
    else
       call Add('------- JOINT DRIVES -------'); call Add('0  NJntDrv'); call Add('JointID ...'); call Add('(-)')
    end if
-   call Add('------- MODULE COUPLING -------'); call Add(trim(Num2LStr(HDPRPBody))//'  HDPRPBody'); call Add('BodyID HD MD ED'); call Add('(-)')
-   do k = 1, size(Cpl); call Add(Cpl(k)); end do
-   call Add('------- COUPLING MARKERS -------'); call Add(trim(Num2LStr(size(Markers)))//'  NMarker'); call Add('MarkerID ...'); call Add('(-)')
-   do k = 1, size(Markers); call Add(Markers(k)); end do
+   call Add('------- PORT POINTS -------'); call Add(trim(Num2LStr(size(Ports)))//'  NPortPt'); call Add('PortID BodyID X Y Z'); call Add('(-)')
+   do k = 1, size(Ports); call Add(Ports(k)); end do
    call Add('------- SENSORS -------'); call Add(trim(Num2LStr(size(Sensors)))//'  NSensor'); call Add('ID ...'); call Add('(-)')
    do k = 1, size(Sensors); call Add(Sensors(k)); end do
    call Add('------- OUTPUT -------')
@@ -259,8 +256,8 @@ subroutine test_lock_projection(error)
    do icase = 1, 2
       read(DOFrow(icase), *) n, free
       call BuildFile([character(LL) :: '1 "A" 0.5 0 0 10 0.2 0.1 -0.5 0'], [character(LL) :: '1 4 5 6 0.1 0.2 0.3'], &
-         [character(LL) :: '1 0.1 -0.2 0.3 10 -25 40 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, 0, &
-         [character(LL) :: '1 False False 0'], NoRows, NoRows, NoRows, L, [DOFrow(icase)])
+         [character(LL) :: '1 0.1 -0.2 0.3 10 -25 40 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, &
+         NoRows, NoRows, NoRows, L, [DOFrow(icase)])
       call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
       call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
       call check(error, Md%p%NCnstr == count(.not. free) .and. Md%OtherSt%NActive == Md%p%NCnstr, 'independent lock rows')
@@ -308,8 +305,8 @@ subroutine test_lock_load(error)
    character(ErrMsgLen)         :: ErrMsg
 
    call BuildFile([character(LL) :: '1 "A" 1 2 3 10 1.3 2 2 0'], [character(LL) :: '1 1 2 3 0.1 0.2 0.3'], &
-      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, 0, &
-      [character(LL) :: '1 False False 0'], NoRows, NoRows, &
+      [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, NoRows, NoRows, &
+      NoRows, NoRows, &
       [character(LL) :: '"RDB1LockFxi, RDB1LockFyi, RDB1LockFzi, RDB1LockMxi, RDB1LockMyi, RDB1LockMzi"'], L, &
       [character(LL) :: '1 False False False False False False'])
    call InitModel(L, g, Md, ErrStat, ErrMsg)
@@ -397,12 +394,12 @@ subroutine test_drive_load(error)
          ! CoG 1 m from the hinge along x, hinge axis y; inertia principal, so no gyroscopic moment about the hinge
          call BuildFile([character(LL) :: '1 "A" 0 0 0 10 1 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
             [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'], &
-            NoRows, 0, [character(LL) :: '1 False False 0'], NoRows, NoRows, &
+            NoRows, NoRows, NoRows, &
             [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1AngVel, RDJ1Ang"'], L, Drv=[character(LL) :: '1 CONSTANT 30'])
       else
          call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
             [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 PRISMATIC 0 1 0 0 0 0 0 1 0 0 0'], &
-            NoRows, 0, [character(LL) :: '1 False False 0'], NoRows, NoRows, &
+            NoRows, NoRows, NoRows, &
             [character(LL) :: '"RDJ1DrvLd, RDJ1DrvPwr, RDJ1Vel, RDJ1Disp"'], L, Drv=[character(LL) :: '1 TABLE "rd_utest_ramp.dat"'])
       end if
       call InitModel(L, g, Md, ErrStat, ErrMsg)
@@ -474,7 +471,7 @@ subroutine CheckPrimitivesFD(error, Joints, DOFs, IC, Drv, t0)
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], ICrows, &
       NoRows, NoRows, Joints, &
-      NoRows, 0, [character(LL) :: '1 False False 0', '2 False False 0'], NoRows, NoRows, NoRows, L, DOFs, Drv)
+      NoRows, NoRows, NoRows, NoRows, L, DOFs, Drv)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
 
@@ -513,7 +510,7 @@ subroutine test_schur_vs_kkt(error)
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
       [character(LL) :: '1 0 0 0 -1 1 0 0 -1 100 200 300 1 2 3'], NoRows, &
       [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0', '2 UNIVERSAL 0 1 0 0 0 0 0 1 0 1 0'], &
-      [character(LL) :: '1 50 3 10'], 0, [character(LL) :: '1 False False 0', '2 False False 0'], &
+      [character(LL) :: '1 50 3 10'], &
       NoRows, NoRows, NoRows, L)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -550,8 +547,8 @@ subroutine test_bushing(error)
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 3 0 0 5 3.5 -0.2 0.1 0'], &
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
-      [character(LL) :: '1 1 1 0 0 2 2 0.5 0 1000 2000 3000 10 20 30'], NoRows, NoRows, NoRows, 0, &
-      [character(LL) :: '1 False False 0', '2 False False 0'], NoRows, NoRows, NoRows, L)
+      [character(LL) :: '1 1 1 0 0 2 2 0.5 0 1000 2000 3000 10 20 30'], NoRows, NoRows, NoRows, &
+      NoRows, NoRows, NoRows, L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
 
@@ -605,8 +602,8 @@ subroutine test_prismatic_spring(error)
       [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
-      [character(LL) :: '1 PRISMATIC 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0'], [character(LL) :: '1 400 0 0.15'], 0, &
-      [character(LL) :: '1 False False 0', '2 False False 0'], NoRows, NoRows, &
+      [character(LL) :: '1 PRISMATIC 1 2 1 0.2 -0.1 0.3 1 0.2 0 0 0'], [character(LL) :: '1 400 0 0.15'], &
+      NoRows, NoRows, &
       [character(LL) :: '"RDJ1Disp, RDJ1Vel, RDJ1SpLd"'], L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -653,7 +650,7 @@ subroutine test_unwrap(error)
 
    call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 0 0'], [character(LL) :: '1 1 2 3 0 0 0'], &
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
-      [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0'], NoRows, 0, [character(LL) :: '1 False False 0'], &
+      [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0'], NoRows, &
       NoRows, NoRows, NoRows, L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -678,8 +675,8 @@ subroutine test_redetect(error)
    ! Pendulum hinged by two sphericals on the y axis: 6 rows, rank 5 (Theory 4.5)
    call BuildFile([character(LL) :: '1 "A" 0 0 0 30 0.4 0 -1 0'], [character(LL) :: '1 5 6 2 0.3 0.1 0'], &
       [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
-      [character(LL) :: '1 SPHERICAL 1 0 0 -0.7 0 0 0 0 0 0 0', '2 SPHERICAL 1 0 0 0.9 0 0 0 0 0 0 0'], NoRows, 0, &
-      [character(LL) :: '1 False False 0'], NoRows, NoRows, NoRows, L)
+      [character(LL) :: '1 SPHERICAL 1 0 0 -0.7 0 0 0 0 0 0 0', '2 SPHERICAL 1 0 0 0.9 0 0 0 0 0 0 0'], NoRows, &
+      NoRows, NoRows, NoRows, L)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
    nAct0 = Md%OtherSt%NActive
@@ -714,8 +711,8 @@ subroutine test_reaction(error)
       case (4); jrow = '1 PRISMATIC 1 0 0 0 0 1 0 0 0 0 0'; sgn = -1.0_R8Ki
       end select
       call BuildFile([character(LL) :: '1 "A" 0 0 0 10 0 0 -1 0'], [character(LL) :: '1 1 1 0.1 0 0 0'], &
-         [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [jrow], NoRows, 0, &
-         [character(LL) :: '1 False False 0'], NoRows, NoRows, &
+         [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [jrow], NoRows, &
+         NoRows, NoRows, &
          [character(LL) :: '"RDJ1Fx, RDJ1Fy, RDJ1Fz, RDJ1Mx, RDJ1My, RDJ1Mz"'], L)
       call InitModel(L, g, Md, ErrStat, ErrMsg)
       call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
@@ -746,7 +743,7 @@ subroutine test_projection(error)
          [character(LL) :: '1 "A" 0 0 0 10 0.2 0.1 -0.5 0', '2 "B" 1 0 0 5 1.5 -0.2 0.1 0'], &
          [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
          [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0', '2 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, &
-         Jrows(:,icase), NoRows, 0, [character(LL) :: '1 False False 0', '2 False False 0'], NoRows, NoRows, NoRows, L)
+         Jrows(:,icase), NoRows, NoRows, NoRows, NoRows, L)
       call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
       call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
       ! Small drift off the manifold, then project
@@ -777,12 +774,12 @@ subroutine test_input_jacobian(error)
       [character(LL) :: '1 4 5 6 0.1 0.2 0.3', '2 1 2 1.5 0 0.1 0'], &
       [character(LL) :: '1 0 0 0 5 0 0 0.1 0 0 0 0 10', '2 0 0 0 0 0 0 0 0 0 0 0 0'], &
       [character(LL) :: '1 0 0 0 -1 1 0 0 -1 100 200 300 1 2 3'], NoRows, &
-      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0'], [character(LL) :: '1 50 3 10'], 1, &
-      [character(LL) :: '1 True False 0', '2 True False 0'], [character(LL) :: '1 2 2 0 0 True False 0'], &
+      [character(LL) :: '1 REVOLUTE 1 2 1 0 0 0.3 1 0.2 0 0 0'], [character(LL) :: '1 50 3 10'], &
+      [character(LL) :: '1 1 0 0 0', '1 2 1 0 0', '1 2 2 0 0'], &
       [character(LL) :: '1 2 2 0.5 0'], [character(LL) :: '"RDB1TAxi, RDS1TAzi, RDS1Fspxb, RDJ1Fz, RDJ1Mx, RDKinEnergy"'], L)
    call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
-   call check(error, Md%InitOut%Vars%Nu == 18, 'three HD nodes x (force, moment)'); if (allocated(error)) return
+   call check(error, Md%InitOut%Vars%Nu == 18, 'three port nodes x (force, moment)'); if (allocated(error)) return
    call RD_JacobianPInput(Md%InitOut%Vars, 0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg, &
                           dYdu=dYdu, dXdu=dXdu)
    call RD_JacobianPInputFD(Md%InitOut%Vars, 0.0_DbKi, Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg, &
@@ -815,8 +812,8 @@ subroutine test_spin_kinematics(error)
 
    call BuildFile( &
       [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
-      [character(LL) :: '1 0 0 0 10 -20 30 0 0 0 40 -60 25'], NoRows, NoRows, NoRows, NoRows, 0, &
-      [character(LL) :: '1 False False 0'], NoRows, NoRows, [character(LL) :: '"RDB1RVxi"'], L)
+      [character(LL) :: '1 0 0 0 10 -20 30 0 0 0 40 -60 25'], NoRows, NoRows, NoRows, NoRows, &
+      NoRows, NoRows, [character(LL) :: '"RDB1RVxi"'], L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'init: '//trim(ErrMsg)); if (allocated(error)) return
    wNorm = TwoNorm(Md%x%w(:,1))
@@ -874,10 +871,9 @@ subroutine test_channel_prefix(error)
    character(ErrMsgLen)         :: ErrMsg
    character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
                                    Inert(1) = [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
-                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 40 0 0'], &
-                                   Cpl(1) = [character(LL) :: '1 False False 0']
+                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 40 0 0']
 
-   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, NoRows, &
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, NoRows, NoRows, &
                   [character(LL) :: '"RDB1RVxi, -RDB1RVxi, rdKinEnergy"'], L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'prefixed names: '//trim(ErrMsg)); if (allocated(error)) return
@@ -887,7 +883,7 @@ subroutine test_channel_prefix(error)
    call check(error, abs(Md%y%WriteOutput(1) - wx) < 1.0e-4_R8Ki*wx, 'RDB1RVxi value'); if (allocated(error)) return
    call check(error, abs(Md%y%WriteOutput(2) + wx) < 1.0e-4_R8Ki*wx, '-RDB1RVxi sign'); if (allocated(error)) return
 
-   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, NoRows, &
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, NoRows, NoRows, &
                   [character(LL) :: '"B1RVxi"'], L)
    call InitModel(L, 0.0_R8Ki, Md2, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'unprefixed name B1RVxi was accepted'); if (allocated(error)) return
@@ -907,10 +903,9 @@ subroutine test_sensor_ids(error)
    character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
                                    Inert(1) = [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
                                    IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 40 0 0'], &
-                                   Cpl(1) = [character(LL) :: '1 False False 0'], &
                                    Sns(2) = [character(LL) :: '7 1 0 1 0', '3 1 0 0 1']
 
-   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, Sns, &
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, NoRows, Sns, &
                   [character(LL) :: '"RDS7TVzi, RDS3TVyi"'], L)
    call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
    call check(error, ErrStat < AbortErrLev, 'sensor IDs 7 and 3: '//trim(ErrMsg)); if (allocated(error)) return
@@ -920,11 +915,11 @@ subroutine test_sensor_ids(error)
    call check(error, abs(Md%y%WriteOutput(1) - w) < 1.0e-4_R8Ki*w, 'RDS7TVzi (point 0,1,0)'); if (allocated(error)) return
    call check(error, abs(Md%y%WriteOutput(2) + w) < 1.0e-4_R8Ki*w, 'RDS3TVyi (point 0,0,1)'); if (allocated(error)) return
 
-   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, Sns, [character(LL) :: '"RDS1TVzi"'], L)
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, NoRows, Sns, [character(LL) :: '"RDS1TVzi"'], L)
    call InitModel(L, 0.0_R8Ki, Md2, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'RDS1TVzi accepted although no sensor has ID 1'); if (allocated(error)) return
 
-   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, 0, Cpl, NoRows, &
+   call BuildFile(Body, Inert, IC, NoRows, NoRows, NoRows, NoRows, NoRows, &
                   [character(LL) :: '7 1 0 1 0', '7 1 0 0 1'], [character(LL) :: '"RDS7TVzi"'], L)
    call InitModel(L, 0.0_R8Ki, Md3, ErrStat, ErrMsg)
    call check(error, ErrStat >= AbortErrLev, 'duplicate sensor IDs accepted'); if (allocated(error)) return
@@ -942,8 +937,7 @@ subroutine test_joint_branch(error)
    integer(IntKi)               :: ErrStat
    character(ErrMsgLen)         :: ErrMsg
    character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
-                                   Inert(1) = [character(LL) :: '1 0.5 0.6 0.7 0 0 0'], &
-                                   Cpl(1) = [character(LL) :: '1 False False 0']
+                                   Inert(1) = [character(LL) :: '1 0.5 0.6 0.7 0 0 0']
    ! Joint to ground at the body reference point, initial Euler angles (roll, pitch, yaw), expected message ('' = accepted)
    character(LL), parameter     :: Jnt(6) = [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0', &
                                              '1 REVOLUTE 0 1 0 0 0 0 0 1 0 0 0', &
@@ -962,7 +956,7 @@ subroutine test_joint_branch(error)
    do k = 1, size(Jnt)
       ICrow(1)  = '1 0 0 0 '//trim(Ang(k))//' 0 0 0 0 0 0'
       JntRow(1) = Jnt(k)
-      call BuildFile(Body, Inert, ICrow, NoRows, NoRows, JntRow, NoRows, 0, Cpl, NoRows, NoRows, NoRows, L)
+      call BuildFile(Body, Inert, ICrow, NoRows, NoRows, JntRow, NoRows, NoRows, NoRows, NoRows, L)
       call InitModel(L, 0.0_R8Ki, Md(k), ErrStat, ErrMsg)
       if (len_trim(Msg(k)) == 0) then
          call check(error, ErrStat < AbortErrLev, 'case '//trim(Num2LStr(k))//' rejected: '//trim(ErrMsg))
@@ -974,7 +968,8 @@ subroutine test_joint_branch(error)
    end do
 end subroutine
 
-!> Bushing, axial spring, coupling marker and sensor IDs must be positive and unique; distinct positive IDs are accepted
+!> Bushing, axial spring and sensor IDs must be positive and unique; distinct positive IDs are accepted. Port points have
+!! no IDs: their PortID must be positive, ports must be numbered without gaps, and BodyID must be a body
 subroutine test_element_ids(error)
    type(error_type), allocatable, intent(out) :: error
    type(RD_Model)               :: Md
@@ -984,36 +979,40 @@ subroutine test_element_ids(error)
    character(ErrMsgLen)         :: ErrMsg
    character(LL), parameter     :: Body(1) = [character(LL) :: '1 "A" 0 0 0 2 0 0 0 0'], &
                                    Inert(1) = [character(LL) :: '1 0.5 0.5 0.5 0 0 0'], &
-                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], &
-                                   Cpl(1) = [character(LL) :: '1 False False 0']
-   character(LL)                :: Bsh(2), Axl(2), Mrk(2), Sns(1)
-   character(LL), parameter     :: What(6) = [character(LL) :: 'Bushing ID 4', 'Axial spring ID 4', &
-                                              'Coupling marker ID 4', 'Bushing ID 0', 'Coupling marker ID -2', 'Sensor ID 0']
-   character(LL), parameter     :: Why(6)  = [character(LL) :: 'is used more than once', 'is used more than once', &
-                                              'is used more than once', 'must be positive', 'must be positive', &
-                                              'must be positive']
+                                   IC(1) = [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0']
+   character(LL)                :: Bsh(2), Axl(2), Prt(3), Sns(1)
+   character(LL), parameter     :: Msg(7) = [character(LL) :: 'Bushing ID 4 is used more than once', &
+                                             'Axial spring ID 4 is used more than once', 'Bushing ID 0 must be positive', &
+                                             'Sensor ID 0 must be positive', 'Port point row 2: PortID must be positive', &
+                                             'Port 2 has no points', 'Port point row 3: BodyID must be between 1 and NBody']
 
-   ! 0: all IDs distinct and positive; 1-3: a duplicate ID in the bushings, axial springs or markers;
-   ! 4-6: a bushing ID of 0, a marker ID of -2, a sensor ID of 0
-   do k = 0, 6
+   ! 0: all IDs distinct and positive, ports 1 and 2; 1-2: a duplicate ID in the bushings or axial springs;
+   ! 3-4: a bushing ID of 0, a sensor ID of 0; 5: a PortID of 0; 6: ports 1 and 3 with no port 2; 7: a port point on body 2
+   do k = 0, 7
       Bsh = [character(LL) :: '4 0 0 0 0 1 0 0 0 1000 1000 1000 10 10 10', '5 0 1 0 0 1 1 0 0 1000 1000 1000 10 10 10']
       Axl = [character(LL) :: '4 0 0 0 1 1 0 0 0 1000 10 -1 False', '5 0 1 0 1 1 1 0 0 1000 10 -1 False']
-      Mrk = [character(LL) :: '4 1 0 0 -1 False False 0', '5 1 0 0 1 False False 0']
+      Prt = [character(LL) :: '1 1 0 0 -1', '2 1 0 0 1', '1 1 0 0 1']
+      Sns = [character(LL) :: '1 1 0 0 1']
       if (k == 1) Bsh(2)(1:1) = '4'
       if (k == 2) Axl(2)(1:1) = '4'
-      Sns = [character(LL) :: '1 1 0 0 1']
-      if (k == 3) Mrk(2)(1:1) = '4'
-      if (k == 4) Bsh(1)(1:1) = '0'
-      if (k == 5) Mrk(1) = '-2 1 0 0 -1 False False 0'
-      if (k == 6) Sns(1)(1:1) = '0'
-      call BuildFile(Body, Inert, IC, Bsh, Axl, NoRows, NoRows, 0, Cpl, Mrk, Sns, NoRows, L)
+      if (k == 3) Bsh(1)(1:1) = '0'
+      if (k == 4) Sns(1)(1:1) = '0'
+      if (k == 5) Prt(2)(1:1) = '0'
+      if (k == 6) Prt(2)(1:1) = '3'
+      if (k == 7) Prt(3)(3:3) = '2'
+      call BuildFile(Body, Inert, IC, Bsh, Axl, NoRows, NoRows, Prt, Sns, NoRows, L)
       call InitModel(L, 0.0_R8Ki, Md, ErrStat, ErrMsg)
       if (k == 0) then
-         call check(error, ErrStat < AbortErrLev, 'distinct IDs: '//trim(ErrMsg)); if (allocated(error)) return
+         call check(error, ErrStat < AbortErrLev, 'valid IDs and ports: '//trim(ErrMsg)); if (allocated(error)) return
+         call check(error, Md%p%NPort == 2 .and. Md%p%Port(1)%nNode == 2 .and. Md%p%Port(2)%nNode == 1, &
+                    'two ports with 2 and 1 nodes'); if (allocated(error)) return
+         ! The nodes of a port follow the row order of the table: rows 1 and 3 are in port 1
+         call check(error, all(Md%p%Port(1)%iPt == [1, 3]) .and. Md%y%PortMotion(1)%Position(3,2) > 0.0_ReKi, &
+                    'port 1 nodes in table order'); if (allocated(error)) return
       else
-         call check(error, ErrStat >= AbortErrLev, 'duplicate '//trim(What(k))//' accepted'); if (allocated(error)) return
-         call check(error, index(ErrMsg, trim(What(k))//' '//trim(Why(k))) > 0, &
-                    'duplicate-ID message: '//trim(ErrMsg)); if (allocated(error)) return
+         call check(error, ErrStat >= AbortErrLev, 'case '//trim(Num2LStr(k))//' accepted'); if (allocated(error)) return
+         call check(error, index(ErrMsg, trim(Msg(k))) > 0, 'case '//trim(Num2LStr(k))//' message: '//trim(ErrMsg))
+         if (allocated(error)) return
       end if
       call RD_End(Md%u, Md%p, Md%x, Md%xd, Md%z, Md%OtherSt, Md%y, Md%m, ErrStat, ErrMsg)
    end do
@@ -1038,7 +1037,7 @@ subroutine test_drive_modes(error)
    do k = 1, size(Rows)
       call BuildFile([character(LL) :: '1 "A" 0 0 0 10 1 0 0 0'], [character(LL) :: '1 2 3 4 0 0 0'], &
          [character(LL) :: '1 0 0 0 0 0 0 0 0 0 0 0 0'], NoRows, NoRows, [character(LL) :: '1 REVOLUTE 0 1 0 0 0 0 1 0 0 0 0'], &
-         NoRows, 0, [character(LL) :: '1 False False 0'], NoRows, NoRows, [character(LL) :: '"RDJ1AngVel"'], L, &
+         NoRows, NoRows, NoRows, [character(LL) :: '"RDJ1AngVel"'], L, &
          Drv=[character(LL) :: Rows(k)])
       call InitModel(L, 9.81_R8Ki, Md, ErrStat, ErrMsg)
       if (k == 1) then
