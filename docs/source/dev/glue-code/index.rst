@@ -36,14 +36,22 @@ Source files
        (``FAST_SolverStep``), the input-output convergence loop
        (``FAST_CalcOutputsAndSolveForInputs``), and Jacobian assembly.
    * - ``FAST_Mapping.f90``
-     - Mesh-to-mesh and variable-to-variable transfer mappings.
+     - Mesh-to-mesh and variable-to-variable transfer mappings: setting up the
+       mappings (``FAST_InitMappings``), transferring outputs to inputs
+       (``FAST_InputSolve``), and linearizing the mappings into ``dUdu`` and
+       ``dUdy`` (``FAST_LinearizeMappings``).
    * - ``FAST_Funcs.f90``
-     - Wrappers around module-level ``CalcOutput``, ``UpdateStates``,
-       ``CalcContStateDeriv``, ``GetOperatingPoint``, and ``SetOperatingPoint``
-       that dispatch to the correct module instance.
+     - Wrappers that dispatch to the correct module and instance:
+       ``FAST_CalcOutput``, ``FAST_UpdateStates``, ``FAST_JacobianPInput``,
+       ``FAST_JacobianPContState``, ``FAST_GetOP`` (operating point, including
+       state derivatives) and ``FAST_SetOP``, ``FAST_ExtrapInterp``,
+       ``FAST_CopyInput`` / ``FAST_CopyStates``, and
+       ``FAST_InitInputStateArrays``.
    * - ``ModVar.f90`` (nwtc-library)
-     - The ``ModVar`` module: data structures (``ModVarType``, ``ModVarsType``,
-       ``ModDataType``, ``DatLoc``) and all ``MV_*`` subroutines.
+     - The ``ModVar`` module: all ``MV_*`` subroutines for describing,
+       perturbing, and differencing module variables.  The data structures it
+       uses (``ModVarType``, ``ModVarsType``, ``ModDataType``, ``DatLoc``) are
+       defined in the NWTC Library registry (``Registry_NWTC_Library.txt``).
 
 .. toctree::
    :maxdepth: 2

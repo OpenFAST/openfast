@@ -160,10 +160,12 @@ The file is a plain-text ASCII file that can be read by the
 `openfast_io <https://github.com/OpenFAST/openfast_io>`_ Python library or the
 `pyFAST <https://github.com/OpenFAST/pyFAST>`_ post-processing tools.
 
-Key fields in the file header:
-
-* ``Rotor_Speed`` – rotor speed at linearization time (RPM)
-* ``Azimuth`` – blade-1 azimuth at linearization time (deg)
+The file header gives the simulation time, rotor speed (rad/s), blade-1
+azimuth (rad), and wind speed (m/s) at the linearization time.  It is followed
+by the operating point and the state-space matrices **A**, **B**, **C**, and
+**D**.  When ``LinOutJac = True`` the coupling matrices **dUdu** and **dUdy**
+are also written, and when ``LinOutMod = True`` each module's matrices are
+written to a separate file ``<RootName>.<N>.<Abbr>.lin``.
 
 .. _glue-code-lin-naming:
 

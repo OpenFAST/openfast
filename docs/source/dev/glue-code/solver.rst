@@ -68,33 +68,51 @@ Jacobian construction
 
 Two separate Jacobians are assembled:
 
-1. **TC/Option-1 Jacobian** (``BuildJacobianTC``) — for the main time-stepping
-   convergence loop.
-2. **IO Jacobian** (``BuildJacobianIO``) — for the initial and linearization
-   input-output solve.
+1. **TC/Option-1 Jacobian** (``BuildJacobianTC``, stored in ``m%Mod%Lin%J``)
+   — for the Newton iterations of each time step.
+2. **IO Jacobian** (``BuildJacobianIO``, stored in ``m%IO_Jac``) — for the
+   input-output solve in ``FAST_CalcOutputsAndSolveForInputs``, which is used
+   for the initial-time solve (``FAST_SolverStep0``) and for the mode-shape
+   VTK output (``CalcOutputModeShapeVTK``).  It is not used for
+   linearization.  It is :math:`\mathbf{J}_{IO} = dUdu + dUdy \cdot dYdu`
+   over all tight-coupling and Option 1 inputs.
 
 Variable selection (``VF_Solve`` flag)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 During ``FAST_SolverInit → SetVarSolveFlags``, the ``VF_Solve`` flag is set on
-the variables that must appear in the Jacobian:
+the variables that must appear in the Jacobian.  Only mappings whose source
+and destination modules are both tight-coupling or Option 1 modules are
+considered:
 
-* **Continuous states** of all TC modules (automatically).
-* **Motion mesh** inputs/outputs of TC-to-TC mappings (all fields).
-* **Motion mesh** input accelerations of TC-to-Option1 or
-  Option1-to-TC mappings.
-* **Load mesh** inputs and outputs involved in any TC/Option1 mapping.
-* **Load mesh** displacement outputs of the destination module when the mapping
-  carries moments (needed for moment-arm Jacobian terms).
-* **Variable-to-variable** mapped inputs/outputs of TC/Option1 modules.
+* **Continuous states** of all tight-coupling modules.
+* **Motion mesh mappings**:
 
-Any variable with ``VF_NoLin`` is excluded from ``VF_Solve`` regardless
-of the above criteria.
+  * between two tight-coupling modules: all fields of the source output and
+    destination input meshes;
+  * otherwise (a tight-coupling and an Option 1 module): the translational
+    and angular accelerations of both the source output and the destination
+    input.
+
+* **Load mesh mappings**: the forces and moments of the source output and
+  destination input.  Between two tight-coupling modules, if the destination
+  mesh has moments, also the destination module's displacement and
+  orientation outputs and the source module's translational displacement
+  input used for the moment-arm terms.
+* **Variable-to-variable mappings**: only source and destination variables
+  that are forces, moments, or scalars with ``DerivOrder = 2``.
+
+Modules may also set ``VF_Solve`` themselves (e.g. the HydroDyn
+additional-DOF inputs and outputs).  Finally, ``VF_Solve`` is cleared from any
+input or output that has ``VF_NoLin``.
 
 Jacobian structure (TC Jacobian)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The assembled TC Jacobian **J** has size ``NumJ × NumJ``, where:
+The unknowns of the Newton iteration are the acceleration increments
+:math:`\Delta\dot{v}` of the tight-coupling states and the input increments
+:math:`\Delta u`.  The assembled TC Jacobian **J** has size
+``NumJ × NumJ``, where
 
 .. math::
 
@@ -102,7 +120,9 @@ The assembled TC Jacobian **J** has size ``NumJ × NumJ``, where:
          \underbrace{N_{U_T}}_{\text{TC inputs}} +
          \underbrace{N_{U_1}}_{\text{Option-1 inputs}}
 
-The columns and rows are partitioned as:
+:math:`N_Q` is the number of ``iq`` rows (one per displacement scalar;
+displacement and velocity variables of the same quantity share a row).  The
+rows and columns are partitioned as
 
 .. math::
 
@@ -111,17 +131,21 @@ The columns and rows are partitioned as:
      J_{21} & J_{22}
    \end{bmatrix}
 
-where
+with (``x1`` the displacement states, ``x2`` the velocity states, ``T`` the
+tight-coupling inputs and outputs, and ``Tan`` the tangent matrix of the
+orientation states):
 
-* **J₁₁** (``NumQ × NumQ``) — derivative of the acceleration residual with
-  respect to TC displacement/velocity states (formed from the module
-  ``dXdx`` sub-Jacobians plus the generalized-alpha tangent).
-* **J₁₂** (``NumQ × NumU_T``) — derivative of the acceleration residual with
-  respect to TC inputs (from ``dXdu``).
-* **J₂₁** (``NumU_T × NumQ``) — derivative of the input residual with
-  respect to TC states (from ``dUdx = dUdy · dYdx``).
-* **J₂₂** (``NumU × NumU``) — derivative of the input residual with
-  respect to inputs.
+* **J₁₁** (``NumQ × NumQ``):
+  :math:`I - \gamma' \, \partial X_2/\partial x_2 - \beta' \, (\partial X_2/\partial x_1) \, \mathrm{Tan}`.
+* **J₁₂** (``NumQ × NumU_T``): :math:`-\partial X_2/\partial u_T`.
+* **J₂₁** (``NumU_T × NumQ``):
+  :math:`\gamma' \, dU_T/dy_T \cdot \partial Y_T/\partial x_2 + \beta' \, dU_T/dy_T \cdot (\partial Y_T/\partial x_1) \, \mathrm{Tan}`.
+* **J₂₂** (``NumU × NumU``, all tight-coupling and Option 1 inputs):
+  :math:`dUdu + dUdy \cdot dYdu`.
+
+The columns of the state rows for the Option 1 inputs, and the rows of the
+Option 1 inputs for the state columns, are zero: only the tight-coupling
+inputs and outputs are coupled to the states.
 
 Load conditioning (preconditioning) is applied to all Jacobian rows and columns
 corresponding to load variables (forces and moments), not only to J₂₂.  The
@@ -130,8 +154,8 @@ multiplied by ``UJacSclFact``, affecting entries in J₁₂ and J₂₁ as well.
 
 The right-hand side (XB) contains the residuals:
 
-* **State residual** (rows ``iJX``): difference between the predicted
-  velocity derivative and the module-computed accelerations.
+* **State residual** (rows ``iJX``): difference between the module-computed
+  accelerations and the predicted accelerations.
 * **Input residual** (rows ``iJU``): difference between the inputs computed
   from mesh mappings (``FAST_InputSolve``) and the current iterate.
 
@@ -141,17 +165,24 @@ The loads portion of the right-hand side (rows ``iJL``) is also divided by
 Per-module Jacobian contributions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The module-level Jacobian sub-matrices are computed by finite differencing
-inside ``BuildJacobianTC`` and ``BuildJacobianIO`` using the ``MV_Perturb`` /
-``MV_ComputeDiff`` / ``MV_ComputeCentralDiff`` utilities from ``ModVar``.  For
-each variable flagged ``VF_Solve``:
+``BuildJacobianTC`` and ``BuildJacobianIO`` do not differentiate the modules
+themselves.  They call the ``FAST_JacobianPContState`` and
+``FAST_JacobianPInput`` wrappers in ``FAST_Funcs.f90``, which dispatch to each
+module's ``<Mod>_JacobianPContState`` and ``<Mod>_JacobianPInput`` routines
+and place the results into the glue matrices using the variables' ``iGlu``
+ranges.  ``BuildJacobianTC`` requests ``dXdx``, ``dYdx``, ``dXdu``, and
+``dYdu`` from the tight-coupling modules and only ``dYdu`` from the Option 1
+modules; ``BuildJacobianIO`` requests ``dYdu`` from both.  Both then call
+``FAST_LinearizeMappings`` to form ``dUdu`` and ``dUdy``.
 
-1. Apply a positive perturbation of magnitude ``Var%Perturb`` to the working
-   state/input array.
-2. Call ``FAST_CalcOutput`` (or ``FAST_GetContStateDeriv``).
-3. Apply an equal negative perturbation.
-4. Call again.
-5. Compute the central difference: ``(y_plus - y_minus) / (2·Perturb)``.
+Most modules compute their Jacobians by central finite differences over the
+variables passed in (the variables of the filtered ``ModData``), using the
+``ModVar`` utilities:
+
+1. Perturb the variable by ``+Var%Perturb`` (``MV_Perturb``).
+2. Call the module's ``CalcOutput`` (or ``CalcContStateDeriv``).
+3. Perturb by ``-Var%Perturb`` and call again.
+4. Form the central difference (``MV_ComputeCentralDiff``).
 
 For orientation variables (``FieldOrientation``), perturbations are applied by
 quaternion composition rather than direct addition (``MV_Perturb``), and
@@ -161,6 +192,7 @@ Linear solve
 ~~~~~~~~~~~~
 
 The LU factorisation of **J** is computed with ``LAPACK_getrf`` and the system
-is solved with ``LAPACK_getrs`` (packed in ``NWTC_LAPACK``).  The same
-factored matrix is reused across convergence iterations until the update
-strategy triggers a rebuild.
+is solved with ``LAPACK_getrs`` (packed in ``NWTC_LAPACK``).  The
+factorisation is done in place, overwriting ``J``.  The factored matrix is
+reused across convergence iterations until the update strategy triggers a
+rebuild.
