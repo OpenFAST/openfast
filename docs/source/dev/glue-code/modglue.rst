@@ -10,8 +10,8 @@ per-module variable descriptions registered by ``MV_AddVar`` /
 ``ModGlueType`` structure whose ``Vars`` member holds globally indexed
 arrays for every state, input, and output variable that belongs to a
 specified set of modules.  These global arrays underpin both the solver
-Jacobian construction (:ref:`glue-code-solver`) and the linearization
-procedure (:ref:`glue-code-linearization`).
+Jacobian construction (:ref:`dev-glue-code-solver`) and the linearization
+procedure (:ref:`dev-glue-code-linearization`).
 
 .. _fig-modvar-types:
 
@@ -117,7 +117,7 @@ OpenFAST input file.
        from ``VarMaps``, starting from ``dUdu`` as the identity matrix.
    * - ``J``
      - Jacobian factored and solved by a nonlinear solver: the tight-coupling
-       Jacobian in the solver instance (see :ref:`glue-code-solver`) and the
+       Jacobian in the solver instance (see :ref:`dev-glue-code-solver`) and the
        steady-state Jacobian in the AeroMap instance.  Not used for
        linearization.
    * - ``dXdy``
@@ -282,7 +282,7 @@ distinct ``ModGlueType`` instances with different variable selections:
   ``FAST_SolverInit → SetVarSolveFlags`` on every variable that must appear
   in the Newton iteration: TC continuous states, motion/load mesh
   inputs/outputs involved in inter-module couplings, and any
-  variable-to-variable mapped inputs/outputs (see :ref:`glue-code-solver`
+  variable-to-variable mapped inputs/outputs (see :ref:`dev-glue-code-solver`
   for the full selection criteria).
 * **Linearize**: ``.true.`` — the Jacobian matrices are allocated here
   because the solver's Newton linear system reuses the same storage as the
