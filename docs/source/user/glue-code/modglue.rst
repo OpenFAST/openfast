@@ -69,14 +69,104 @@ Key members:
        all variables in ``Vars%x / %u / %y`` respectively).  These are the
        row/column dimensions of the global data arrays and Jacobian matrices.
    * - ``Lin``
-     - Holds linearization operating-point arrays (``x``, ``dx``, ``u``, ``y``)
-       and the full-system matrices (``dXdx``, ``dXdu``, ``dYdx``, ``dYdu``,
-       ``dUdu``, ``dUdy``).  Only allocated when ``Linearize=.true.``.
+     - Operating-point arrays and Jacobian matrices for the combined modules.
+       See :ref:`glue-code-modlintype`.
    * - ``VarMaps(:)``
-     - Filtered subset of the global ``Mappings`` array containing only the
-       mappings whose source **and** destination modules both appear in
-       ``iModAry``.  Used during Jacobian finite-differencing to account for
-       output-to-input coupling.
+     - One entry for each mapping whose source **and** destination modules
+       both appear in ``iModAry``, giving the variables the mapping connects.
+       See :ref:`glue-code-varmaptype`.
+
+.. _glue-code-modlintype:
+
+The ``ModLinType`` structure
+-----------------------------
+
+``ModLinType`` is defined in the NWTC Library registry
+(``Registry_NWTC_Library.txt``).  It is used in two places:
+
+* ``ModDataType%Lin`` holds one module's operating point and Jacobians.
+* ``ModGlueType%Lin`` holds the same quantities combined over all modules in
+  the glue instance, in the order of the combined ``Vars`` arrays.
+
+For a glue instance, ``ModGlue_CombineModules`` allocates these arrays only
+when its ``Linearize`` argument is true.  That is always the case for the
+solver (``Solver``) and AeroMap (``AeroMap``) instances, and for the
+linearization instance (``Lin``) only when ``Linearize = True`` in the
+OpenFAST input file.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Member
+     - Description
+   * - ``x``, ``dx``, ``u``, ``y``
+     - Operating point: continuous states, their time derivatives, inputs,
+       and outputs, packed in variable order (lengths ``Nx``, ``Nx``, ``Nu``,
+       ``Ny``).
+   * - ``dXdx``, ``dXdu``
+     - Jacobians of the continuous-state equations with respect to the states
+       and the inputs.
+   * - ``dYdx``, ``dYdu``
+     - Jacobians of the output equations with respect to the states and the
+       inputs.
+   * - ``dUdu``, ``dUdy``
+     - Jacobians of the input-output relationships defined by the mappings
+       between modules, with respect to the inputs and the outputs.  These
+       are only used at the glue level: ``FAST_LinearizeMappings`` builds them
+       from ``VarMaps``, starting from ``dUdu`` as the identity matrix.
+   * - ``J``
+     - Jacobian factored and solved by a nonlinear solver: the tight-coupling
+       Jacobian in the solver instance (see :ref:`glue-code-solver`) and the
+       steady-state Jacobian in the AeroMap instance.  Not used for
+       linearization.
+   * - ``dXdy``
+     - Jacobian of the continuous-state equations with respect to the outputs.
+       Used only by the AeroMap steady-state solver; not used by the
+       time-domain solver or by full-system linearization.
+
+.. _glue-code-varmaptype:
+
+The ``VarMapType`` structure
+-----------------------------
+
+``VarMapType`` is defined in the glue-code registry (``Glue_Registry.txt``).
+Each entry links one mapping in the global ``Mappings`` array to the
+variables it connects within a glue instance, so that mapping-derived
+quantities can be indexed by variable:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
+
+   * - Member
+     - Description
+   * - ``iMapping``
+     - Index of the mapping in the global ``Mappings`` array.
+   * - ``iModSrc``, ``iModDst``
+     - Indices of the source and destination modules in ``ModGlue%ModData``.
+   * - ``iVarSrc(:)``
+     - Indices of the source module's output variables (``Vars%y``) connected
+       by the mapping.  For a variable-to-variable mapping only element 1 is
+       used; for a mesh mapping the array is indexed by field ID (e.g.
+       ``iVarSrc(FieldForce)``).
+   * - ``iVarDst(:)``
+     - Indices of the destination module's input variables (``Vars%u``),
+       indexed the same way as ``iVarSrc``.
+   * - ``iVarSrcDisp(:)``
+     - Load mesh mappings only: indices of the source module's displacement
+       *input* variables (``Vars%u``), needed for the moment-arm terms.
+   * - ``iVarDstDisp(:)``
+     - Load mesh mappings only: indices of the destination module's
+       displacement *output* variables (``Vars%y``), needed for the moment-arm
+       terms.
+
+``ModGlue_CombineModules`` adds an entry for each mapping whose source and
+destination modules are both in the glue instance and whose variables were
+found; a load mesh mapping also needs its displacement variables.
+``VarMaps`` is then used by ``FAST_LinearizeMappings`` to build ``dUdu`` and
+``dUdy``, and by the AeroMap solver to limit its input solves to the
+mappings between its own modules.
 
 The ``iLoc`` index range
 -------------------------

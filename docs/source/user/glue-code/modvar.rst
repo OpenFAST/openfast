@@ -80,6 +80,10 @@ Holds all variables for one module, partitioned into three groups:
      TYPE(ModVarType), ALLOCATABLE :: y(:)   ! Outputs
    END TYPE ModVarsType
 
+Discrete states, constraint states, miscellaneous variables, and parameters
+are not included in ``ModVarsType`` because the glue code never manipulates
+them directly; they are managed internally by each module.
+
 ``ModDataType``
 ~~~~~~~~~~~~~~~
 
@@ -131,7 +135,8 @@ Flags are combined via ``IOR`` and tested with ``MV_HasFlagsAll`` /
      - Variable is included in the full-system linearization.
    * - ``VF_ExtLin``
      - 16
-     - Variable is included in extended linearization output.
+     - Variable is an extended linearization input or output (e.g. wave
+       elevation, horizontal wind speed, shear exponent).
    * - ``VF_2PI``
      - 32
      - Scalar angle with range [0, 2π] (e.g. generator azimuth).
@@ -167,9 +172,9 @@ Used in the ``Field`` member of ``ModVarType`` and in ``MV_AddMeshVar``'s
    * - Constant
      - Meaning
    * - ``FieldForce``
-     - Nodal force (3 components per node, N)
+     - Nodal force (N)
    * - ``FieldMoment``
-     - Nodal moment (3 components per node, N·m)
+     - Nodal moment (N·m)
    * - ``FieldTransDisp``
      - Translational displacement (m)
    * - ``FieldOrientation``
@@ -183,7 +188,10 @@ Used in the ``Field`` member of ``ModVarType`` and in ``MV_AddMeshVar``'s
    * - ``FieldAngularAcc``
      - Angular acceleration (rad/s²)
    * - ``FieldAngularDisp``
-     - Angular displacement (rad)
+     - Angular displacement (rad) relative to the reference orientation.  Each
+       value is treated as an independent scalar angle (e.g. ElastoDyn platform
+       roll/pitch/yaw, SED generator azimuth); unlike ``FieldOrientation``,
+       the values are never composed as a 3-D rotation.
    * - ``FieldScalar``
      - Generic scalar values
 
@@ -413,19 +421,42 @@ Perturbation values
 -------------------
 
 Every variable carries a ``Perturb`` value used for central-difference
-finite-differencing when building module-level Jacobians.  The ``Perturb``
-argument to ``MV_AddVar`` / ``MV_AddMeshVar`` should be chosen so that the
-resulting output change is large enough to distinguish from numerical noise
-but small enough to stay in the linear regime.  Typical values:
+finite-differencing when building module-level Jacobians.  ``Perturb``
+defaults to zero, so it must be set through the ``Perturb`` /
+``Perturbs`` argument of ``MV_AddVar`` / ``MV_AddMeshVar`` for any variable
+that is perturbed.  The value should be large enough that the resulting
+change is distinguishable from numerical noise, but small enough to stay in
+the linear regime.
 
-* Translational displacement: ``1.0e-4`` m
-* Rotational (orientation): ``2.0e-5`` rad
-* Translational velocity: ``1.0e-3`` m/s
-* Angular velocity: ``2.0e-4`` rad/s
-* Translational acceleration: ``1.0e-2`` m/s²
-* Force: ``1.0e1`` N
-* Moment: ``1.0e1`` N·m
-* Generic scalar: context-dependent
+Rather than fixed absolute values, perturbations should be based on
+characteristic lengths, masses, or loads of the system, usually derived from
+user inputs, so that they scale with the size of the model.  The modules
+follow these patterns:
+
+* **Translational displacements** are a small angle times a characteristic
+  length: for example 0.2° × ``TowerHt`` for the ElastoDyn platform
+  translations, 0.2° × ``BldFlexL`` (or 0.02° × ``BldFlexL``) for the
+  ElastoDyn blade modes, 0.02° × ``TwrFlexL`` (or 0.002° × ``TwrFlexL``)
+  for the tower modes, 0.2° × blade length in BeamDyn and AeroDyn, and
+  0.2° × water depth in MAP++.
+* **Rotations** are a small fixed angle, typically 0.2° or 2° (e.g. 2° for
+  the ElastoDyn platform rotations and drivetrain degrees of freedom).
+* **Velocities and accelerations** usually use the same perturbation as the
+  corresponding displacement.
+* **Forces and moments** are a fraction of a characteristic maximum thrust
+  and torque, divided among the nodes the load is applied to.  ElastoDyn,
+  SED, ExtPtfm, and BeamDyn estimate these from a scale length *L* as
+  MaxThrust ≈ 170 *L*\ :sup:`2` N and MaxTorque ≈ 14 *L*\ :sup:`3` N·m,
+  where *L* is max(``TipRad``, ``TowerHt``, 1 m) in ElastoDyn and SED, the
+  blade length in BeamDyn, and a fixed 100 m in ExtPtfm.  The load
+  perturbation is then 1 % of the maximum, divided by the number of nodes
+  the load is applied to.
+* **Module-specific scales** are used where a module has a better
+  characteristic size, e.g. MoorDyn bases its translational perturbations on
+  half of the smallest line slack.
+
+ElastoDyn also enforces a lower bound of :math:`\sqrt{\epsilon}` (machine
+epsilon) on its state perturbations.
 
 The ``UJacSclFact`` input parameter (see :ref:`glue-code-solver-inputs`) is a
 global conditioning factor that the solver applies to load variables in the
@@ -442,6 +473,11 @@ unit-quaternion parameterization is used:
 .. math::
 
    \mathbf{q}_p = [q_1, q_2, q_3] \quad \text{where } q_0 = \sqrt{1 - q_1^2 - q_2^2 - q_3^2}
+
+Because :math:`[q_0, q_1, q_2, q_3]` is a unit quaternion
+(:math:`q_0^2 + q_1^2 + q_2^2 + q_3^2 = 1`) and :math:`q_0` is taken as the
+non-negative root, the components are bounded by :math:`0 \le q_0 \le 1` and
+:math:`-1 \le q_1, q_2, q_3 \le 1`.
 
 This parameterization avoids the redundancy in a full DCM and enables
 straightforward finite-differencing via quaternion composition
