@@ -220,7 +220,11 @@ SUBROUTINE SS_Exc_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Ini
    ! Elevation at the body reference point, if one was given
    if (allocated(InitInp%WaveElev0)) then
       call AllocAry( p%WaveElev0, size(InitInp%WaveElev0), 'p%WaveElev0', ErrStat2, ErrMsg2 ); call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
-      if (ErrStat < AbortErrLev) p%WaveElev0 = InitInp%WaveElev0
+      if (ErrStat >= AbortErrLev) then
+         call CleanUp()
+         return
+      end if
+      p%WaveElev0 = InitInp%WaveElev0
    end if
 
    CALL ReadVar( UnSS,InFile, p%Tc, 'p%Tc', 'Time offset (s)',ErrStat2, ErrMsg2) ! Reads in the third line, containing the number of states
