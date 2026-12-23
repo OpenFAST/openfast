@@ -233,6 +233,7 @@ generally debugging and building out features.
 
     github_workflow.rst
     code_style.rst
+    glue-code/index.rst
     build_doc.rst
     types_files.rst
     debugging.rst

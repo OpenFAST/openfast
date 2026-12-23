@@ -20,44 +20,13 @@ High-level responsibilities include:
   generalized-alpha coupling
 * Linearising the assembled system to produce state-space matrices
 
-Source files
-------------
-
-.. list-table::
-   :header-rows: 1
-   :widths: 35 65
-
-   * - File
-     - Purpose
-   * - ``FAST_Subs.f90``
-     - Top-level initialisation: reads input file, calls each module's ``_Init``,
-       and calls ``MV_AddModule`` to register every module with the glue code.
-   * - ``FAST_ModGlue.f90``
-     - Combines per-module variable descriptions into a monolithic ``ModGlueType``
-       structure via ``ModGlue_CombineModules``; performs linearization
-       (``ModGlue_Linearize_OP``) and steady-state trimming
-       (``ModGlue_CalcSteady``).
-   * - ``FAST_Solver.f90``
-     - Implements the generalized-alpha tight-coupling solver
-       (``FAST_SolverStep``), the input-output convergence loop
-       (``FAST_CalcOutputsAndSolveForInputs``), and Jacobian assembly.
-   * - ``FAST_Mapping.f90``
-     - Mesh-to-mesh and variable-to-variable transfer mappings.
-   * - ``FAST_Funcs.f90``
-     - Wrappers around module-level ``CalcOutput``, ``UpdateStates``,
-       ``CalcContStateDeriv``, ``GetOperatingPoint``, and ``SetOperatingPoint``
-       that dispatch to the correct module instance.
-   * - ``ModVar.f90`` (nwtc-library)
-     - The ``ModVar`` module: data structures (``ModVarType``, ``ModVarsType``,
-       ``ModDataType``, ``DatLoc``) and all ``MV_*`` subroutines.
-
 Module coupling categories
 --------------------------
 
 Coupling categories are assigned to each module during initialisation in
 ``FAST_SolverInit``.  The categories are bit flags, so a module can belong to
 more than one; for example, the tight-coupling modules are also flagged as
-Option 2 (see :ref:`glue-code-solver`), and ServoDyn is always Option 2 and Post,
+Option 2 (see :ref:`dev-glue-code-solver`), and ServoDyn is always Option 2 and Post,
 and also Option 1 when structural controllers are present.
 
 .. list-table::
@@ -150,8 +119,9 @@ The steps are:
 7. **Advance time** to :math:`t_{n+1}` – the predicted states become the
    current states (``FAST_AdvanceToNextTimeStep_T``).
 
-Module registration and variable ordering are described in detail in
-:ref:`glue-code-modvar`.  How the per-module variables are assembled into
-global arrays and Jacobian matrices is covered in :ref:`glue-code-modglue`.
-The solver algorithm and Jacobian construction are covered in
-:ref:`glue-code-solver`.
+The solver inputs and algorithm are described in :ref:`glue-code-solver`, and
+linearization in :ref:`glue-code-linearization`.  The implementation, including
+module registration and variable ordering (:ref:`glue-code-modvar`), the
+assembly of per-module variables into global arrays (:ref:`glue-code-modglue`),
+and Jacobian construction (:ref:`dev-glue-code-solver`), is described in the
+developer documentation (:ref:`dev-glue-code`).
