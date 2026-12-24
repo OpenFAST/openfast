@@ -426,7 +426,13 @@ The connection table holds mesh connections only.  The other exchanges between
 modules are made by the rules of the ``Standard`` format, between the instances
 the tables point to:
 
-- **ServoDyn** exchanges its signals with the instances named on its row.
+- **ServoDyn** exchanges its signals with the instances named on its row, and
+  with what belongs to the rotor of its ElastoDyn instance.  It takes the
+  root moments of the BeamDyn instances connected to the blade roots of that
+  instance, and it sends its airfoil commands to the AeroDyn rotor whose hub
+  is connected to the hub of that instance.  A BeamDyn instance that is not a
+  blade of a rotor, and an AeroDyn rotor that is not on the hub of an
+  ElastoDyn instance, exchange nothing with a controller.
 - **SoilDyn and SubDyn.**  SubDyn takes the soil stiffness from the SoilDyn
   instance whose ``Soil`` port it drives.
 - **ExtPtfm and HydroDyn** exchange the motion of, and the loads on, the extra
@@ -472,6 +478,15 @@ summary files that these modules write themselves are numbered the same way,
 for example ``<RootName>.SD1.sum.yaml`` and ``<RootName>.SD2.sum.yaml``.  With
 one instance of a type, the names are those of the ``Standard`` format.
 
+The channels of a BeamDyn instance that is a blade of a rotor are named as in
+the ``Standard`` format: ``B<b>`` for blade b, or ``R<r>B<b>`` with several
+ElastoDyn instances, whatever the order of the BeamDyn rows.  The channels of
+any other BeamDyn instance carry ``X<k>``, where k is its number among the
+BeamDyn rows.  The VTK mesh files of BeamDyn (``VTK_type`` 2 and 3) are named
+the same way, with ``_R<r>B<b>`` for a blade and ``_X<k>`` for any other
+instance.  The VTK mesh files of AeroDyn carry the number of the AeroDyn rotor
+and are written for every rotor, with its own number of blades.
+
 **HydroDyn instances** share the one SeaState instance and do not interact
 hydrodynamically.  The intended use is separate structures that are far enough
 apart.
@@ -505,15 +520,18 @@ its rotors:
 
 - All AeroDyn rows should name the same input file; the file of the first
   AeroDyn row is used.
-- The k-th AeroDyn row is rotor k of AeroDyn.  A rotor whose hub is connected
-  to the hub of an ElastoDyn instance must, for now, have the number of that
-  instance (the rotor of ``ED2`` is the second AeroDyn row), because the
-  controller signals of a rotor are paired by that number.
+- The k-th AeroDyn row is rotor k of AeroDyn: this is its number in the
+  AeroDyn input file, in the output channels of AeroDyn and in its summary
+  files.
+- A rotor belongs to the ElastoDyn (or Simplified-ElastoDyn) instance whose
+  hub its ``Hub`` port is connected to.  It takes the ``Mirror`` flag of that
+  instance and the airfoil commands of the ServoDyn row that names that
+  instance.  The AeroDyn rows can be in any order; the outputs are easier to
+  read if they follow the order of the ElastoDyn instances, so that rotor k
+  of AeroDyn is the rotor of the k-th ElastoDyn instance.
 - A rotor whose hub is connected to any other port, such as a RigidDyn port
-  or the platform of ElastoDyn, has no such restriction and is never
-  mirrored.  Such rows are best listed after those of the ElastoDyn rotors:
-  the controller of ElastoDyn instance k sends its airfoil commands to
-  AeroDyn rotor k, whatever that rotor is connected to.
+  or the platform of ElastoDyn, belongs to no ElastoDyn instance: it is never
+  mirrored and receives no controller commands.
 - The number of rotors is the number of AeroDyn rows.  The number of blades
   of a rotor is the highest ``BladeRoot(k)`` of its row that has a
   connection, and every blade root up to that number must be connected.
@@ -675,6 +693,12 @@ Limitations
 - **ElastoDyn summary files.**  All ElastoDyn instances write their summary
   file under the same name, so each overwrites the file of the one before, as
   in multi-rotor models of the ``Standard`` format.
+- **VTK surface output of blades** (``VTK_type = 1``).  The blade surfaces are
+  prepared from the blades of the first rotor only and are reused for every
+  rotor, in both input formats.  They are correct when all rotors have the
+  same blades as the first one.  For a model with rotors that differ, such as
+  a sail next to a turbine rotor, the surfaces are wrong or the run can fail;
+  use the mesh output (``VTK_type`` 2 or 3) for such a model.
 - **Controller links to SubDyn and MoorDyn** (substructure structural control
   on SubDyn, cable control) are not covered by the regression tests.
 - **openfast_io** reads and writes the ``Standard`` format only.
