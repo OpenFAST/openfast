@@ -113,8 +113,8 @@ GitHub Releases
 ---------------
 For Windows systems only, precompiled binaries are made available for each
 release on the OpenFAST GitHub `Releases <https://github.com/openfast/openfast/releases/latest>`_
-page. The binaries are compiled with the Intel Fortran compiler
-version 2020.
+page. The binaries are 64-bit and compiled with the Intel Fortran
+compiler (``ifx``).
 
 .. important::
 
@@ -133,29 +133,38 @@ in each Release. The two assets named "Source code" are not needed.
 .. image:: ../../_static/assets_download.jpg
    :align: center
 
-The zipped file contains the following items:
+The release assets include the following files:
 
-================================================== ==============================================
- File Name                                              Description
-================================================== ==============================================
-openfast_Win32.exe                                  32-bit single precision
-openfast_x64.exe                                    64-bit single precision
-openfast_x64_double.exe                             64-bit double precision
-Map_Win32.dll                                       32-bit MAP++ library
-Map_x64.dll                                         64-bit MAP++ library
-DISCON_DLLS/<64bit or Win32>/DISCON.dll             Controller library for Jonkman 5-MW (formerly called the NREL 5-MW)
-DISCON_DLLS/<64bit or Win32>/DISCON_ITIBarge.dll    Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - ITI Barge
-DISCON_DLLS/<64bit or Win32>/DISCON_OC3Hywind.dll   Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - OC3 Hywind
-================================================== ==============================================
+========================================== ==================================================================================
+ File Name                                  Description
+========================================== ==================================================================================
+OpenFAST.exe                               OpenFAST, 64-bit single precision
+OpenFAST_OpenMP.exe                        OpenFAST, 64-bit single precision with OpenMP
+OpenFAST_Double_Release.exe                OpenFAST, 64-bit double precision
+FAST.Farm.exe                              FAST.Farm, 64-bit single precision
+FAST.Farm_OpenMP.exe                       FAST.Farm, 64-bit single precision with OpenMP
+TurbSim.exe                                TurbSim
+<Module>_Driver.exe                        Stand-alone module drivers (AeroDyn, BeamDyn, HydroDyn, ...)
+<Module>_C_Binding.dll                     C-binding libraries (AeroDyn/InflowWind, HydroDyn, ...)
+OpenFAST-Simulink.dll, FAST_SFunc.mexw64   OpenFAST library and S-Function for MATLAB/Simulink
+DISCON.dll                                 Controller library for Jonkman 5-MW (formerly called the NREL 5-MW)
+DISCON_ITIBarge.dll                        Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - ITI Barge
+DISCON_OC3Hywind.dll                       Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - OC3 Hywind
+========================================== ==================================================================================
 
-After extracting the contents, the OpenFAST executables
+.. note::
+
+    32-bit executables are no longer provided. To use a 32-bit controller
+    DLL with a 64-bit OpenFAST, see :ref:`faq_32bit_controller`.
+
+After downloading, the OpenFAST executables
 can be tested by opening a command prompt, moving into the directory
 containing the executables, and running a simple test command:
 
 .. code-block:: bash
 
     cd C:\your\path\Desktop\openfast_binaries\
-    openfast_x64.exe /h
+    OpenFAST.exe /h
 
 
 .. _use_docker:
