@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2022  National Renewable Energy Laboratory
+! Copyright (C) 2022-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of InflowWind.
 !
@@ -1191,7 +1192,7 @@ subroutine IfW_Grid4D_Init(InitInp, G4D, ErrStat, ErrMsg)
    G4D%n = InitInp%n
    G4D%delta = real(InitInp%delta, DbKi)
    G4D%pZero = InitInp%pZero
-   G4D%TimeStart = 0.0_ReKi
+   G4D%TimeStart = 0.0_DbKi
    G4D%RefHeight = InitInp%pZero(3) + (InitInp%n(3)/2) * InitInp%delta(3)
    G4D%Vel => InitInp%Vel
 

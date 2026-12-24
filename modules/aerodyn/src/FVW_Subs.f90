@@ -1,3 +1,22 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2019-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of AeroDyn.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 module FVW_SUBS
 
    use NWTC_LIBRARY
@@ -504,7 +523,7 @@ subroutine find_nan_1D(array, varname)
          tot=tot+1
       endif
    enddo
-   if (found) then 
+   if (found) then
       print*,'OLAF NAN ',trim(varname),tot,n
       STOP
    endif
@@ -526,7 +545,7 @@ subroutine find_nan_2D(array, varname)
          tot=tot+1
       endif
    enddo
-   if (found) then 
+   if (found) then
       print*,'OLAF NAN ',trim(varname),tot,n
       STOP
    endif
@@ -572,7 +591,7 @@ subroutine SetRequestedWindPoints(r_wind, x, p, m)
    type(FVW_MiscVarType),           intent(in   ), target      :: m       !< Initial misc/optimization variables
    integer(IntKi) :: iP_start,iP_end   ! Current index of point, start and end of range
    integer(IntKi) :: iGrid,i,j,k,iW
-   real(ReKi) :: xP,yP,zP,dx,dy,dz
+   real(ReKi) :: xP,yP,zP
    type(GridOutType), pointer :: g
 
    ! Using array reshaping to ensure a given near or far wake point is always at the same location in the array.
@@ -608,15 +627,12 @@ subroutine SetRequestedWindPoints(r_wind, x, p, m)
    iP_start=iP_end+1
    do iGrid=1,p%nGridOut
       g => m%GridOutputs(iGrid)
-      dx = (g%xEnd- g%xStart)/max(g%nx-1,1)
-      dy = (g%yEnd- g%yStart)/max(g%ny-1,1)
-      dz = (g%zEnd- g%zStart)/max(g%nz-1,1)
       do k=1,g%nz
-         zP = g%zStart  + (k-1)*dz
+         zP = g%zPts(k)
          do j=1,g%ny
-            yP = g%yStart  + (j-1)*dy
+            yP = g%yPts(j)
             do i=1,g%nx
-               xP = g%xStart  + (i-1)*dx
+               xP = g%xPts(i)
                r_wind(1:3,iP_start) = (/xP,yP,zP/)
                iP_start=iP_start+1
             enddo
@@ -787,8 +803,8 @@ subroutine FVW_InitStates( x, p, ErrStat, ErrMsg )
 
    allocate(x%W(p%nWings))
    do iW=1,p%nWings
-      call AllocAry( x%W(iW)%Gamma_NW,    p%W(iW)%nSpan   , p%nNWMax  , 'NW Panels Circulation', ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' ); 
-      call AllocAry( x%W(iW)%Gamma_FW,    FWnSpan   , p%nFWMax  , 'FW Panels Circulation', ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' ); 
+      call AllocAry( x%W(iW)%Gamma_NW,    p%W(iW)%nSpan   , p%nNWMax  , 'NW Panels Circulation', ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' );
+      call AllocAry( x%W(iW)%Gamma_FW,    FWnSpan   , p%nFWMax  , 'FW Panels Circulation', ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' );
       call AllocAry( x%W(iW)%Eps_NW  , 3, p%W(iW)%nSpan   , p%nNWMax  , 'NW Panels Reg Param'  , ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' );
       call AllocAry( x%W(iW)%Eps_FW  , 3, FWnSpan   , p%nFWMax  , 'FW Panels Reg Param'  , ErrStat2, ErrMsg2 );call SetErrStat ( ErrStat2, ErrMsg2, ErrStat,ErrMsg,'FVW_InitStates' );
       ! set x%W(iW)%r_NW and x%W(iW)%r_FW to (0,0,0) so that InflowWind can shortcut the calculations
@@ -797,10 +813,10 @@ subroutine FVW_InitStates( x, p, ErrStat, ErrMsg )
       if (ErrStat >= AbortErrLev) return
       x%W(iW)%r_NW     = 0.0_ReKi
       x%W(iW)%r_FW     = 0.0_ReKi
-      x%W(iW)%Gamma_NW = 0.0_ReKi ! First call of calcoutput, states might not be set 
+      x%W(iW)%Gamma_NW = 0.0_ReKi ! First call of calcoutput, states might not be set
       x%W(iW)%Gamma_FW = 0.0_ReKi ! NOTE, these values might be mapped from z%W(iW)%Gamma_LL at init
-      x%W(iW)%Eps_NW   = 0.001_ReKi 
-      x%W(iW)%Eps_FW   = 0.001_ReKi 
+      x%W(iW)%Eps_NW   = 0.001_ReKi
+      x%W(iW)%Eps_FW   = 0.001_ReKi
    enddo
 end subroutine FVW_InitStates
 
@@ -839,7 +855,7 @@ subroutine FVW_InitMiscVarsPostParam( p, m, ErrStat, ErrMsg )
    bWakeNeedsPart = p%VelocityMethod(1)==idVelocityPart .or. p%VelocityMethod(1)==idVelocityTreePart
    bLLNeedsPart   = p%VelocityMethod(2)==idVelocityPart .or. p%VelocityMethod(2)==idVelocityTreePart
    if (bLLNeedsPart .or. bWakeNeedsPart) then
-      nPart = 0 
+      nPart = 0
       if (bWakeNeedsPart) nPart = max(nPart, nSeg * p%PartPerSegment(1))
       if (bLLNeedsPart)   nPart = max(nPart, nSeg * p%PartPerSegment(2))
       call AllocAry( m%Part%P     , 3, nPart, 'PartP'      , ErrStat2, ErrMsg2 ); if(Failed())return; m%Part%P = -999999_ReKi;
@@ -854,7 +870,7 @@ subroutine FVW_InitMiscVarsPostParam( p, m, ErrStat, ErrMsg )
    call AllocAry( m%Uind     , 3,  nCPs, 'Uind'      , ErrStat2, ErrMsg2 ); if(Failed())return; m%Uind= -999999_ReKi;
 contains
    logical function Failed()
-      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'FVW_InitMiscVarsPostParam') 
+      call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'FVW_InitMiscVarsPostParam')
       Failed =  ErrStat >= AbortErrLev
    end function Failed
 end subroutine FVW_InitMiscVarsPostParam
@@ -983,6 +999,7 @@ subroutine PackPanelsToSegments(p, x, iDepthStart, bMirror, nNW, nFW, SegConnct,
             SegConnct(1:2, iMirror) =  SegConnct(1:2, i) + nSegP ! Increased point indices
             SegConnct(3:4, iMirror) =  SegConnct(3:4, i) ! Span and age is copied
             SegGamma(iMirror)       = -SegGamma(i)       ! Vorticity needs mirroring
+            SegEpsilon(iMirror)     =  SegEpsilon(i)     ! Regularization (core size) is copied
          enddo
          do i=1,nSegP
             iMirror = i + nSegP
@@ -1050,7 +1067,8 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
          write(*,'(A,1F8.4)')   'RegParam (Input      ) : ',p%WakeRegParam
       endif
 
-      if (p%RegDeterMethod==idRegDeterConstant) then
+      select case (p%RegDeterMethod)
+      case (idRegDeterConstant)
          ! Constant reg param throughout the wake
          if (p%WakeRegMethod==idRegAge) then ! NOTE: age method implies a division by rc
             p%WingRegParam=max(0.01_ReKi, p%WingRegParam)
@@ -1064,7 +1082,7 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
             x%W(iW)%Eps_NW(1:3,:,2) = p%WakeRegParam ! Second age is always WakeRegParam
          endif
 
-      else if (p%RegDeterMethod==idRegDeterAuto) then
+      case (idRegDeterAuto)
          ! TODO this is beta
          print*,'!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!'
          print*,'!!! NOTE: using optimized wake regularization parameters is still a beta feature!'
@@ -1081,14 +1099,14 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
          write(*,'(A,1F8.4)')   'WakeRegParam      : ', p%WakeRegParam
          write(*,'(A,1F8.4)')   'WingRegParam      : ', p%WingRegParam
          write(*,'(A,1F9.4)')   'CoreSpreadEddyVisc: ', p%CoreSpreadEddyVisc
-      ! Set reg param on wing and first NW
-      ! NOTE: setting the same in all three directions for now, TODO!
-      x%W(iW)%Eps_NW(1:3,:,1) = p%WingRegParam ! First age is always WingRegParam (LL)
-      if (p%nNWMax>1) then
-         x%W(iW)%Eps_NW(1:3,:,2) = p%WakeRegParam ! Second age is always WakeRegParam
-      endif
+         ! Set reg param on wing and first NW
+         ! NOTE: setting the same in all three directions for now, TODO!
+         x%W(iW)%Eps_NW(1:3,:,1) = p%WingRegParam ! First age is always WingRegParam (LL)
+         if (p%nNWMax>1) then
+            x%W(iW)%Eps_NW(1:3,:,2) = p%WakeRegParam ! Second age is always WakeRegParam
+         endif
 
-      else if (p%RegDeterMethod==idRegDeterChord) then
+      case (idRegDeterChord)
          ! Using chord to scale the reg param
          do iSpan=1,p%W(iW)%nSpan
             x%W(iW)%Eps_NW(1:3, iSpan, 1) = p%WingRegParam * p%W(iW)%chord_CP(iSpan)
@@ -1097,7 +1115,7 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
             endif
          enddo
 
-      else if (p%RegDeterMethod==idRegDeterSpan) then
+      case (idRegDeterSpan)
          ! Using dr to scale the reg param
          do iSpan=1,p%W(iW)%nSpan
             ds = p%W(iW)%s_LL(iSpan+1)-p%W(iW)%s_LL(iSpan)
@@ -1106,10 +1124,11 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
                x%W(iW)%Eps_NW(1:3, iSpan, 2) = p%WakeRegParam * ds
             endif
          enddo
-      else ! Should never happen (caught earlier)
+
+      case default ! Should never happen (caught earlier)
          ErrStat = ErrID_Fatal
          ErrMsg ='Regularization determination method not implemented'
-      endif
+      end select
 
       if (iW==1) then
       call WrScr(' - OLAF regularization parameters (for wing 1):')
@@ -1117,7 +1136,9 @@ subroutine FVW_InitRegularization(x, p, m, ErrStat, ErrMsg)
          if (p%nNWMax>1) then
             write(*,'(A,2F8.4)')    '    WakeReg (min/max) : ', minval(x%W(iW)%Eps_NW(:,:, 2)), maxval(x%W(iW)%Eps_NW(:,:, 2))
          endif
-         write(*,'(A,2F8.4)') '    k = alpha delta nu: ', CoreSpreadAlpha * p%CoreSpreadEddyVisc * p%KinVisc
+         if (p%WakeRegMethod==idRegAge) then
+            write(*,'(A,F9.6)') '    k = alpha delta nu: ', CoreSpreadAlpha * p%CoreSpreadEddyVisc * p%KinVisc
+         endif
       endif
    enddo ! Loop on wings
 
@@ -1125,42 +1146,40 @@ end subroutine FVW_InitRegularization
 
 
 
-!> Compute induced velocities from all vortex elements onto nPoints
-!! In : x, x%W(iW)%r_NW, x%W(iW)%r_FW, x%W(iW)%Gamma_NW, x%W(iW)%Gamma_FW
+!> Compute induced velocities from all vortex elements onto nPoints,
+!! reusing a wake Tree/Panl built once by InducedVelocitiesAll_Init
+!! for all grids at a given output step.
+!! In : Tree, Panl (already built from current wake state)
 !! Out: Vind
-subroutine InducedVelocitiesAll_OnGrid(g, p, x, m, ErrStat, ErrMsg)
+subroutine InducedVelocitiesAll_OnGrid_Calc(g, p, Sgmt, Part, Tree, Panl, ErrStat, ErrMsg)
    type(GridOutType),               intent(inout) :: g       !< Grid on whcih to compute the velocity
    type(FVW_ParameterType),         intent(in   ) :: p       !< Parameters
-   type(FVW_ContinuousStateType),   intent(in   ) :: x       !< States
-   type(FVW_MiscVarType),           intent(inout) :: m       !< Initial misc/optimization variables
+   type(T_Sgmt),                    intent(in   ) :: Sgmt    !< Segments, already built by InducedVelocitiesAll_Init
+   type(T_Part),                    intent(in   ) :: Part    !< Particle storage, already built by InducedVelocitiesAll_Init
+   type(T_Tree),                    intent(inout) :: Tree    !< Wake tree, already built by InducedVelocitiesAll_Init
+   type(T_Panl),                    intent(in   ) :: Panl    !< Panel storage, already set by InducedVelocitiesAll_Init
    integer(IntKi),                  intent(  out) :: ErrStat !< Error status of the operation
    character(*),                    intent(  out) :: ErrMsg  !< Error message if ErrStat /= ErrID_None
    ! Local variables
    integer(IntKi) :: nCPs, iHeadP
    integer(IntKi) :: i,j,k
-   real(ReKi) :: xP,yP,zP,dx,dy,dz
-   ! TODO new options
-   type(T_Tree)   :: Tree
-   type(T_Panl)   :: Panl
+   real(ReKi) :: xP,yP,zP
    real(ReKi), dimension(:,:), allocatable :: CPs  ! TODO get rid of me with dedicated functions
    real(ReKi), dimension(:,:), allocatable :: Uind ! TODO get rid of me with dedicated functions
    ErrStat= ErrID_None
    ErrMsg =''
-   if (OLAF_PROFILING) call tic('InducedVelocitiesAll_OnGrid')
+   if (OLAF_PROFILING) call tic('InducedVelocitiesAll_OnGrid_Calc')
 
    ! --- Packing control points
    nCPs = g%nx * g%ny * g%nz
    allocate(CPs(3, nCPs), stat=ErrStat)
    iHeadP=1
-   dx = (g%xEnd- g%xStart)/max(g%nx-1,1)
-   dy = (g%yEnd- g%yStart)/max(g%ny-1,1)
-   dz = (g%zEnd- g%zStart)/max(g%nz-1,1)
    do k=1,g%nz
-      zP = g%zStart  + (k-1)*dz
+      zP = g%zPts(k)
       do j=1,g%ny
-         yP = g%yStart  + (j-1)*dy
+         yP = g%yPts(j)
          do i=1,g%nx
-            xP = g%xStart  + (i-1)*dx
+            xP = g%xPts(i)
             CPs(1:3,iHeadP) = (/xP,yP,zP/)
             iHeadP=iHeadP+1
          enddo
@@ -1172,11 +1191,8 @@ subroutine InducedVelocitiesAll_OnGrid(g, p, x, m, ErrStat, ErrMsg)
    iHeadP=1
    call FlattenValues(g%uGrid, Uind, iHeadP); ! NOTE: Uind contains uGrid now (Uwnd)
 
-   ! --- Compute induced velocity
-   ! Convert Panels to segments, segments to particles, particles to tree
-   call InducedVelocitiesAll_Init(p, x, m, m%Sgmt, m%Part, Tree, Panl, ErrStat, ErrMsg, allocPart=.false.)
-   call InducedVelocitiesAll_Calc(CPs, nCPs, Uind, p, m%Sgmt, m%Part, Tree, Panl, ErrStat, ErrMsg)
-   call InducedVelocitiesAll_End(p, Tree, m%Part, Panl, ErrStat, ErrMsg, deallocPart=.false.)
+   ! --- Compute induced velocity using the wake Sgmt/Part/Tree/Panl built once
+   call InducedVelocitiesAll_Calc(CPs, nCPs, Uind, p, Sgmt, Part, Tree, Panl, ErrStat, ErrMsg)
 
    ! --- Unpacking induced velocity points
    iHeadP=1
@@ -1187,7 +1203,7 @@ subroutine InducedVelocitiesAll_OnGrid(g, p, x, m, ErrStat, ErrMsg)
 
    if (OLAF_PROFILING) call toc()
 
-end subroutine InducedVelocitiesAll_OnGrid
+end subroutine InducedVelocitiesAll_OnGrid_Calc
 
 !> Wrapper to setup part from set of segments
 subroutine SegmentsToPartWrap(Sgmt, nSeg, PartPerSegment, RegFunction, Part, allocPart)
@@ -1211,7 +1227,7 @@ subroutine SegmentsToPartWrap(Sgmt, nSeg, PartPerSegment, RegFunction, Part, all
    else
       ! check that we have enough space
       if (.not. allocated(Part%P)) then
-          print*,'>>> PartP not allocated'; 
+          print*,'>>> PartP not allocated';
           STOP
       endif
       if (size(Part%P,2)<nPart) then
@@ -1229,9 +1245,9 @@ subroutine SegmentsToPartWrap(Sgmt, nSeg, PartPerSegment, RegFunction, Part, all
       Part%RegFunction = idRegExp ! TODO need to find a good equivalence and potentially adapt Epsilon in SegmentsToPart
    endif
    if (DEV_VERSION) then
-      call find_nan_2D(Part%P    , 'SegmentsToPartWrap Part%P')
-      call find_nan_2D(Part%Alpha, 'SegmentsToPartWrap Part%Alpha')
-      if (any(Part%RegParam(:)<-9999.99_ReKi)) then
+      call find_nan_2D(Part%P(:,1:nPart)    , 'SegmentsToPartWrap Part%P')
+      call find_nan_2D(Part%Alpha(:,1:nPart), 'SegmentsToPartWrap Part%Alpha')
+      if (any(Part%RegParam(1:nPart)<-9999.99_ReKi)) then ! Only the active particles are filled; the preallocated tail keeps its sentinel
          print*,'Error in Segment to part conversion'
          STOP
       endif
@@ -1267,18 +1283,19 @@ subroutine InducedVelocitiesAll_Init(p, x, m, Sgmt, Part, Tree, Panl, ErrStat, E
    Sgmt%nAct  = nSeg
    Sgmt%nActP = nSegP
 
-   ! --- Convert to particles if needed
-   if ((p%VelocityMethod(iVel)==idVelocityTreePart) .or. (p%VelocityMethod(iVel)==idVelocityPart)) then
+   select case (p%VelocityMethod(iVel))
+   case (idVelocityPart)
+      ! --- Convert segments to particles
       call SegmentsToPartWrap(Sgmt, nSeg, p%PartPerSegment(iVel), p%RegFunction, Part, allocPart=allocPart)
-   endif
-
-   ! --- Grow tree if needed
-   if (p%VelocityMethod(iVel)==idVelocityTreePart) then
+   case (idVelocityTreePart)
+      ! --- Convert segments to particles
+      call SegmentsToPartWrap(Sgmt, nSeg, p%PartPerSegment(iVel), p%RegFunction, Part, allocPart=allocPart)
+      ! --- Grow particle tree
       call grow_tree_part(Tree, Part%nAct, Part%P, Part%Alpha, Part%RegFunction, Part%RegParam, 0)
-
-   elseif (p%VelocityMethod(iVel)==idVelocityTreeSeg) then
+   case (idVelocityTreeSeg)
+      ! --- Grow segment tree
       call grow_tree_segment(Tree, nSeg, Sgmt%Points, Sgmt%Connct(:,1:nSeg), Sgmt%Gamma(1:nSeg), p%RegFunction, Sgmt%Epsilon(1:nSeg), 0)
-   endif
+   end select
 
    ! --- Src
    Panl%p_Src => p%SrcPnl
@@ -1304,20 +1321,26 @@ subroutine InducedVelocitiesAll_Calc(CPs, nCPs, Uind, p, Sgmt, Part, Tree, Panl,
    ErrStat= ErrID_None
    ErrMsg =''
 
-   if (p%VelocityMethod(iVel)==idVelocityBasic) then
+   select case (p%VelocityMethod(iVel))
+   case (idVelocityBasic)
       call ui_seg( 1, nCPs, CPs, 1, Sgmt%nAct, Sgmt%Points, Sgmt%Connct, Sgmt%Gamma, Sgmt%RegFunction, Sgmt%Epsilon, Uind)
 
-   elseif (p%VelocityMethod(iVel)==idVelocityTreePart) then
+   case (idVelocityTreePart)
       ! Tree has already been grown with InducedVelocitiesAll_Init
       !call print_tree(Tree)
-      call ui_tree_part(Tree, nCPs, CPs, p%TreeBranchFactor(iVel), Tree%DistanceDirect, Uind, ErrStat, ErrMsg)
+      call ui_tree_part(Tree, nCPs, CPs, p%TreeBranchFactor(iVel), 0.0_ReKi, Uind, ErrStat, ErrMsg)
 
-   elseif (p%VelocityMethod(iVel)==idVelocityPart) then
+   case (idVelocityPart)
       call ui_part_nograd(nCPs, CPs, Part%nAct, Part%P, Part%Alpha, Part%RegFunction, Part%RegParam, Uind)
 
-   elseif (p%VelocityMethod(iVel)==idVelocityTreeSeg) then
-      call ui_tree_segment(Tree, CPs, nCPs, p%TreeBranchFactor(iVel), Tree%DistanceDirect, Uind, ErrStat, ErrMsg)
-   endif
+   case (idVelocityTreeSeg)
+      call ui_tree_segment(Tree, CPs, nCPs, p%TreeBranchFactor(iVel), 0.0_ReKi, Uind, ErrStat, ErrMsg)
+
+   case default
+      ErrStat = ErrID_Fatal
+      ErrMsg  = 'Velocity method not implemented'
+
+   end select
 
    ! --- Src Panels
    if (associated(Panl%p_Src)) then
@@ -1344,19 +1367,25 @@ subroutine InducedVelocitiesAll_End(p, Tree, Part, Panl, ErrStat, ErrMsg, deallo
    ErrStat= ErrID_None
    ErrMsg =''
 
-   if (p%VelocityMethod(iVel)==idVelocityBasic) then
+   select case (p%VelocityMethod(iVel))
+   case (idVelocityBasic)
       ! Nothing
 
-   elseif (p%VelocityMethod(iVel)==idVelocityTreePart) then
+   case (idVelocityTreePart)
       if (deallocPart) deallocate(Part%P, Part%Alpha, Part%RegParam)
       call cut_tree(Tree)
 
-   elseif (p%VelocityMethod(iVel)==idVelocityPart) then
+   case (idVelocityPart)
       if (deallocPart) deallocate(Part%P, Part%Alpha, Part%RegParam)
 
-   elseif (p%VelocityMethod(iVel)==idVelocityTreeSeg) then
+   case (idVelocityTreeSeg)
       call cut_tree(Tree) ! We do not deallocate segment
-   endif
+
+   case default
+      ErrStat = ErrID_Fatal
+      ErrMsg  = 'Velocity method not implemented'
+
+   end select
 
    ! Src Panels (we nullify only)
    nullify(Panl%p_Src)
@@ -1553,26 +1582,31 @@ subroutine LiftingLineInducedVelocities(p, x, InductionAtCP, iDepthStart, m, Err
 
       ! --- Compute velocity on LL
       ! TreeSeg is faster but introduce some noise, so we keep this open for the user to choose
-      if (p%VelocityMethod(iVel) == idVelocityBasic) then 
+      select case (p%VelocityMethod(iVel))
+      case (idVelocityBasic)
          call ui_seg( 1, nCPs, CPs, 1, nSeg, m%Sgmt%Points, m%Sgmt%Connct, m%Sgmt%Gamma, m%Sgmt%RegFunction, m%Sgmt%Epsilon, Uind)
 
-      else if (p%VelocityMethod(iVel) == idVelocityPart) then 
+      case (idVelocityPart)
          call SegmentsToPartWrap(m%Sgmt, nSeg, p%PartPerSegment(iVel), p%RegFunction, m%Part, allocPart=.false.)
          call ui_part_nograd(nCPs, CPs, m%Part%nAct, m%Part%P, m%Part%Alpha, m%Part%RegFunction, m%Part%RegParam, Uind)
          !deallocate(Part%P, Part%Alpha, Part%RegParam)
 
-      else if (p%VelocityMethod(iVel) == idVelocityTreeSeg) then 
+      case (idVelocityTreeSeg)
          call grow_tree_segment(Tree, nSeg, m%Sgmt%Points, m%Sgmt%Connct(:,1:nSeg), m%Sgmt%Gamma(1:nSeg), m%Sgmt%RegFunction, m%Sgmt%Epsilon(1:nSeg), 0)
          call ui_tree_segment(Tree, CPs, nCPs, p%TreeBranchFactor(iVel), DistanceDirect, Uind, ErrStat, ErrMsg)
          call cut_tree(Tree)
 
-      else if (p%VelocityMethod(iVel) == idVelocityTreePart) then 
+      case (idVelocityTreePart)
          call SegmentsToPartWrap(m%Sgmt, nSeg, p%PartPerSegment(iVel), p%RegFunction, m%Part, allocPart=.false.)
          call grow_tree_part(Tree, m%Part%nAct, m%Part%P, m%Part%Alpha, m%Part%RegFunction, m%Part%RegParam, 0)
          call ui_tree_part(Tree, nCPs, CPs, p%TreeBranchFactor(iVel), DistanceDirect, Uind, ErrStat, ErrMsg)
          !deallocate(Part%P, Part%Alpha, Part%RegParam)
          call cut_tree(Tree)
-      endif
+
+      case default
+         ErrStat = ErrID_Fatal
+         ErrMsg  = 'Velocity method not implemented'
+      end select
       ! --- Src Panel contribution
       if (p%SrcPnl%n>0) then
          call ui_quad_src_nn(CPs, m%SrcPnl%RHS, p%SrcPnl%xi, p%SrcPnl%eta, p%SrcPnl%Pcent, p%SrcPnl%R_g2p, Uind, nCPs, p%SrcPnl%n)
@@ -1793,15 +1827,15 @@ subroutine AlphaVrel_Generic(M_ag, Vstr_g,  Vind_g, Vwnd_g, KinVisc, Chord, Vrel
 end subroutine AlphaVrel_Generic
 
 
-!> Initialize / allocated main variables for source panels. 
+!> Initialize / allocated main variables for source panels.
 !! If an non empty input file is provided, the panels points and connectivity are read
 !! Otherwise, Points and IDs should be provided in "p"
-!! 
-!! Acknowledgements: 
+!!
+!! Acknowledgements:
 !!   The original implementation of the source panel method was funded by Accelerate Wind,
 !!   and implemented by E. Branlard.
 !!   For more acknowledgements, visit: https://openfast.readthedocs.io/en/main/source/acknowledgements.html
-!! 
+!!
 subroutine srcPnl_init(p, m, z, errStat, errMsg, filename)
    use VTK !, only: ReadVTK_PD_info, ReadVTK_PD_fields
    type(T_SrcPanlParam), intent(inout)        :: p
@@ -1900,7 +1934,7 @@ subroutine srcPnl_init(p, m, z, errStat, errMsg, filename)
 
       ! --- Compute influence matrix
       ! For now, panels don't move so we compute this only once, otherwise, put this in FVW_CalcConstrStateResidual
-      call srcPnl_build_mat(p, m%AI, m%UUI) 
+      call srcPnl_build_mat(p, m%AI, m%UUI)
 
       ! --- Factorization
       call linalg_factor(m%AI, m%IPIV, errStat2, errMsg2); if(Failed()) return
@@ -1918,27 +1952,27 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
    type(T_SrcPanlParam), intent(inout) :: Panl
    integer(IntKi)      , intent(out)   :: errStat !< Error status of the operation
    character(errMsgLen), intent(out)   :: errMsg  !< Error message if errStat /= ErrID_None
-   real(ReKi)                   :: alpha       !< 
-   real(ReKi)                   :: d1          !< 
-   real(ReKi)                   :: DLastRingTE !< 
-   real(ReKi)                   :: eta0        !< 
-   integer(IntKi), dimension(4) :: IDs         !< 
-   real(ReKi), dimension(3)     :: P1          !< 
-   real(ReKi), dimension(3)     :: P1e         !< 
-   real(ReKi), dimension(3)     :: P1es        !< 
-   real(ReKi), dimension(3)     :: P1p         !< 
-   real(ReKi), dimension(3)     :: P2          !< 
-   real(ReKi), dimension(3)     :: P2e         !< 
-   real(ReKi), dimension(3)     :: P2es        !< 
-   real(ReKi), dimension(3)     :: P2p         !< 
-   real(ReKi), dimension(3)     :: P3          !< 
-   real(ReKi), dimension(3)     :: P3e         !< 
-   real(ReKi), dimension(3)     :: P3es        !< 
-   real(ReKi), dimension(3)     :: P3p         !< 
-   real(ReKi), dimension(3)     :: P4          !< 
-   real(ReKi), dimension(3)     :: P4e         !< 
-   real(ReKi), dimension(3)     :: P4es        !< 
-   real(ReKi), dimension(3)     :: P4p         !< 
+   real(ReKi)                   :: alpha       !<
+   real(ReKi)                   :: d1          !<
+   real(ReKi)                   :: DLastRingTE !<
+   real(ReKi)                   :: eta0        !<
+   integer(IntKi), dimension(4) :: IDs         !<
+   real(ReKi), dimension(3)     :: P1          !<
+   real(ReKi), dimension(3)     :: P1e         !<
+   real(ReKi), dimension(3)     :: P1es        !<
+   real(ReKi), dimension(3)     :: P1p         !<
+   real(ReKi), dimension(3)     :: P2          !<
+   real(ReKi), dimension(3)     :: P2e         !<
+   real(ReKi), dimension(3)     :: P2es        !<
+   real(ReKi), dimension(3)     :: P2p         !<
+   real(ReKi), dimension(3)     :: P3          !<
+   real(ReKi), dimension(3)     :: P3e         !<
+   real(ReKi), dimension(3)     :: P3es        !<
+   real(ReKi), dimension(3)     :: P3p         !<
+   real(ReKi), dimension(3)     :: P4          !<
+   real(ReKi), dimension(3)     :: P4e         !<
+   real(ReKi), dimension(3)     :: P4es        !<
+   real(ReKi), dimension(3)     :: P4p         !<
    real(ReKi), dimension(3)     :: T1
    real(ReKi), dimension(3)     :: T2
    real(ReKi), dimension(3)     :: Ptmp        !< temp for computing norm of delta points
@@ -1947,7 +1981,7 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
    real(ReKi)                   :: norm_T1
    real(ReKi)                   :: norm_T2
    integer                      :: ip
-   real(ReKi)                   :: xi0         !< 
+   real(ReKi)                   :: xi0         !<
    integer(IntKi)               :: errStat2    !< temporary Error status
    character(ErrMsgLen)         :: errMsg2     !< temporary Error message
    errStat = ErrID_None
@@ -1970,7 +2004,7 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
    call AllocAry(Panl%eta   , 4,    Panl%n,'eta  ' ,errStat2,errMsg2); if(Failed())return
    call AllocAry(Panl%xi    , 4,    Panl%n,'xi   ' ,errStat2,errMsg2); if(Failed())return
    call AllocAry(Panl%Area  ,       Panl%n,'Area ' ,errStat2,errMsg2); if(Failed())return
-   
+
    do ip = 1, Panl%n
       IDs = Panl%IDs(:,ip)
       P1  = Panl%P(:,IDs(1))
@@ -1980,10 +2014,10 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
       Panl%Pmid(1:3,ip) = (P1+P2+P3+p4)/4 ! that's hess's barred coordinates
       T1 = P3-P1
       T2 = P4-P2
-      ! maximum diagonal 
+      ! maximum diagonal
       norm_T1  = sqrt(T1(1)**2+ T1(2)**2+ T1(3)**2)
       norm_T2  = sqrt(T2(1)**2+ T2(2)**2+ T2(3)**2)
-      ! flat panel coordinate system 
+      ! flat panel coordinate system
       Ptmp(1) = T2(2) * T1(3) - T2(3) * T1(2)
       Ptmp(2) = T2(3) * T1(1) - T2(1) * T1(3)
       Ptmp(3) = T2(1) * T1(2) - T2(2) * T1(1)
@@ -2001,22 +2035,22 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
       Panl%R_g2p(2, 1:3, ip) = T2
       Panl%R_g2p(3, 1:3, ip) = Panl%Normal(:,ip)
       Mat = Panl%R_g2p(:,:,ip)
-      ! Projection of the surface into a flat panel - Hess primed coordinates 
+      ! Projection of the surface into a flat panel - Hess primed coordinates
       d1  = dot_product(Panl%Normal(:,ip),Panl%Pmid(:,ip)-P1)
       P1p = P1+Panl%Normal(:,ip)*(-1)**(1-1)*d1
       P2p = P2+Panl%Normal(:,ip)*(-1)**(2-1)*d1
       P3p = P3+Panl%Normal(:,ip)*(-1)**(3-1)*d1
       P4p = P4+Panl%Normal(:,ip)*(-1)**(4-1)*d1
-      !Coordinates of flat panel points in panel coordinate system - Hess starred coordinates with greek letters 
-      ! the transformation is such that the zeta coordinate will always be zero 
+      !Coordinates of flat panel points in panel coordinate system - Hess starred coordinates with greek letters
+      ! the transformation is such that the zeta coordinate will always be zero
       P1es = matmul(Mat,(P1p-Panl%Pmid(:,ip)))
       P2es = matmul(Mat,(P2p-Panl%Pmid(:,ip)))
       P3es = matmul(Mat,(P3p-Panl%Pmid(:,ip)))
       P4es = matmul(Mat,(P4p-Panl%Pmid(:,ip)))
-      ! Coordinates of the centroid 
+      ! Coordinates of the centroid
       xi0  = 1._ReKi/3._ReKi*1.0_ReKi/(P2es(2)-P4es(2)) * (P4es(1)*(P1es(2)-P2es(2))+P2es(1)*(P4es(2)-P1es(2) ))
       eta0 = -1._ReKi/3._ReKi * P1es(2)
-      ! Coordinates based on centroid - Hess greek letters coordinates 
+      ! Coordinates based on centroid - Hess greek letters coordinates
       P1e = P1es-(/ xi0,eta0,0.0_ReKi /)
       P2e = P2es-(/ xi0,eta0,0.0_ReKi /)
       P3e = P3es-(/ xi0,eta0,0.0_ReKi /)
@@ -2025,7 +2059,7 @@ subroutine srcPnl_geometry(Panl, errStat, errMsg)
       Panl%eta(:,ip) = (/ P1e(2), P2e(2), P3e(2), P4e(2)/)
       ! Centroid in reference frame
       Panl%Pcent(:,ip) = Panl%Pmid(:,ip) + matmul( (/ xi0,eta0,0.0_ReKi /),Mat)
-      ! Area 
+      ! Area
       Panl%Area(ip) = 0.5_ReKi*(Panl%xi(3,ip)-Panl%xi(1,ip))*(Panl%eta(2,ip)-Panl%eta(4,ip))
    end do ! Loop on panels
 contains
@@ -2041,8 +2075,8 @@ subroutine srcPnl_build_mat(Panl, AI, UUI)
    real(ReKi), dimension(:,:),   intent(out) :: AI   !< (nCPs x nPanels) Self Induced Velocities matrix along normal
    real(ReKi), dimension(:,:,:), intent(out) :: UUI   !< (3 x nCPs x nPanels) Unit induced velocity
    ! Variables
-   real(ReKi), parameter    :: UnitIntensity=1.0_ReKi !< 
-   real(ReKi), dimension(3) :: Uind_tmp               !< 
+   real(ReKi), parameter    :: UnitIntensity=1.0_ReKi !<
+   real(ReKi), dimension(3) :: Uind_tmp               !<
    integer :: icp, ip !< loop variables
    if (OLAF_PROFILING) call tic('SrcPanel build matrix')
    !$OMP PARALLEL DEFAULT(shared)
@@ -2053,12 +2087,12 @@ subroutine srcPnl_build_mat(Panl, AI, UUI)
       ! ---- loop on all panls
       do ip = 1, Panl%n
          call ui_quad_src_11(Panl%Pcent(:,icp), UnitIntensity, Panl%xi(1:4,ip), Panl%eta(1:4,ip), Panl%Pcent(1:3,ip), Panl%R_g2p(1:3,1:3,ip), Uind_tmp)
-         ! AI= Vi . N 
+         ! AI= Vi . N
          AI(icp, ip) = dot_product(Uind_tmp, Panl%Normal(1:3,icp))
          UUI(:, icp, ip) = Uind_tmp
-      end do 
-   end do 
-   !$OMP END DO 
+      end do
+   end do
+   !$OMP END DO
    !$OMP END PARALLEL
    if (OLAF_PROFILING) call toc()
 end subroutine srcPnl_build_mat
@@ -2085,7 +2119,7 @@ subroutine srcPnl_ExtVelocities_OnPanels(u, p, x, m, errStat, errMsg)
    m%SrcPnl%Uext(1:3,:) = 0.0_ReKi ! Due to side effects of ui_ functions
    ! Convert Panels to segments, segments to particles, particles to tree
    call InducedVelocitiesAll_Init(p, x, m, m%Sgmt, m%Part, Tree, Panl, errStat, errMsg, allocPart=.false.)
-   ! We don't want the influence of panels so we nullify 
+   ! We don't want the influence of panels so we nullify
    nullify(Panl%p_Src); nullify(Panl%m_Src)
    call InducedVelocitiesAll_Calc(p%SrcPnl%Pcent(1:3,:), p%SrcPnl%n, m%SrcPnl%Uext, p, m%Sgmt, m%Part, Tree, Panl, errStat, errMsg)
    call InducedVelocitiesAll_End(p, Tree, m%Part, Panl, errStat, errMsg, deallocPart=.false.)
@@ -2145,7 +2179,7 @@ subroutine srcPnl_calcOutput(p, m, z, rho) !, errStat, errMsg
       ! Static    pressure  ps  = 1/2 rho Utot**2
       ! Reference pressure  qinf  = 1/2 rho Uwnd**2
       ! Pressure Coefficient Cp = ps-pinf/qinf (by convention)
-      ! Pressure force        F = (ps-p0) A e_n 
+      ! Pressure force        F = (ps-p0) A e_n
       if (Uwnd_norm2>0) then
          Cp = max( 1-(norm2(m%Utot(1:3,ip))**2)/Uwnd_norm2, -10._ReKi)  ! Bernoulli.
       else
@@ -2173,7 +2207,7 @@ subroutine linalg_factor(AA, IPIV, errStat, errMsg)
    n = size(AA,1)
    m = n
    call LAPACK_GETRF(m, n, AA, IPIV, errStat, errMsg)
-endsubroutine 
+endsubroutine
 
 subroutine linalg_solve(AFact, RHS, IPIV, errStat, errMsg)
    use NWTC_LAPACK, only : LAPACK_GETRS
@@ -2185,7 +2219,7 @@ subroutine linalg_solve(AFact, RHS, IPIV, errStat, errMsg)
    integer :: n
    n = size(AFact,1)
    call LAPACK_GETRS('N', n, AFact, IPIV, RHS, errStat, errMsg)
-end subroutine 
+end subroutine
 
 !> Solve A x = B
 subroutine linalg_solveWrap(AA, B, X, errStat, errMsg)

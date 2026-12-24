@@ -1,6 +1,7 @@
 !*********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 ! Copyright (C) 2016-2021  Envision Energy USA, LTD
 !
 !    This file is part of AeroDyn.
@@ -1412,7 +1413,7 @@ subroutine Init_RotInflow( p, RotInflow, errStat, ErrMsg )
       if (Failed()) return
       RotInflow%Blade(k)%InflowVel = 0.0_ReKi
 
-      if (p%MHK > 0) then
+      if (p%MHK /= MHK_None) then
          call AllocAry( RotInflow%Blade(k)%InflowAcc, 3_IntKi, p%NumBlNds, 'RotInflow%Blade(k)%InflowAcc', ErrStat2, ErrMsg2 )
          if (Failed()) return
          RotInflow%Blade(k)%InflowAcc = 0.0_ReKi
@@ -1422,7 +1423,7 @@ subroutine Init_RotInflow( p, RotInflow, errStat, ErrMsg )
    call AllocAry( RotInflow%Tower%InflowVel, 3_IntKi, p%NumTwrNds, 'RotInflow%Tower%InflowVel', ErrStat2, ErrMsg2 ) ! could be size zero
    if (Failed()) return
 
-   if (p%MHK > 0) then
+   if (p%MHK /= MHK_None) then
       call AllocAry( RotInflow%Tower%InflowAcc, 3_IntKi, p%NumTwrNds, 'RotInflow%Tower%InflowAcc', ErrStat2, ErrMsg2 ) ! could be size zero
       if (Failed()) return
    end if
@@ -1881,7 +1882,7 @@ subroutine AD_UpdateStates( t, n, u, utimes, p, x, xd, z, OtherState, m, errStat
       if (Failed()) return
 
       ! Calculate wind using uInterp
-      call AD_CalcWind(utimes(i),uInterp, p%FLowField, p, m, OtherState, m%Inflow(1), ErrStat2, ErrMsg2)
+      call AD_CalcWind(BEMT_utimes(i),uInterp, p%FLowField, p, m, OtherState, InflowInterp, ErrStat2, ErrMsg2)
       if (Failed()) return
 
       do iR = 1,size(p%rotors)
@@ -1976,18 +1977,27 @@ subroutine AD_CalcWind(t, u, FLowField, p, m, o, Inflow, ErrStat, ErrMsg)
    ! OLAF points
    if (allocated(o%WakeLocationPoints) .and. allocated(Inflow%InflowWakeVel)) then
       ! If rotor is MHK, add water depth to z coordinate
-      if (p%FVW%MHK > 0) then
+      if (p%FVW%MHK /= MHK_None) then
          PosOffset = [0.0_ReKi, 0.0_ReKi, p%FVW%WtrDpth]
       else
          PosOffset = 0.0_ReKi
       end if
 
-      call IfW_FlowField_GetVelAcc(FlowField, StartNode, t, &
-                                   o%WakeLocationPoints, &
-                                   Inflow%InflowWakeVel, &
-                                   NoAcc, ErrStat2, ErrMsg2, &
-                                   BoxExceedAllow=.true., PosOffset=PosOffset)
-      if(Failed()) return
+      if (p%FVW%MHK /= MHK_None .and. p%CompSeaSt) then ! MHK turbines with waves
+         call WaveField_GetWaveVelAcc_AD(p%WaveField, m%WaveField_m, &
+                                         StartNode, t, &
+                                         o%WakeLocationPoints, &
+                                         Inflow%InflowWakeVel, &
+                                         NoAcc, ErrStat2, ErrMsg2)
+         if(Failed()) return
+      else
+         call IfW_FlowField_GetVelAcc(FlowField, StartNode, t, &
+                                      o%WakeLocationPoints, &
+                                      Inflow%InflowWakeVel, &
+                                      NoAcc, ErrStat2, ErrMsg2, &
+                                      BoxExceedAllow=.true., PosOffset=PosOffset)
+         if(Failed()) return
+      end if
       StartNode = StartNode + size(o%WakeLocationPoints)
    end if
 
@@ -2022,7 +2032,7 @@ subroutine AD_CalcWind_Rotor(t, u, FlowField, p, p_AD, m, RotInflow, StartNode, 
    if (.not. associated(FlowField)) return  ! use the initial (or input) values for these inputs
 
    ! If rotor is MHK, add water depth to z coordinate
-   if (p%MHK > 0) then
+   if (p%MHK /= MHK_None) then
       PosOffset = [0.0_ReKi, 0.0_ReKi, p%WtrDpth]
    else
       PosOffset = 0.0_ReKi
@@ -2034,7 +2044,7 @@ subroutine AD_CalcWind_Rotor(t, u, FlowField, p, p_AD, m, RotInflow, StartNode, 
          call WaveField_GetWaveVelAcc_AD(p_AD%WaveField, m%WaveField_m, StartNode, t, &
             real(u%HubMotion%TranslationDisp + u%HubMotion%Position, ReKi), &
             RotInflow%InflowOnHub, NoAcc, ErrStat2, ErrMsg2)
-         if(Failed()) return 
+         if(Failed()) return
       else
          RotInflow%InflowOnHub = 0.0_ReKi
       end if
@@ -2085,7 +2095,7 @@ subroutine AD_CalcWind_Rotor(t, u, FlowField, p, p_AD, m, RotInflow, StartNode, 
          call IfW_FlowField_GetVelAcc(FlowField, StartNode, t, &
             real(u%HubMotion%TranslationDisp + u%HubMotion%Position, ReKi), &
             RotInflow%InflowOnHub, NoAcc, ErrStat2, ErrMsg2, PosOffset=PosOffset)
-         if(Failed()) return 
+         if(Failed()) return
       else
          RotInflow%InflowOnHub = 0.0_ReKi
       end if
@@ -2469,7 +2479,7 @@ subroutine RotCavtCrit(u, p, m, errStat, errMsg)
                SigmaCavitCrit = ( p%rotors(iR)%Patm + ( p%rotors(iR)%Gravity * ( abs( u%rotors(iR)%BladeMotion(j)%Position(3,i) + u%rotors(iR)%BladeMotion(j)%TranslationDisp(3,i) ) + p%rotors(iR)%MSL2SWL ) * p%rotors(iR)%airDens ) - p%rotors(iR)%Pvap ) / ( 0.5_ReKi * p%rotors(iR)%airDens * Vreltemp**2 )  ! Critical value of Sigma, cavitation occurs if local cavitation number is greater than this
                                                                         
                if ( ( SigmaCavitCrit < SigmaCavit ) .and. ( .not. ( m%rotors(iR)%CavitWarnSet(i,j) ) ) ) then     
-                  call WrScr( NewLine//'Cavitation occurred at blade '//trim(num2lstr(j))//' and node '//trim(num2lstr(i))//'.' )
+                  call WrScr( NewLine//'Cavitation occurred at rotor '//trim(num2lstr(iR))//', blade '//trim(num2lstr(j))//', and node '//trim(num2lstr(i))//'.' )
                   m%rotors(iR)%CavitWarnSet(i,j) = .true.
                end if 
                            
@@ -3208,7 +3218,7 @@ end subroutine SetDisturbedInflow
 !! Loop on blade nodes and computed a weighted sector average inflow at each node
 subroutine SetSectAvgInflow(t, p, p_AD, u, RotInflow, m, errStat, errMsg)
    real(DbKi),                   intent(in   )  :: t                      !< Current simulation time in seconds
-   type(RotParameterType),       intent(in   )  :: p                      !< AD parameters
+   type(RotParameterType),       intent(in   )  :: p                      !< Rotor parameters
    type(AD_ParameterType),       intent(in   )  :: p_AD                   !< AD parameters
    type(RotInputType),           intent(in   )  :: u                      !< AD Inputs at Time
    type(RotInflowType),          intent(in   )  :: RotInflow              !< Rotor inflow at Time
@@ -3227,6 +3237,7 @@ subroutine SetSectAvgInflow(t, p, p_AD, u, RotInflow, m, errStat, errMsg)
    real(ReKi)              :: e_t(3)      !< Polar unit vector perpendicular to rHA_perp ("e_theta")
    real(ReKi)              :: psi         !< Azimuthal offset in the current sector, runs from -psi_bwd to psi_fwd
    real(ReKi)              :: dpsi        !< Azimuthal increment
+   real(ReKi)              :: PosOffset(3)!< IfW position offset for MHK turbines
    real(ReKi), allocatable :: SectPos(:,:)!< Points used to define a given sector (for a given blade node A)
    real(ReKi), allocatable :: SectVel(:,:)!< Inflow velocity at a given sector (Undisturbed and then disturbed)
    real(ReKi), allocatable :: SectAcc(:,:)!< Inflow velocity at a given sector (Undisturbed and then disturbed)
@@ -3293,7 +3304,21 @@ subroutine SetSectAvgInflow(t, p, p_AD, u, RotInflow, m, errStat, errMsg)
 
          ! --- Inflow on sector points
          ! Undisturbed
-         call IfW_FlowField_GetVelAcc(p_AD%FlowField, 1, t, SectPos, SectVel, SectAcc, errStat=errStat2, errMsg=errMsg2); if(Failed()) return
+         if (p%MHK /= MHK_None .and. p_AD%CompSeaSt) then ! MHK turbines with waves
+            call WaveField_GetWaveVelAcc_AD(p_AD%WaveField, m%WaveField_m, 1_IntKi, t, &
+                                            SectPos, SectVel, SectAcc, ErrStat2, ErrMsg2)
+            if(Failed()) return
+         else
+            if (p%MHK /= MHK_None) then
+               PosOffset = [0.0_ReKi, 0.0_ReKi, p%WtrDpth]
+            else
+               PosOffset = 0.0_ReKi
+            end if
+            call IfW_FlowField_GetVelAcc(p_AD%FlowField, 1_IntKi, t, &
+                                         SectPos, SectVel, SectAcc, errStat=errStat2, errMsg=errMsg2, &
+                                         PosOffset=PosOffset); if(Failed()) return
+         end if
+
          ! --- Option 1 Disturbed inflow Before averaging - SectVel is modified in place
          !if (p%TwrPotent /= TwrPotent_none .or. p%TwrShadow /= TwrShadow_none) then
          !   call TwrInflArray(p, u, RotInflow, m, SectPos, SectVel, errStat2, errMsg2); if(Failed()) return
@@ -4517,7 +4542,7 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
       ! .............................
       ! check tower mesh data:
       ! .............................
-   if (InputFileData%TwrPotent /= TwrPotent_none .or. InputFileData%TwrShadow /= TwrShadow_none .or. InputFileData%TwrAero /= TwrAero_none .or. InitInp%MHK > 0) then
+   if (InputFileData%TwrPotent /= TwrPotent_none .or. InputFileData%TwrShadow /= TwrShadow_none .or. InputFileData%TwrAero /= TwrAero_none .or. InitInp%MHK /= MHK_None) then
       do iR = 1,size(NumBl)
          if (InputFileData%rotors(iR)%NumTwrNds <= 0) cycle !bjj: this could be removed since the loops here already take into account the number of tower nodes
       
@@ -5581,8 +5606,9 @@ SUBROUTINE TwrInflArray( p, u, RotInflow, m, Positions, Inflow, ErrStat, ErrMsg 
    ! these models are valid for only small tower deflections; check for potential division-by-zero errors:   
    call CheckTwrInfl( u, ErrStat2, ErrMsg2 ); call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName ); if (ErrStat >= AbortErrLev) return
 
+   ! FirstWarn_TowerStrike is firstprivate so each thread starts from the .false. set above (avoids reading uninitialized memory); ErrStat2/ErrMsg2 are private to avoid a data race
    !$OMP PARALLEL default(shared)
-   !$OMP do private(i,Pos,theta_tower_trans,W_tower,xbar,ybar,zbar,TwrCd,TwrTI,TwrClrnc,FirstWarn_TowerStrike,DisturbInflow,v) schedule(runtime)
+   !$OMP do private(i,Pos,theta_tower_trans,W_tower,xbar,ybar,zbar,TwrCd,TwrTI,TwrClrnc,DisturbInflow,v,ErrStat2,ErrMsg2) firstprivate(FirstWarn_TowerStrike) schedule(runtime)
    do i = 1, size(Positions,2)
       Pos=Positions(1:3,i)
          
@@ -6369,8 +6395,9 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CalcWind_Rotor(t, u, p_AD%FlowField, p, p_AD, m_AD, RotInflow, StartNode, ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
    
-   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables)
-   if (iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) then
+   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables).
+   ! Without a flow field (e.g., CompInflow=0), there is no wind to perturb, so these inputs have no effect.
+   if ((iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) .and. associated(p_AD%FlowField)) then
       ! Copy the flow field (Uniform type, which as minimal data)
       call IfW_FlowField_CopyFlowFieldType(p_AD%FlowField, FF_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
       FF_ptr => FF_perturb
@@ -6407,6 +6434,11 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CopyRotInputType(u, u_perturb, MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
    call AD_VarsPackInput(Vars, u, m%Jac%u)
 
+   ! Copy rotor inflow type for perturbation (used by both the dYdu and dXdu calculations)
+   if (present(dYdu) .or. (present(dXdu) .and. (Vars%Nx > 0))) then
+      call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+   end if
+
    ! Calculate the partial derivative of the output functions (Y) with respect to the inputs (u) here:
    if (present(dYdu)) then
       
@@ -6414,9 +6446,6 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
       if (.not. allocated(dYdu)) then
          call AllocAry(dYdu, Vars%Ny, Vars%Nu, 'dYdu', ErrStat2, ErrMsg2); if (Failed()) return
       end if
-
-      ! Copy rotor inflow type for perturbation
-      call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
    
       ! Loop through input variables
       do i = 1, size(Vars%u)
@@ -6539,6 +6568,9 @@ contains
       PerturbFF%Uniform%VelH = BaseFF%Uniform%VelH
       PerturbFF%Uniform%ShrV = BaseFF%Uniform%ShrV
       PerturbFF%PropagationDir = BaseFF%PropagationDir
+      PerturbFF%RotToWind = BaseFF%RotToWind
+      PerturbFF%RotFromWind = BaseFF%RotFromWind
+      PerturbFF%RotateWindBox = BaseFF%RotateWindBox
       select case (Var%DL%Num)
       case (AD_u_HWindSpeed) 
          PerturbFF%Uniform%VelH = BaseFF%Uniform%VelH + Var%Perturb*PerturbSign
@@ -6546,6 +6578,15 @@ contains
          PerturbFF%Uniform%ShrV = BaseFF%Uniform%ShrV + Var%Perturb*PerturbSign
       case (AD_u_PropagationDir) 
          PerturbFF%PropagationDir = BaseFF%PropagationDir + Var%Perturb*PerturbSign
+         PerturbFF%RotToWind(1,:) = [ &
+            cos(-PerturbFF%VFlowAngle)*cos(-PerturbFF%PropagationDir), &
+            cos(-PerturbFF%VFlowAngle)*sin(-PerturbFF%PropagationDir), -sin(-PerturbFF%VFlowAngle)]
+         PerturbFF%RotToWind(2,:) = [-sin(-PerturbFF%PropagationDir), cos(-PerturbFF%PropagationDir), 0.0_ReKi]
+         PerturbFF%RotToWind(3,:) = [ &
+            sin(-PerturbFF%VFlowAngle)*cos(-PerturbFF%PropagationDir), &
+            sin(-PerturbFF%VFlowAngle)*sin(-PerturbFF%PropagationDir), cos(-PerturbFF%VFlowAngle)]
+         PerturbFF%RotFromWind = transpose(PerturbFF%RotToWind)
+         PerturbFF%RotateWindBox = .true.
       end select
    end subroutine
    
@@ -7055,7 +7096,11 @@ subroutine AD_VarsPackExtInput(Vars, t, p, ValAry)
             ValAry(Var%iLoc(1)) = op%ShrV
          case (AD_u_PropagationDir)
             call CalcExtOP()
-            ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            if (associated(p%FlowField)) then
+               ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            else
+               ValAry(Var%iLoc(1)) = op%AngleH
+            end if
          end select
       end associate
    end do
@@ -7063,7 +7108,12 @@ contains
    subroutine CalcExtOP()
       if (.not. first) return
       first = .false.
-      if (p%FlowField%FieldType == Uniform_FieldType) then
+      ! No flow field (e.g., CompInflow=0): the extended inputs have no wind to describe, so report zero
+      if (.not. associated(p%FlowField)) then
+         op%VelH = 0.0_ReKi
+         op%ShrV = 0.0_ReKi
+         op%AngleH = 0.0_ReKi
+      else if (p%FlowField%FieldType == Uniform_FieldType) then
          if (P%FlowField%VelInterpCubic) then
             op = UniformField_InterpCubic(p%FlowField%Uniform, t)
          else

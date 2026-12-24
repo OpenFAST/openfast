@@ -3,7 +3,8 @@
 ! Framework. WAMITs_Types will be auto-generated based on a description of the variables for the module.
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2012-2015  National Renewable Energy Laboratory
+! Copyright (C) 2012-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of WAMIT.
 !
@@ -240,9 +241,9 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          ! Initialize data
          
       HighFreq    = 0.0
-      UnW1        = 31
-      UnW3        = 32
-      UnWh        = 33
+      UnW1        = -1
+      UnW3        = -1
+      UnWh        = -1
       LastInd     = 1
       LastInd2    = 0
       InfFreq     = .FALSE.    
@@ -399,6 +400,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
          ! Linear restoring from the hydrostatics problem:
 
+      CALL GetNewUnit( UnWh, ErrStat2, ErrMsg2 )
       CALL OpenFInpFile ( UnWh, TRIM(InitInp%WAMITFile)//'.hst', ErrStat2, ErrMsg2 ); IF (Failed()) RETURN  ! Open file.
       p%HdroSttc (:,:) = 0.0 ! Initialize to zero
 
@@ -412,8 +414,8 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          ! In case NBodyMod = 1, we now have WAMIT matrices which are potentially larger than 6x6, so we need to determine how the SttcDim multiplier matrix (a 6x6)
          !   should be applied to the larger WAMIT matrix.  
 
-            IF ( I > p%NDOF .or. J > p%NDOF ) THEN
-               CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.hst'//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
+            IF ( I < 1 .or. J < 1 .or. I > p%NDOF .or. J > p%NDOF ) THEN
+               CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.hst'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                CALL Cleanup()
                RETURN
             END IF
@@ -440,6 +442,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
       END DO ! End loop through all rows in the file
 
       CLOSE ( UnWh ) ! Close file.
+      UnWh = -1
 
          ! need to transform p%HdroSttc when PtfmRefztRot is nonzero per plan
       call TransformWAMITMatrices( p, InitInp%PtfmRefztRot, p%HdroSttc )
@@ -449,6 +452,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          ! Linear, frequency-dependent hydrodynamic added mass and damping from the
          !   radiation problem:
 
+      CALL GetNewUnit( UnW1, ErrStat2, ErrMsg2 )
       CALL OpenFInpFile ( UnW1, TRIM(InitInp%WAMITFile)//'.1', ErrStat2, ErrMsg2   )  ! Open file.
          CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)      
          IF ( ErrStat >= AbortErrLev )  THEN
@@ -587,7 +591,13 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          IF ( Sttus == 0 )  THEN ! .TRUE. when data is read in successfully
 
 
-            READ (Line,*)  TmpPer               ! Read in only the period from the WAMIT file
+            IF ( LEN_TRIM(Line) == 0 ) CYCLE    ! Skip blank lines (the list-directed reads of the first two passes skip them too)
+            READ (Line,*,IOSTAT=Sttus)  TmpPer  ! Read in only the period from the WAMIT file
+            IF ( Sttus /= 0 ) THEN
+               CALL SetErrStat( ErrID_Fatal, 'Error reading the period from WAMIT file "'//TRIM(InitInp%WAMITFile)//'.1".', ErrStat, ErrMsg, RoutineName)
+               CALL Cleanup()
+               RETURN
+            END IF
 
 
             IF ( FirstPass .OR. ( TmpPer /= PrvPer ) )  THEN   ! .TRUE. if we are on the first pass or if the period currently read in is different than the previous period read in; thus we found a new frequency in the WAMIT file!
@@ -599,7 +609,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                IF (     TmpPer <  0.0 )  THEN   ! Periods less than zero in WAMIT represent infinite period = zero frequency
                   HdroFreq (SortFreqInd(K)) = 0.0
                ELSEIF ( TmpPer == 0.0 )  THEN   ! Periods equal to  zero in WAMIT represent infinite frequency; a value slightly larger than HighFreq is returned to approximate infinity while still maintaining an effective interpolation later on.
-                  HdroFreq (SortFreqInd(K)) = HighFreq*OnePlusEps ! Set the infinite frequency to a value slightly larger than HighFreq
+                  HdroFreq (SortFreqInd(K)) = NEAREST( REAL(HighFreq,SiKi), 1.0_SiKi ) ! Set the infinite frequency to the next value larger than HighFreq in the precision of HdroFreq
                ELSE                             ! We must have positive, non-infinite frequency
                   HdroFreq (SortFreqInd(K)) = TwoPi/TmpPer  ! Convert the period in seconds to a frequency in rad/s and store them sorted from lowest to highest
                END IF
@@ -616,8 +626,8 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                   CALL Cleanup()
                   RETURN
                END IF
-               IF ( I > p%NDOF .or. J > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.1'//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
+               IF ( I < 1 .or. J < 1 .or. I > p%NDOF .or. J > p%NDOF ) THEN
+                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.1'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
@@ -643,8 +653,8 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                   CALL Cleanup()
                   RETURN
                END IF              
-               IF ( I > p%NDOF .or. J > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.1'//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
+               IF ( I < 1 .or. J < 1 .or. I > p%NDOF .or. J > p%NDOF ) THEN
+                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.1'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
@@ -679,6 +689,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
 
       CLOSE ( UnW1 ) ! Close file.
+      UnW1 = -1
 
          ! need to transform HdroAddMs and HdroDmpng when PtfmRefztRot is nonzero per plan
       do I = 1, NInpFreq
@@ -691,6 +702,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          !   excitation force per unit wave amplitude vector from the diffraction
          !   problem:
 
+      CALL GetNewUnit( UnW3, ErrStat2, ErrMsg2 )
       CALL OpenFInpFile ( UnW3, TRIM(InitInp%WAMITFile)//'.3', ErrStat2, ErrMsg2   )  ! Open file.
          CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)      
          IF ( ErrStat >= AbortErrLev )  THEN
@@ -715,7 +727,13 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          IF ( Sttus == 0 )  THEN ! .TRUE. when data is read in successfully
 
 
-            READ (Line,*)  TmpPer, TmpDir ! Read in only the period and direction from the WAMIT file !bjj why don't we check IOSTAT here, too????
+            IF ( LEN_TRIM(Line) == 0 ) CYCLE    ! Skip blank lines
+            READ (Line,*,IOSTAT=Sttus)  TmpPer, TmpDir ! Read in only the period and direction from the WAMIT file
+            IF ( Sttus /= 0 ) THEN
+               CALL SetErrStat( ErrID_Fatal, 'Error reading period and direction from WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3".', ErrStat, ErrMsg, RoutineName)
+               CALL Cleanup()
+               RETURN
+            END IF
 
 
             IF ( FirstPass                           )  THEN   ! .TRUE. if we are on the first pass
@@ -747,6 +765,12 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
       END DO ! End loop through all rows in the file
 
 
+      IF ( NInpWvDir == 0 )  THEN  ! No data lines were found
+         CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3" contains no data.', ErrStat, ErrMsg, RoutineName)
+         CALL Cleanup()
+         RETURN
+      END IF
+
       REWIND (UNIT=UnW3)   ! REWIND the file so we can read it in a second time.
 
 
@@ -775,6 +799,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          !   directions are the same for each frequency component:
 
       K         = 0        ! Initialize to zero
+      J         = 0        ! Initialize to zero (count of directions of the current frequency)
       PrvPer    = 0.0      ! Initialize to a don't care
       PrvDir    = 0.0      ! Initialize to a don't care
       FirstPass = .TRUE.   ! Initialize to .TRUE. for the first pass
@@ -787,6 +812,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          IF ( Sttus == 0 )  THEN ! .TRUE. when data is read in successfully
 
 
+            IF ( LEN_TRIM(Line) == 0 ) CYCLE    ! Skip blank lines
             READ (Line,*,IOSTAT=Sttus)  TmpPer, TmpDir ! Read in only the period and direction from the WAMIT file
                IF ( Sttus /= 0 )  THEN
                   CALL SetErrStat( ErrID_Fatal, 'Error reading period and direction from WAMIT file.', ErrStat, ErrMsg, RoutineName)
@@ -797,15 +823,27 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
             IF ( FirstPass .OR. ( TmpPer /= PrvPer ) )  THEN   ! .TRUE. if we are on the first pass or if the period    currently read in is different than the previous period    read in; thus we found a new period    in the WAMIT file!
 
+               IF ( .NOT. FirstPass .AND. J /= NInpWvDir ) THEN  ! The previous frequency had fewer directions than the first one
+                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                               ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
+                  CALL Cleanup()
+                  RETURN
+               END IF
                J         = 0           ! Reset the count of directions to zero
                K         = K + 1       ! This is current count of which frequency component we are on
                PrvPer    = TmpPer      ! Store the current period    as the previous period    for the next pass
                FirstFreq = FirstPass   ! Sorry, you can only loop through the first frequency once
                NewPer    = .TRUE.      ! Reset the new period flag
-
-               DO WHILE ( WAMITPer(K) <= 0.0 )  ! Periods less than or equal to zero in WAMIT represent infinite period = zero frequency and infinite frequency, respectively.  However, only the added mass is output by WAMIT at these limits.  The damping and wave excitation are left blank, so skip them!
+               DO WHILE ( K <= NInpFreq )  ! Periods less than or equal to zero in WAMIT represent infinite period = zero frequency and infinite frequency, respectively.  However, only the added mass is output by WAMIT at these limits.  The damping and wave excitation are left blank, so skip them!
+                  IF ( WAMITPer(K) > 0.0 ) EXIT
                   K = K + 1
                END DO
+               IF ( K > NInpFreq )  THEN
+                  CALL SetErrStat( ErrID_Fatal, ' "'//TRIM(InitInp%WAMITFile)//'.3" contains more frequency components than "'// &
+                               TRIM(InitInp%WAMITFile)//'.1". Both WAMIT output files must be generated from the same run.', ErrStat, ErrMsg, RoutineName)
+                  CALL Cleanup()
+                  RETURN
+               END IF
 
                IF ( TmpPer /= WAMITPer(K) )  THEN  ! Abort if the .3 and .1 files do not contain the same frequency components (not counting zero and infinity)
                   ErrMsg2  = ' Other than zero and infinite frequencies, "'   //TRIM(InitInp%WAMITFile)//'.3",' // &
@@ -826,6 +864,12 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                FirstPass = .FALSE.     ! Sorry, you can only have one first pass
                NewPer    = .FALSE.     ! Disable the new period flag
 
+               IF ( J > NInpWvDir )  THEN  ! A later frequency has more directions than the first one
+                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                               ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
+                  CALL Cleanup()
+                  RETURN
+               END IF
                IF ( FirstFreq )  THEN                    ! .TRUE. while we are still looping through all directions for the first frequency component
                   WAMITWvDir(J)   = TmpDir      ! Store the directions in the order they appear in the WAMIT file
 
@@ -860,6 +904,22 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
       END DO ! End loop through all rows in the file
 
+      IF ( J /= NInpWvDir ) THEN  ! The last frequency had fewer directions than the first one
+         CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                      ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
+         CALL Cleanup()
+         RETURN
+      END IF
+      DO I = K+1,NInpFreq
+         IF ( WAMITPer(I) > 0.0 ) THEN  ! A positive, finite frequency of the .1 file is missing from the .3 file
+            CALL SetErrStat( ErrID_Fatal, ' Other than zero and infinite frequencies, "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                         ' contains fewer frequency components than "'//TRIM(InitInp%WAMITFile)//'.1".'// &
+                         ' Both WAMIT output files must be generated from the same run.', ErrStat, ErrMsg, RoutineName)
+            CALL Cleanup()
+            RETURN
+         END IF
+      END DO
+
 if (p%ExctnMod == 1 ) then
       REWIND (UNIT=UnW3)   ! REWIND the file so we can read it in a third time.  (This is getting ridiculous!)
 
@@ -882,14 +942,15 @@ if (p%ExctnMod == 1 ) then
          IF ( Sttus == 0 )  THEN ! .TRUE. when data is read in successfully
 
 
+            IF ( LEN_TRIM(Line) == 0 ) CYCLE    ! Skip blank lines
             READ (Line,*,IOSTAT=Sttus)  TmpPer, TmpDir, I, TmpData1, TmpData2, TmpRe, TmpIm   ! Read in the period, direction, row index, and nondimensional data from the WAMIT file
                IF ( Sttus /= 0 )  THEN
                   CALL SetErrStat( ErrID_Fatal, 'Error reading period and direction, row index, and nondimensional data from the WAMIT file.', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
-               IF ( I > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3'//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
+               IF ( I < 1 .or. I > p%NDOF ) THEN
+                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
@@ -903,7 +964,8 @@ if (p%ExctnMod == 1 ) then
                FirstFreq    = FirstPass   ! Sorry, you can only loop through the first frequency once
                NewPer       = .TRUE.      ! Reset the new period flag
 
-               DO WHILE ( WAMITPer(K) <= 0.0 )  ! Periods less than or equal to zero in WAMIT represent infinite period = zero frequency and infinite frequency, respectively.  However, only the added mass is output by WAMIT at these limits.  The damping and wave excitation are left blank, so skip them!
+               DO WHILE ( K < NInpFreq )  ! Periods less than or equal to zero in WAMIT represent infinite period = zero frequency and infinite frequency, respectively.  However, only the added mass is output by WAMIT at these limits.  The damping and wave excitation are left blank, so skip them! (The second pass checked the frequencies.)
+                  IF ( WAMITPer(K) > 0.0 ) EXIT
                   K = K + 1
                END DO
 
@@ -946,6 +1008,7 @@ if (p%ExctnMod == 1 ) then
       END DO ! End loop through all rows in the file
 end if
       CLOSE ( UnW3 ) ! Close file.
+      UnW3 = -1
 
       ! For some reason, WAMIT computes the zero- and infinite- frequency limits for
       !   only the added mass.  Based on hydrodynamic theory, the damping is zero at
@@ -1022,6 +1085,8 @@ end if
                SS_Exctn_InitInp%NBody        = InitInp%NBody
                SS_Exctn_InitInp%PtfmRefztRot = InitInp%PtfmRefztRot 
                SS_Exctn_InitInp%ExctnDisp    = InitInp%ExctnDisp
+               SS_Exctn_InitInp%WvDirOffset  = InitInp%PtfmRefY*R2D
+               if ( p%NBodyMod == 2 ) SS_Exctn_InitInp%WvDirOffset = SS_Exctn_InitInp%WvDirOffset + InitInp%PtfmRefztRot(1)*R2D
                
 !TODO: Verify what happens within SS_Exctn when we have no waves. 
                SS_Exctn_InitInp%WaveField => p%WaveField
@@ -1077,6 +1142,9 @@ end if
                   MaxAllowedWvDir = HdroWvDir(NInpWvDir)+RotateZdegOffset+InitInp%PtfmRefY*R2D
                   ! For robustness, check every single incident wave direction
                   DO I = 0,InitInp%WaveField%NStepWave2
+                     ! Skip components with exactly zero amplitude: their direction is not meaningful (e.g., WaveMod=7 leaves the
+                     !   zero-frequency component and every frequency not listed in the wave-component file at WaveDirArr = 0)
+                     IF ( (InitInp%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (InitInp%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) CYCLE
                      IF (.NOT. GetAngleInRange(InitInp%WaveField%WaveDirArr(I),MinAllowedWvDir,MaxAllowedWvDir,unusedReal)) THEN
                         CALL SetErrStat( ErrID_Fatal,TRIM(InitInp%WAMITFile)//'.3 does not cover the wave heading of '//TRIM(Num2LStr(InitInp%WaveField%WaveDirArr(I)))//' deg (in the global frame).', &
                            ErrStat, ErrMsg, RoutineName)
@@ -1203,7 +1271,11 @@ end if
                         TmpCoord(2) = p%WaveField%WaveDirArr(I) - PRPHdg*R2D
                         dirInRange = GetAngleInRange(TmpCoord(2),HdroWvDir(1),HdroWvDir(NInpWvDir),tmpDir2); TmpCoord(2) = tmpDir2
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( (p%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (p%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) THEN
+                              TmpCoord(2) = HdroWvDir(1)   ! zero-amplitude component: any in-range heading gives the same (zero) force
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF (Failed()) RETURN
                         WaveExctnC(I,iHdg,J) = WaveExctnC(I,iHdg,J) * CMPLX(p%WaveField%WaveElevC0(1,I), p%WaveField%WaveElevC0(2,I))
@@ -1248,10 +1320,11 @@ end if
                   END IF
                   DO J = 0,p%WaveField%NStepWave
                      DO iBdy = 1,p%NBody
-                        call hiFrameTransform(h2i,PRPHdg,p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(6*(iBdy-1)+1):(6*(iBdy-1)+3)),tmpVec3,ErrStat2,ErrMsg2);  call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
-                        p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(6*(iBdy-1)+1):(6*(iBdy-1)+3)) = tmpVec3
-                        call hiFrameTransform(h2i,PRPHdg,p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(6*(iBdy-1)+4):(6*(iBdy-1)+6)),tmpVec3,ErrStat2,ErrMsg2);  call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
-                        p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(6*(iBdy-1)+4):(6*(iBdy-1)+6)) = tmpVec3
+                        iDOF = p%BDOFStrt(iBdy)-1_IntKi
+                        call hiFrameTransform(h2i,PRPHdg,p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(iDOF+1):(iDOF+3)),tmpVec3,ErrStat2,ErrMsg2);  call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
+                        p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(iDOF+1):(iDOF+3)) = tmpVec3
+                        call hiFrameTransform(h2i,PRPHdg,p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(iDOF+4):(iDOF+6)),tmpVec3,ErrStat2,ErrMsg2);  call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
+                        p%WaveExctnGrid(J,1_IntKi,1_IntKi,iHdg,(iDOF+4):(iDOF+6)) = tmpVec3
                      END DO
                   END DO
                END DO
@@ -1276,7 +1349,11 @@ end if
                         TmpCoord(2) = p%WaveField%WaveDirArr(I) - PRPHdg*R2D
                         dirInRange = GetAngleInRange(TmpCoord(2),HdroWvDir(1),HdroWvDir(NInpWvDir),tmpDir2); TmpCoord(2) = tmpDir2
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( (p%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (p%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) THEN
+                              TmpCoord(2) = HdroWvDir(1)   ! zero-amplitude component: any in-range heading gives the same (zero) force
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
                         CALL WAMIT_Interp2D_Cplx( TmpCoord, HdroExctn(:,:,J), HdroFreq, HdroWvDir, LastInd2, WaveExctnC(I,iHdg,J), ErrStat2, ErrMsg2 ); IF(FAILED()) RETURN
                         do iGrid = 1, p%ExctnGridParams%n(2)*p%ExctnGridParams%n(3)
@@ -1354,36 +1431,38 @@ end if
 
                SS_Exctn_InitInp%WaveField => p%WaveField
 
-               ! We have been passed a pointer to WaveElev0 for use by the State Space excitation module.
-               ! If the special case shown below is not used, then the state space model simply uses WaveElev0, as is.
-               ! however, if we are using the special case, then WaveElev0 will be modified.  This is okay, because no one else
-               ! is using WaveElev0 data
+               ! The state-space excitation file is for one wave direction relative to the body: subtract the reference yaw and,
+               ! for NBodyMod=2 (WAMIT data in the body frame), the body heading.
+               SS_Exctn_InitInp%WvDirOffset = InitInp%PtfmRefY*R2D
+               if ( p%NBodyMod == 2 ) SS_Exctn_InitInp%WvDirOffset = SS_Exctn_InitInp%WvDirOffset + InitInp%PtfmRefztRot(1)*R2D
+
+               ! With ExctnDisp=0 the state-space model is driven by the wave elevation at the origin (WaveField%WaveElev0). For
+               ! NBodyMod=2 the WAMIT data are relative to the body reference point, so an offset body needs the elevation at that
+               ! point. The offset rotates with the platform reference yaw (as in the excitation tables), so the phase uses the wave
+               ! direction relative to PtfmRefY. The shifted elevation is kept by this object only; WaveField%WaveElev0 is shared.
                if (p%ExctnDisp == 0 ) then
-                  if (allocated(SS_Exctn_InitInp%WaveField%WaveElev0)) then !NOTE THIS OVERWRITES THE WAVEFIELD WaveElev0 data
-               
-                     ! Handle special case when NBodyMod=2 and (PtfmRefxt /= 0 or PtfmRefyt /= 0)  : Need to phase shift the wave elevation data for the offset body
-                     if ( p%NBodyMod==2 .and. (InitInp%PtfmRefxt(1) /= 0 .or. InitInp%PtfmRefyt(1) /= 0) ) then
-                  
-                        ! Need to start with the DFT of the Wave Elevation data at the Platform reference point: InitInp%WaveElevC0
-               
-                        ! Now apply the phase shift in the frequency space
+                  if (allocated(p%WaveField%WaveElev0)) then
+                     if ( p%NBodyMod==2 .and. (.not. EqualRealNos(InitInp%PtfmRefxt(1), 0.0_ReKi) .or. .not. EqualRealNos(InitInp%PtfmRefyt(1), 0.0_ReKi)) ) then
+
+                        ALLOCATE ( tmpComplexArr(0:p%WaveField%NStepWave2), SS_Exctn_InitInp%WaveElev0(0:p%WaveField%NStepWave), STAT=ErrStat2 )
+                        IF ( ErrStat2 /= 0 )  THEN
+                           CALL SetErrStat( ErrID_Fatal, 'Error allocating memory for the body wave elevation.', ErrStat, ErrMsg, RoutineName)
+                           CALL Cleanup()
+                           RETURN
+                        END IF
 
                         do I = 0,p%WaveField%NStepWave2  ! Loop through the positive frequency components (including zero) of the discrete Fourier transform
-
-                           ! Compute the phase shift of this component, Fxy = exp(-j * k(w) * ( X*cos(Beta(w)) + Y*sin(Beta(w)) ):
-                           Omega = I*p%WaveField%WaveDOmega 
-                           WaveNmbr   = WaveNumber ( Omega, InitInp%Gravity, p%WaveField%EffWtrDpth )
-                           tmpAngle   = WaveNmbr * ( InitInp%PtfmRefxt(1)*cos(p%WaveField%WaveDirArr(I)*D2R) + InitInp%PtfmRefyt(1)*sin(p%WaveField%WaveDirArr(I)*D2R) )
-                           TmpRe =  cos(tmpAngle)
-                           TmpIm = -sin(tmpAngle)
-                           Fxy   = CMPLX( TmpRe, TmpIm )
-
-                           ! Apply phase shift
-                           tmpComplexArr(I) = Fxy*CMPLX(p%WaveField%WaveElevC0(1,I), p%WaveField%WaveElevC0(2,I))
-                        end do  
-                     
-                        ! Compute the inverse discrete Fourier transforms to find the time-domain
-                        !   representations of the wave kinematics without stretching:
+                           ! Phase shift of this component, Fxy = exp(-j * k(w) * ( X*cos(Beta(w)-PtfmRefY) + Y*sin(Beta(w)-PtfmRefY) ):
+                           Omega    = I*p%WaveField%WaveDOmega
+                           WaveNmbr = WaveNumber ( Omega, InitInp%Gravity, p%WaveField%EffWtrDpth )
+                           tmpAngle = WaveNmbr * ( InitInp%PtfmRefxt(1)*cos(p%WaveField%WaveDirArr(I)*D2R - InitInp%PtfmRefY) &
+                                                 + InitInp%PtfmRefyt(1)*sin(p%WaveField%WaveDirArr(I)*D2R - InitInp%PtfmRefY) )
+                           Fxy      = CMPLX( cos(tmpAngle), -sin(tmpAngle), SiKi )
+                           tmpComplexArr(I) = Fxy*CMPLX(p%WaveField%WaveElevC0(1,I), p%WaveField%WaveElevC0(2,I), SiKi)
+                        end do
+                        ! The zero and Nyquist components must stay real for the real inverse FFT
+                        tmpComplexArr(0)                       = CMPLX( REAL(tmpComplexArr(0)), 0.0_SiKi, SiKi )
+                        tmpComplexArr(p%WaveField%NStepWave2)  = CMPLX( REAL(tmpComplexArr(p%WaveField%NStepWave2)), 0.0_SiKi, SiKi )
 
                         CALL InitFFT ( p%WaveField%NStepWave, FFT_Data, .TRUE., ErrStat2 )
                         CALL SetErrStat(ErrStat2,'Error occurred while initializing the FFT.',ErrStat,ErrMsg,RoutineName)
@@ -1391,31 +1470,31 @@ end if
                            CALL CleanUp()
                            RETURN
                         END IF
-      
-                           ! We'll need the following for wave stretching once we implement it.
-                        ! NOTE THIS IS OVERWRITING THE WAVEFIELD WaveElev0 PARAMETER DATA
-                        CALL ApplyFFT_cx (  SS_Exctn_InitInp%WaveField%WaveElev0(0:p%WaveField%NStepWave-1),  tmpComplexArr(:  ), FFT_Data, ErrStat2 )
-                        CALL SetErrStat(ErrStat2,'Error occurred while applying the FFT to WaveElev0.',ErrStat,ErrMsg,RoutineName)
+
+                        CALL ApplyFFT_cx ( SS_Exctn_InitInp%WaveElev0(0:p%WaveField%NStepWave-1), tmpComplexArr(:), FFT_Data, ErrStat2 )
+                        CALL SetErrStat(ErrStat2,'Error occurred while applying the FFT to the body wave elevation.',ErrStat,ErrMsg,RoutineName)
                         IF ( ErrStat >= AbortErrLev ) THEN
                            CALL CleanUp()
                            RETURN
                         END IF
-                  
+                        SS_Exctn_InitInp%WaveElev0(p%WaveField%NStepWave) = SS_Exctn_InitInp%WaveElev0(0)   ! periodic
+
                         CALL ExitFFT(FFT_Data, ErrStat2)
-                           CALL SetErrStat( ErrStat2, 'Error in call to ExitFFT.', ErrStat, ErrMsg, RoutineName)
-                           IF ( ErrStat >= AbortErrLev) THEN
-                              CALL Cleanup()
-                              RETURN
-                           END IF
-                     
-                     end if 
+                        CALL SetErrStat( ErrStat2, 'Error in call to ExitFFT.', ErrStat, ErrMsg, RoutineName)
+                        IF ( ErrStat >= AbortErrLev) THEN
+                           CALL Cleanup()
+                           RETURN
+                        END IF
+                        DEALLOCATE(tmpComplexArr)
+
+                     end if
                   else
-                     !TODO: Error message because we need WaveElev0 for ExctnDisp=0
-                     call SetErrStat( ErrID_Severe, 'SS Excitation does not contain WaveElev0 data.', ErrStat, ErrMsg, RoutineName )
+                     call SetErrStat( ErrID_Fatal, 'State-space wave excitation with ExctnDisp=0 needs the wave elevation WaveElev0, which is not available.', ErrStat, ErrMsg, RoutineName )
+                     CALL Cleanup()
+                     RETURN
                   end if
                end if
-      
-               
+
                call SS_Exc_Init(SS_Exctn_InitInp, m%SS_Exctn_u, p%SS_Exctn, x%SS_Exctn, xd%SS_Exctn, z%SS_Exctn, OtherState%SS_Exctn, &
                                       m%SS_Exctn_y, m%SS_Exctn, Interval_Sub, SS_Exctn_InitOut, ErrStat2, ErrMsg2)
                   if (Failed()) return
@@ -1616,7 +1695,15 @@ CONTAINS
       IF ( ALLOCATED( WAMITWvDir  ) ) DEALLOCATE(WAMITWvDir  )
       IF ( ALLOCATED( SortFreqInd ) ) DEALLOCATE(SortFreqInd )
       IF ( ALLOCATED( SortWvDirInd) ) DEALLOCATE(SortWvDirInd)
-   
+      IF ( ALLOCATED( tmpComplexArr) ) DEALLOCATE(tmpComplexArr)
+
+      ! close any WAMIT file left open by an error return
+      IF ( UnWh > 0 ) CLOSE ( UnWh )
+      IF ( UnW1 > 0 ) CLOSE ( UnW1 )
+      IF ( UnW3 > 0 ) CLOSE ( UnW3 )
+      UnWh = -1
+      UnW1 = -1
+      UnW3 = -1
    
    END SUBROUTINE Cleanup
             
@@ -1711,9 +1798,11 @@ SUBROUTINE WAMIT_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherState
 
       integer(IntKi)                                    :: indxStart, indxEnd                   ! Starting and ending indices for the iBody_th sub vector in an NBody long vector
 
-!      INTEGER(IntKi)                                    :: ErrStat2        ! Error status of the operation (secondary error)
-!      CHARACTER(ErrMsgLen)                              :: ErrMsg2         ! Error message if ErrStat2 /= ErrID_None
+      INTEGER(IntKi)                                    :: ErrStat2        ! Error status of the operation (secondary error)
+      CHARACTER(ErrMsgLen)                              :: ErrMsg2         ! Error message if ErrStat2 /= ErrID_None
+      CHARACTER(*), PARAMETER                           :: RoutineName = 'WAMIT_UpdateStates'
       REAL(ReKi)                                        :: bodyPosition(2)
+      REAL(ReKi)                                        :: refBodyPosition(3)
       REAL(ReKi)                                        :: tmpVec6(6)      
 
           ! Create dummy variables required by framework but which are not used by the module
@@ -1737,24 +1826,24 @@ SUBROUTINE WAMIT_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherState
          
             ! Allocate array of Conv_Rdtn inputs
         
-         ALLOCATE( Conv_Rdtn_u(nTime), STAT = ErrStat )
-         IF (ErrStat /=0) THEN
-            ErrMsg = ' Failed to allocate array Conv_Rdtn_u.'
+         ALLOCATE( Conv_Rdtn_u(nTime), STAT = ErrStat2 )
+         IF (ErrStat2 /=0) THEN
+            CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array Conv_Rdtn_u.', ErrStat, ErrMsg, RoutineName )
             RETURN
          END IF
          
          DO I=1,nTime
-            ALLOCATE( Conv_Rdtn_u(I)%Velocity(size(m%Conv_Rdtn_u%Velocity)), STAT = ErrStat  )
-            IF (ErrStat /=0) THEN
-               ErrMsg = ' Failed to allocate array Conv_Rdtn_u(I)%Velocity.'
+            ALLOCATE( Conv_Rdtn_u(I)%Velocity(size(m%Conv_Rdtn_u%Velocity)), STAT = ErrStat2  )
+            IF (ErrStat2 /=0) THEN
+               CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array Conv_Rdtn_u(I)%Velocity.', ErrStat, ErrMsg, RoutineName )
                RETURN
             END IF
             AddDOFCntr = 0_IntKi
             do iBody=1,p%NBody
                indxStart = p%BDOFStrt(iBody)
                indxEnd   = indxStart+5
-               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat, ErrMsg)
-               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat, ErrMsg)
+               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat2, ErrMsg2)
+               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat2, ErrMsg2)
                Conv_Rdtn_u(I)%Velocity(indxStart:indxEnd) = tmpVec6
                if ( p%NAddDOF(iBody) > 0_IntKi ) then
                   indxStart = p%BDOFStrt(iBody)+6
@@ -1766,46 +1855,57 @@ SUBROUTINE WAMIT_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherState
          END DO
 
          CALL Conv_Rdtn_UpdateStates( t, n, Conv_Rdtn_u, InputTimes, p%Conv_Rdtn, x%Conv_Rdtn, xd%Conv_Rdtn, &
-                                      z%Conv_Rdtn, OtherState%Conv_Rdtn, m%Conv_Rdtn, ErrStat, ErrMsg )
+                                      z%Conv_Rdtn, OtherState%Conv_Rdtn, m%Conv_Rdtn, ErrStat2, ErrMsg2 )
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
 
          DEALLOCATE(Conv_Rdtn_u)
+         IF ( ErrStat >= AbortErrLev ) RETURN
 
       ELSE IF ( p%RdtnMod == 2 )  THEN       ! Update the state-space radiation memory effect sub-module's state      
           
            ! Allocate array of SS_Rdtn inputs
         
-         ALLOCATE( SS_Rdtn_u(nTime), STAT = ErrStat )
-         IF (ErrStat /=0) THEN
-            ErrMsg = ' Failed to allocate array SS_Rdtn_u.'
+         ALLOCATE( SS_Rdtn_u(nTime), STAT = ErrStat2 )
+         IF (ErrStat2 /=0) THEN
+            CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array SS_Rdtn_u.', ErrStat, ErrMsg, RoutineName )
             RETURN
          END IF
          
          DO I=1,nTime
-            ALLOCATE( SS_Rdtn_u(I)%dq(size(m%SS_Rdtn_u%dq)), STAT = ErrStat  )
-            IF (ErrStat /=0) THEN
-               ErrMsg = ' Failed to allocate array SS_Rdtn_u(I)%dq.'
+            ALLOCATE( SS_Rdtn_u(I)%dq(size(m%SS_Rdtn_u%dq)), STAT = ErrStat2  )
+            IF (ErrStat2 /=0) THEN
+               CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array SS_Rdtn_u(I)%dq.', ErrStat, ErrMsg, RoutineName )
                RETURN
             END IF
             do iBody=1,p%NBody
                indxStart = (iBody-1)*6+1
-               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat, ErrMsg)
-               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat, ErrMsg)
+               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat2, ErrMsg2)
+               call hiFrameTransform( i2h, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat2, ErrMsg2)
                SS_Rdtn_u(I)%dq(indxStart:indxStart+5)   = tmpVec6
             end do
          END DO
          
-         CALL SS_Rad_UpdateStates( t, n, SS_Rdtn_u, InputTimes, p%SS_Rdtn, x%SS_Rdtn, xd%SS_Rdtn, z%SS_Rdtn, OtherState%SS_Rdtn, m%SS_Rdtn, ErrStat, ErrMsg )
+         CALL SS_Rad_UpdateStates( t, n, SS_Rdtn_u, InputTimes, p%SS_Rdtn, x%SS_Rdtn, xd%SS_Rdtn, z%SS_Rdtn, OtherState%SS_Rdtn, m%SS_Rdtn, ErrStat2, ErrMsg2 )
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
          
          DEALLOCATE(SS_Rdtn_u)
+         IF ( ErrStat >= AbortErrLev ) RETURN
          
       END IF
       
       IF ( (p%ExctnMod>0).AND.(p%ExctnDisp==2) ) THEN
-         ! Interpolate WAMIT input at time t+dt
-         CALL WAMIT_CopyInput(Inputs(1), WAMIT_u_t, MESH_NEWCOPY, ErrStat, ErrMsg)
-         CALL WAMIT_Input_ExtrapInterp(Inputs, InputTimes, WAMIT_u_t, t+p%dt, ErrStat, ErrMsg)
+         ! Advance the low-pass filter of the body positions with the input at time t. WAMIT_CalcOutput applies one more
+         ! filter step with its current input (the same convention as the PtfmRefY and PtfmRefXY filters in HydroDyn).
+         CALL WAMIT_CopyInput(Inputs(1), WAMIT_u_t, MESH_NEWCOPY, ErrStat2, ErrMsg2)
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+         CALL WAMIT_Input_ExtrapInterp(Inputs, InputTimes, WAMIT_u_t, t, ErrStat2, ErrMsg2)
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+         IF ( ErrStat >= AbortErrLev ) THEN
+            CALL WAMIT_DestroyInput( WAMIT_u_t, ErrStat2, ErrMsg2)
+            RETURN
+         END IF
          DO iBody = 1,p%NBody
-            ! Current unfiltered body position at time t+dt
+            ! Current unfiltered body position at time t
             bodyPosition(1) = WAMIT_u_t%Mesh%TranslationDisp(1,iBody)
             bodyPosition(2) = WAMIT_u_t%Mesh%TranslationDisp(2,iBody)
             ! Filtered body position
@@ -1814,57 +1914,47 @@ SUBROUTINE WAMIT_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherState
             xd%BdyPosFilt(1,iBody,1) = p%ExctnFiltConst * xd%BdyPosFilt(1,iBody,1) + (1.0_ReKi - p%ExctnFiltConst) * bodyPosition(1)
             xd%BdyPosFilt(2,iBody,1) = p%ExctnFiltConst * xd%BdyPosFilt(2,iBody,1) + (1.0_ReKi - p%ExctnFiltConst) * bodyPosition(2)  
          END DO
-         CALL WAMIT_DestroyInput( WAMIT_u_t, ErrStat, ErrMsg)
+         CALL WAMIT_DestroyInput( WAMIT_u_t, ErrStat2, ErrMsg2)
       END IF
       IF ( p%ExctnMod == 2 )  THEN       ! Update the state-space wave excitation sub-module's states      
           
            ! Allocate array of dummy SS_Excitation inputs for the framework
         
-         allocate( SS_Exctn_u(nTime), STAT = ErrStat )
-         if (ErrStat /=0) then
-            ErrMsg = ' Failed to allocate array SS_Exctn_u.'
+         allocate( SS_Exctn_u(nTime), STAT = ErrStat2 )
+         if (ErrStat2 /=0) then
+            CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array SS_Exctn_u.', ErrStat, ErrMsg, RoutineName )
             return
          end if
-         if (p%ExctnDisp == 1) then ! Use unfiltered position
+         ! Position at which the wave elevation is taken. NBodyMod=2: the actual body position, because the WAMIT data are
+         ! relative to the body reference point. NBodyMod=1 or 3: the WAMIT data already contain the phase of the body offset,
+         ! so the position is the displacement from the reference position, which has rotated with the reference yaw PtfmRefY
+         ! (as for the excitation tables in WAMIT_CalcOutput).
+         if (p%ExctnDisp == 1 .or. p%ExctnDisp == 2) then
             DO I=1,nTime
-               ALLOCATE( SS_Exctn_u(I)%PtfmPos(3,p%NBody), STAT = ErrStat  )
-               IF (ErrStat /=0) THEN
-                  ErrMsg = ' Failed to allocate array SS_Exctn_u(I)%PtfmPos.'
+               ALLOCATE( SS_Exctn_u(I)%PtfmPos(3,p%NBody), STAT = ErrStat2  )
+               IF (ErrStat2 /=0) THEN
+                  CALL SetErrStat( ErrID_Fatal, 'Failed to allocate array SS_Exctn_u(I)%PtfmPos.', ErrStat, ErrMsg, RoutineName )
                   RETURN
                END IF
-               if (p%NBodyMod == 2) then
-                  do iBody=1,p%NBody                  
-                     SS_Exctn_u(I)%PtfmPos(:,iBody)   = Inputs(I)%Mesh%TranslationDisp(:,iBody) + Inputs(I)%Mesh%Position(:,iBody)
-                  end do
-               else
-                  do iBody=1,p%NBody                  
-                     SS_Exctn_u(I)%PtfmPos(:,iBody)   = Inputs(I)%Mesh%TranslationDisp(:,iBody)
-                  end do
-               end if
-               
+               SS_Exctn_u(I)%PtfmPos = 0.0_ReKi
+               do iBody=1,p%NBody
+                  if (p%ExctnDisp == 1) then ! Use unfiltered position
+                     SS_Exctn_u(I)%PtfmPos(1:2,iBody) = Inputs(I)%Mesh%TranslationDisp(1:2,iBody)
+                  else                       ! Use filtered position (only need x and y coordinates)
+                     SS_Exctn_u(I)%PtfmPos(1:2,iBody) = xd%BdyPosFilt(:,iBody,I)
+                  end if
+                  if (p%NBodyMod == 2) then
+                     SS_Exctn_u(I)%PtfmPos(1:2,iBody) = SS_Exctn_u(I)%PtfmPos(1:2,iBody) + Inputs(I)%Mesh%Position(1:2,iBody)
+                  else
+                     call hiFrameTransform( h2i, Inputs(I)%PtfmRefY, Inputs(I)%Mesh%Position(1:3,iBody), refBodyPosition, ErrStat2, ErrMsg2 )
+                     SS_Exctn_u(I)%PtfmPos(1:2,iBody) = SS_Exctn_u(I)%PtfmPos(1:2,iBody) - ( refBodyPosition(1:2) - Inputs(I)%Mesh%Position(1:2,iBody) )
+                  end if
+               end do
             END DO
-         else if (p%ExctnDisp == 2) then ! Use filtered position (only need x and y coordinates)       
-            DO I=1,nTime
-               ALLOCATE( SS_Exctn_u(I)%PtfmPos(3,p%NBody), STAT = ErrStat  )
-               IF (ErrStat /=0) THEN
-                  ErrMsg = ' Failed to allocate array SS_Exctn_u(I)%PtfmPos.'
-                  RETURN
-               END IF
-               if (p%NBodyMod == 2) then
-                  do iBody=1,p%NBody                  
-                     SS_Exctn_u(I)%PtfmPos(1:2,iBody)   = xd%BdyPosFilt(:,iBody,I) + Inputs(I)%Mesh%Position(1:2,iBody)
-                  end do
-               else
-                  do iBody=1,p%NBody                  
-                     SS_Exctn_u(I)%PtfmPos(1:2,iBody)   = xd%BdyPosFilt(:,iBody,I)
-                  end do
-               end if
-               
-            END DO
-
          end if
          
-         call SS_Exc_UpdateStates( t, n, SS_Exctn_u, InputTimes, p%SS_Exctn, x%SS_Exctn, xd%SS_Exctn, z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn, ErrStat, ErrMsg )
+         call SS_Exc_UpdateStates( t, n, SS_Exctn_u, InputTimes, p%SS_Exctn, x%SS_Exctn, xd%SS_Exctn, z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn, ErrStat2, ErrMsg2 )
+            CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
          
          deallocate(SS_Exctn_u)
          
@@ -1906,11 +1996,7 @@ SUBROUTINE WAMIT_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat, Er
         ! Error handling
       CHARACTER(1024)                      :: ErrMsg2                                 ! Temporary error message for calls
       INTEGER(IntKi)                       :: ErrStat2                                ! Temporary error status for calls
-      CHARACTER(*),    PARAMETER           :: RoutineName = 'WAMIT_Init'
-
-      LOGICAL,    SAVE                     :: FrstWarn_LrgR = .TRUE.
-      LOGICAL,    SAVE                     :: FrstWarn_LrgP = .TRUE.
-      LOGICAL,    SAVE                     :: FrstWarn_LrgY = .TRUE.
+      CHARACTER(*),    PARAMETER           :: RoutineName = 'WAMIT_CalcOutput'
 
          ! Initialize ErrStat
          
@@ -1979,6 +2065,14 @@ SUBROUTINE WAMIT_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat, Er
                                 z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn_y, m%SS_Exctn, ErrStat2, ErrMsg2 )
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
          m%F_Waves1  (:) = m%SS_Exctn_y%y
+            ! The state-space model gives the loads in the frame of the platform reference yaw; rotate them to the global frame
+         do iBody = 1, p%NBody
+            indxStart = (iBody-1)*6
+            call hiFrameTransform( h2i, u%PtfmRefY, m%F_Waves1(indxStart+1:indxStart+3), tmpVec3, ErrStat2, ErrMsg2 )
+            m%F_Waves1(indxStart+1:indxStart+3) = tmpVec3
+            call hiFrameTransform( h2i, u%PtfmRefY, m%F_Waves1(indxStart+4:indxStart+6), tmpVec3, ErrStat2, ErrMsg2 )
+            m%F_Waves1(indxStart+4:indxStart+6) = tmpVec3
+         end do
          
       end if
       
@@ -1989,23 +2083,23 @@ SUBROUTINE WAMIT_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat, Er
          ! rotdisp   = GetRotAngs ( u%PtfmRefY, u%Mesh%Orientation(:,:,iBody), ErrStat, ErrMsg )
          ! rotdisp(3) = rotdisp(3) - u%PtfmRefY ! Remove the large yaw offset
          rotdisp    = EulerExtractZYX ( u%Mesh%Orientation(:,:,iBody) )
-         IF ( (ABS(rotdisp(1)) > LrgAngle) .AND. FrstWarn_LrgR ) THEN
+         IF ( (ABS(rotdisp(1)) > LrgAngle) .AND. m%FrstWarn_LrgR ) THEN
             ErrStat2 = ErrID_Severe
             ErrMsg2  = 'Roll angle of a potential-flow body violated the small angle assumption. The solution might be inaccurate. Simulation continuing, but future warnings will be suppressed.'
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-            FrstWarn_LrgR = .FALSE.
+            m%FrstWarn_LrgR = .FALSE.
          END IF
-         IF ( (ABS(rotdisp(2)) > LrgAngle) .AND. FrstWarn_LrgP ) THEN
+         IF ( (ABS(rotdisp(2)) > LrgAngle) .AND. m%FrstWarn_LrgP ) THEN
             ErrStat2 = ErrID_Severe
             ErrMsg2  = 'Pitch angle of a potential-flow body violated the small angle assumption. The solution might be inaccurate. Simulation continuing, but future warnings will be suppressed.'
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-            FrstWarn_LrgP = .FALSE.
+            m%FrstWarn_LrgP = .FALSE.
          END IF
-         IF ( (ABS( WrapToPi(rotDisp(3)-u%PtfmRefY) ) > LrgAngle) .AND. FrstWarn_LrgY ) THEN
+         IF ( (ABS( WrapToPi(rotDisp(3)-u%PtfmRefY) ) > LrgAngle) .AND. m%FrstWarn_LrgY ) THEN
             ErrStat2 = ErrID_Severe
             ErrMsg2  = 'Yaw angle of a potential-flow body relative to the reference yaw position (PtfmRefY) violated the small angle assumption. The solution might be inaccurate. Consider using PtfmYMod=1 and adjust PtfmYCutoff. Simulation continuing, but future warnings will be suppressed.'
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-            FrstWarn_LrgY = .FALSE.
+            m%FrstWarn_LrgY = .FALSE.
          END IF
 
          indxStart = p%BDOFStrt(iBody)
@@ -2169,6 +2263,9 @@ SUBROUTINE WAMIT_CalcContStateDeriv( Time, u, p, x, xd, z, OtherState, m, dxdt, 
       integer(IntKi)                                    :: indxStart            ! Starting and ending indices for the iBody_th sub vector in an NBody long vector
       real(SiKi)                                        :: waveElev0(p%NBody)   
       real(ReKi)                                        :: tmpVec6(6)
+      integer(IntKi)                                    :: ErrStat2
+      character(ErrMsgLen)                              :: ErrMsg2
+      character(*), parameter                           :: RoutineName = 'WAMIT_CalcContStateDeriv'
 
 
          ! Initialize ErrStat
@@ -2181,19 +2278,21 @@ SUBROUTINE WAMIT_CalcContStateDeriv( Time, u, p, x, xd, z, OtherState, m, dxdt, 
       if (p%RdtnMod == 2) then
          do iBody = 1, p%NBody
             indxStart = (iBody-1)*6+1 
-            call hiFrameTransform( i2h, u%PtfmRefY, u%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat, ErrMsg)
-            call hiFrameTransform( i2h, u%PtfmRefY, u%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat, ErrMsg)
+            call hiFrameTransform( i2h, u%PtfmRefY, u%Mesh%TranslationVel(:,iBody), tmpVec6(1:3), ErrStat2, ErrMsg2)
+            call hiFrameTransform( i2h, u%PtfmRefY, u%Mesh%RotationVel(:,iBody),    tmpVec6(4:6), ErrStat2, ErrMsg2)
             m%SS_Rdtn_u%dq(indxStart:indxStart+5) = tmpVec6
          end do
       
-         CALL SS_Rad_CalcContStateDeriv( Time, m%SS_Rdtn_u, p%SS_Rdtn, x%SS_Rdtn, xd%SS_Rdtn, z%SS_Rdtn, OtherState%SS_Rdtn, m%SS_Rdtn, dxdt%SS_Rdtn, ErrStat, ErrMsg )      
+         CALL SS_Rad_CalcContStateDeriv( Time, m%SS_Rdtn_u, p%SS_Rdtn, x%SS_Rdtn, xd%SS_Rdtn, z%SS_Rdtn, OtherState%SS_Rdtn, m%SS_Rdtn, dxdt%SS_Rdtn, ErrStat2, ErrMsg2 )
+            call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )      
       end if
          
          ! NOTE: The input below (0.0) will only work as part of a linearization Get_OP call! If this routine (WAMIT_CalcContStateDeriv) is called in another context, then the following
          ! input needs to be implemented generically. As of Aug 10, 2020, this is only called for Get_OP related work. GJH
       if (p%ExctnMod == 2) then
          waveElev0 = 0.0_SiKi
-         CALL SS_Exc_CalcContStateDeriv( Time, waveElev0, p%SS_Exctn, x%SS_Exctn, xd%SS_Exctn, z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn, dxdt%SS_Exctn, ErrStat, ErrMsg )      
+         CALL SS_Exc_CalcContStateDeriv( Time, waveElev0, p%SS_Exctn, x%SS_Exctn, xd%SS_Exctn, z%SS_Exctn, OtherState%SS_Exctn, m%SS_Exctn, dxdt%SS_Exctn, ErrStat2, ErrMsg2 )
+            call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )      
       end if
 
 END SUBROUTINE WAMIT_CalcContStateDeriv
@@ -2294,12 +2393,12 @@ FUNCTION GetAngleInRangeR8(inAngle,minAngle,maxAngle,outAngle)
       GetAngleInRangeR8 = .TRUE.
       outAngle = inAngle
    else if (inAngle < minAngle ) then
-      outAngle = inAngle + ceiling((minAngle-inAngle)/360.0)*360.0
+      outAngle = inAngle + ceiling((minAngle-Tol-inAngle)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle < (maxAngle+Tol) ) then
          GetAngleInRangeR8 = .TRUE.
       end if
    else ! inAngle > maxAngle
-      outAngle = inAngle - ceiling((inAngle-maxAngle)/360.0)*360.0
+      outAngle = inAngle - ceiling((inAngle-maxAngle-Tol)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle > (minAngle-Tol) ) then
          GetAngleInRangeR8 = .TRUE.
       end if
@@ -2320,12 +2419,12 @@ FUNCTION GetAngleInRangeR4(inAngle,minAngle,maxAngle,outAngle)
       GetAngleInRangeR4 = .TRUE.
       outAngle = inAngle
    else if (inAngle < minAngle ) then
-      outAngle = inAngle + ceiling((minAngle-inAngle)/360.0)*360.0
+      outAngle = inAngle + ceiling((minAngle-Tol-inAngle)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle < (maxAngle+Tol) ) then
          GetAngleInRangeR4 = .TRUE.
       end if
    else ! inAngle > maxAngle
-      outAngle = inAngle - ceiling((inAngle-maxAngle)/360.0)*360.0
+      outAngle = inAngle - ceiling((inAngle-maxAngle-Tol)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle > (minAngle-Tol) ) then
          GetAngleInRangeR4 = .TRUE.
       end if

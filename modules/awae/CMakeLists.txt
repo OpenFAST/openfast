@@ -1,5 +1,6 @@
 #
-# Copyright 2026 National Lab of the Rockies
+# Copyright 2016-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -26,6 +27,7 @@ add_library(awaelib STATIC
   src/AWAE.f90
   src/AWAE_IO.f90
   src/AWAE_Types.f90
+  src/AWAE_vtk.f90
   src/amrex_utils.F90
 )
 target_link_libraries(awaelib awaelib_c ifwlib nwtclibs)
@@ -35,6 +37,11 @@ if (AMREX_READER)
   target_sources(awaelib_c PRIVATE src/amrex_utils.cpp)
   target_link_libraries(awaelib_c amrex_3d)
   target_compile_definitions(awaelib PRIVATE ENABLE_AMREX_LIB)
+endif()
+
+if (FASTFARM_TIMING_PRINTS)
+  target_sources(awaelib PRIVATE src/AWAE_timings.f90)
+  target_compile_definitions(awaelib PRIVATE FF_TIMING_PRINTS)
 endif()
 
 install(TARGETS awaelib awaelib_c

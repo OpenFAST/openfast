@@ -41,6 +41,15 @@ if %ERRORLEVEL% NEQ 0 (
 )
 
 
+echo "Build double precision OpenFAST (Double_Release|x64)"
+devenv vs-build/OpenFAST.sln /Build "Double_Release|x64" /Project OpenFAST
+if %ERRORLEVEL% NEQ 0 (
+    set "FailedSolutions=!FailedSolutions!Double_Release  "
+    set "OverallErrorLevel=1"
+    echo Build of OpenFAST Double_Release failed!
+)
+
+
 echo "Build Summary:"
 if defined FailedSolutions (
     echo The following solutions failed to build:
@@ -57,6 +66,7 @@ cd /d build\bin || exit /b 1
 for %%F in (*_Release*) do (
     set "name=%%~nxF"
     set "newname=!name:_Release=!"
+    if not "!name:_Double_Release=!"=="!name!" set "newname=!name!"
     if not "!name!"=="!newname!" (
         ren "%%F" "!newname!"
     )

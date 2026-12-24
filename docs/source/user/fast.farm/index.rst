@@ -2,8 +2,9 @@
 FAST.Farm User's Guide and Theory Manual
 ========================================
 
-The FAST.Farm implementation plan is also available for download:
-:download:`FAST.Farm Development Plan <../../../OtherSupporting/FAST.Farm_Plan_Rev25.doc>`.
+The FAST.Farm implementation plans are also available for download:
+:download:`FAST.Farm Development Plan <../../../OtherSupporting/FAST.Farm/FAST.Farm_Plan_Rev26.docx>` and
+:download:`FAST.Farm Wake Extent and Buffering Plan <../../../OtherSupporting/FAST.Farm/FAST.Farm_Plan_WakeExtentAndBuffering_Rev3.docx>`.
 
 The documentation here was derived from the FAST.Farm User's Guide and Theory Manual by Jason
 Jonkman and Kelsey Shaler.

@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of Ambient Wind and Array Effects model for FAST.Farm.
 !
@@ -27,12 +28,17 @@ module AWAE
    use NWTC_Library
    use AWAE_Types
    use AWAE_IO
+   use AWAE_vtk
    use InflowWind
    use IfW_FlowField
    use KdTree
 
 #ifdef _OPENMP
    use OMP_LIB
+   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+#endif
+#ifdef FF_TIMING_PRINTS
+   use AWAE_Timings
 #endif
 
    implicit none
@@ -43,11 +49,26 @@ module AWAE
    ! ..... Public Subroutines ...................................................................................................
 
    public :: AWAE_Init                           ! Initialization routine
+   public :: WakePlaneOutOfDomain                ! Wake-plane domain-exit check and kick velocity (public for unit testing)
+   public :: ComputeReadMask                     ! Low-res cells to read for partial AMReX reads (public for unit testing)
+   public :: OutPtStencil                        ! Low-res cells sampled by a wind-velocity output point (public for unit testing)
+   public :: interp_planes_2_point               ! Wake volumes of a turbine containing a point (public for unit testing)
    public :: AWAE_End                            ! Ending routine (includes clean up)
    public :: AWAE_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
                                                !   continuous states, and updating discrete states
    public :: AWAE_CalcOutput                     ! Routine for computing outputs
    public :: AWAE_CalcConstrStateResidual        ! Tight coupling routine for returning the constraint state residual
+#ifdef FF_TIMING_PRINTS
+   ! exposing the AWAE_timings module public subroutines for use in FAST.Farm
+   public :: AWAE_ResetTiming                    ! Reset compile-time timing accumulators
+   public :: AWAE_GetTimingData                  ! Retrieve compile-time timing accumulators
+   public :: AWAE_DrainTimingData                ! Retrieve and reset compile-time timing accumulators
+   public :: AWAE_SetTimingStage                 ! Set timing label prefix used by AWAE_CalcOutput timing
+   public :: AWAE_MaxTimingEntries
+   public :: AWAE_WallTime
+   public :: AWAE_AddTiming
+   public :: AWAE_AddStageTiming
+#endif
 
 
       ! Unit testing routines
@@ -59,6 +80,12 @@ module AWAE
    contains
 
 
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Extract a 2D slice from a 3D vector field `V` at the requested physical coordinate `s` along the slice-normal axis.
+!! The slice orientation is selected by `sliceType` (XYSlice, YZSlice, or XZSlice). The location `s` (in meters) is
+!! converted to grid units using the grid origin `s0` and spacing `ds`, the two bracketing grid planes are identified,
+!! and the output `slice` is filled by linear interpolation between them. If `s` coincides with the last grid index,
+!! the upper bracketing index is clamped so no out-of-bounds access occurs.
 subroutine ExtractSlice( sliceType, s, s0, szs, sz1, sz2, ds,  V, slice)
 
    integer(IntKi),      intent(in   ) :: sliceType  !< Type of slice: XYSlice, YZSlice, XZSlice
@@ -106,8 +133,16 @@ subroutine ExtractSlice( sliceType, s, s0, szs, sz1, sz2, ds,  V, slice)
 
 end subroutine ExtractSlice
 !----------------------------------------------------------------------------------------------------------------------------------
-!> This subroutine
-!!
+!> Precompute, for every pair of adjacent wake planes (np, np+1) of every turbine, the geometric quantities that
+!! describe the relative orientation of the two planes. For each pair, this routine evaluates the cosine and sine of
+!! the angle between the plane normals `u%xhat_plane(:,np,nt)` and `u%xhat_plane(:,np+1,nt)` and uses them, together
+!! with the offset between the plane centers `u%p_plane`, to determine whether the planes are (numerically) parallel.
+!! When they are not parallel, the routine computes and caches in the misc-var struct `m` the perpendicular distances
+!! from each plane center to the line of intersection of the two planes (`r_s`, `r_e`), the in-plane unit vectors
+!! pointing from that intersection line toward each plane center (`rhat_s`, `rhat_e`), and the closest points on the
+!! intersection line to each plane center (`pvec_cs`, `pvec_ce`). The boolean `m%parallelFlag(np,nt)` records the
+!! parallel/non-parallel decision. These cached quantities are reused downstream (e.g., in `interp_planes_2_point`) to
+!! interpolate the wake-plane center and orientation between adjacent skewed wake planes.
 subroutine ComputeLocals(n, u, p, y, m, errStat, errMsg)
    integer(IntKi),                 intent(in   )  :: n           !< Current simulation time increment (zero-based)
    type(AWAE_InputType),           intent(in   )  :: u           !< Inputs at Time t
@@ -265,8 +300,8 @@ subroutine interp_planes_2_point(u, p, m, GridP, iWT, maxPln, &
          y_tmp_plane =  yHat_plane(1)*r_vec_plane(1) + yHat_plane(2)*r_vec_plane(2) + yHat_plane(3)*r_vec_plane(3)
          z_tmp_plane =  zHat_plane(1)*r_vec_plane(1) + zHat_plane(2)*r_vec_plane(2) + zHat_plane(3)*r_vec_plane(3)
 
-         ! test if the point is within finite-difference grid
-         if ( (abs(y_tmp_plane) <= p%y(p%numRadii-1)).and.(abs(z_tmp_plane) <= p%z(p%numRadii-1)) ) then 
+         ! test if the point is within finite-difference grid (and there is room left to store another wake)
+         if ( (abs(y_tmp_plane) <= p%y(p%numRadii-1)).and.(abs(z_tmp_plane) <= p%z(p%numRadii-1)) .and. iw < size(wk_V,2) ) then 
             ! Increment number of wakes contributing to current grid point
             iw = iw + 1
 
@@ -291,8 +326,11 @@ subroutine interp_planes_2_point(u, p, m, GridP, iWT, maxPln, &
 
          end if  ! if the point is within radial finite-difference grid
 
-         ! Return from function because bounding planes were found
-         return
+         ! Keep searching: wake planes may pass one another (they are no longer merged when one overtakes another inside
+         ! the domain), and a wake may fold back over its own path, so more than one wake volume of this turbine can
+         ! contain the point. Each one that does is stored as a separate wake and combined with the others by
+         ! mergeWakeVel, like overlapping wakes of different turbines. A volume whose endcaps bracket the point but whose
+         ! footprint misses it contributes nothing and must not hide a later volume that does contain the point.
 
       end if  ! if the point is within the endcaps of the wake volume
    end do     ! np = 0, p%NumPlanes-2
@@ -556,6 +594,9 @@ subroutine LowResGridCalcOutput(n, u, p, xd, y, m, errStat, errMsg)
    integer(IntKi)          :: ErrStat2
    character(ErrMsgLen)    :: ErrMsg2
    integer(IntKi)          :: nt, np, ix, iy, iz, nr, npsi, wamb, iwsum !< loop counters
+   integer(IntKi)          :: iDim, exitDir(3)   ! dimension index; per-dimension domain-exit direction of a plane
+   character(12)           :: tmpStr12           ! boundary description for warning message
+   character(1), parameter :: dimLabels(3) = (/'X','Y','Z'/)
    integer(IntKi)          :: n_wake, n_r_polar, n_psi_polar       !< accumulating counters
    real(SiKi)              :: V_qs(3)            ! Quasi-steady wake deficit  , after wake-intersection averaging (without WAT)
    real(ReKi)              :: Vave_amb_low_norm, Vamb_lowpol_tmp(3), Vdist_lowpol_tmp(3), Vamb_low_tmp(3,8)
@@ -815,12 +856,29 @@ subroutine LowResGridCalcOutput(n, u, p, xd, y, m, errStat, errMsg)
             end if
 
 
-            ! -  no messages if inside bounds, so put error handling inside if
-            call PlaneOutOfDomain(u%D_wake(np,nt),u%p_plane(:,np,nt),y%V_plane(:,np,nt),m%planeDomainExit(np,nt),ErrStat2,ErrMsg2)
-            if (m%planeDomainExit(np,nt) /= 0_IntKi) then
-               call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
+            ! Classify the plane from its current position (no stored state; see WakePlaneOutOfDomain, issue #3537).
+            ! If outside the low-resolution domain, V_plane is set to the kick velocity and the normal calculation is skipped.
+            call WakePlaneOutOfDomain(u%p_plane(:,np,nt), p%y(p%NumRadii-1)+p%y(1), p%LowRes%oXYZ, p%LowRes%Size, p%dt_low, xd%Ufarm(1:3), y%V_plane(:,np,nt), exitDir)
+            if (any(exitDir /= 0_IntKi)) then
+               if (.not. m%PlaneExitWarned(nt)) then
+                  iDim = 1
+                  do while (exitDir(iDim) == 0_IntKi)   ! first exited dimension
+                     iDim = iDim + 1
+                  end do
+                  if (exitDir(iDim) < 0_IntKi) then
+                     tmpStr12 = 'lower-most '//dimLabels(iDim)
+                  else
+                     tmpStr12 = 'upper-most '//dimLabels(iDim)
+                  end if
+                  call SetErrStat(ErrID_Warn, 'The center of wake plane #'//trim(num2lstr(np))//' of turbine #'//trim(num2lstr(nt)) &
+                     //' passed the '//trim(tmpStr12)//' boundary of the low-resolution domain at T = '//trim(num2lstr(real(n,DbKi)*p%dt_low)) &
+                     //' s, global position ('//trim(num2lstr(u%p_plane(1,np,nt)))//', '//trim(num2lstr(u%p_plane(2,np,nt)))//', ' &
+                     //trim(num2lstr(u%p_plane(3,np,nt)))//') m. Planes outside the domain are moved one plane half-width beyond the boundary.' &
+                     //' Further warnings for this turbine are suppressed.', ErrStat, ErrMsg, RoutineName)
+                  m%PlaneExitWarned(nt) = .true.
+               end if
                cycle
-            endif
+            end if
 
 
             ! Calculate y%V_plane
@@ -873,103 +931,175 @@ contains
       call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
    end function Failed
-   
-   !> Check if the center of this wwake plane has left the domain.
-   !! If a plane exits the domain, or previously exited the domain:
-   !!    -  Set warning about first time this plane leaves.
-   !!    -  Set component perpendicular to plane exit direction to kick it outside the domain entirely
-   !!       -  Target distance outside boundary = D.  Use a quadratic asymptotic distance per step to approach target distance.
-   !!    -  Add background flow in X or Y to keep the plane moving with others parallel to boundary it crossed (only using X and Y velocity)
-   !! NOTE: using m%planeDomainExit to track which boundary a plane crossed.
-   !!          0: Still in domain
-   !!       +/-1: +/-X
-   !!       +/-2: +/-Y
-   !!       +/-3: +/-Z
-   !! To understand intent, consider 2 cases for mean velocity in +X direction:
-   !!    plane exits +Y boundary:
-   !!       1. plane with get a kick towards one wake diameter outside +Y boundary
-   !!       2. overall farm velocity added to keep plane drifting in +X following the target Y location (some jitter due to farm level Y velocity term)
-   !!    plane exits +X boundary (travels beyond domain end in direction of overall flow)
-   !!       1. plane will get a kick outside the end of the domain towards +X boundary plus wake diameter
-   !!       2. farm velocity added will keep trying to push this plane further downstream, but step 1. will try to force it back.
-   !!       --> effectively 1. and 2. will constant be working against each other to hold the plane somewhere near the target location beyond +X boundary,
-   !!           but this shouldn't really matter as the plane will get dropped at some point.  Even if multiple planes end up there, it shouldn't affect
-   !!           any planes still in bounds -- so we really don't care if it jitters around at all
-   subroutine PlaneOutOfDomain(D_Wake,p_plane,V_plane,planeDomainExit,ErrStat3,ErrMsg3)
-      real(ReKi),                intent(in   )  :: D_wake            !< u%D_wake(np,nt)
-      real(ReKi),                intent(in   )  :: p_plane(3)        !< u%p_plane(:,np,nt)
-      real(ReKi),                intent(inout)  :: V_plane(3)        !< y%V_plane(:,np,nt)
-      integer(IntKi),            intent(inout)  :: planeDomainExit   !< m%planeDomainExit(np,nt)
-      integer(IntKi),            intent(  out)  :: ErrStat3          !< Error status of the operation
-      character(ErrMsgLen),      intent(  out)  :: ErrMsg3           !< Error message if errStat /= ErrID_None
-      character(12)                             :: tmpStr12          !< for constructing error message
-      real(ReKi)                                :: D_tgt             !< target distance outside bounds
-      ! Step 1: did a plane that was in the low res domain just cross out?
-      !        If plane crossed boundary, set message and tracking of it
-      if (planeDomainExit == 0_IntKi) then
-         if (p_plane(1) < p%LowRes%oXYZ(1)) then                           ! lower x boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'lower-most X'
-            planeDomainExit = -1
-         elseif ( p_plane(1) > p%LowRes%oXYZ(1) + p%LowRes%Size(1)) then   ! upper x boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'upper-most X'
-            planeDomainExit =  1
-         elseif ( p_plane(2) < p%LowRes%oXYZ(2)) then                      ! lower y boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'lower-most Y'
-            planeDomainExit = -2
-         elseif ( p_plane(2) > p%LowRes%oXYZ(2) + p%LowRes%Size(2)) then   ! upper y boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'upper-most Y'
-            planeDomainExit =  2
-         elseif ( p_plane(3) < p%LowRes%oXYZ(3)) then                      ! lower z boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'lower-most Z'
-            planeDomainExit = -3
-         elseif ( p_plane(3) > p%LowRes%oXYZ(3) + p%LowRes%Size(3)) then   ! upper z boundary
-            ErrStat3  = ErrID_Warn
-            tmpStr12 = 'upper-most Z'
-            planeDomainExit =  3
-         endif
-         if (errStat3 == ErrID_Warn) then
-            ErrMsg3 = 'The center of wake plane #'//trim(num2lstr(np))//' for turbine #'//trim(num2lstr(nt))//' has passed the ' &
-                //tmpStr12//' boundary of the low-resolution domain. Further warnings are suppressed.'
-         endif
-      endif
-   
-      ! Step 2: for planes outside boundary (including one that just crossed outside) set velocity component to approach target offset.
-      !        asymptotically approach a distance D_wake away from the boundary (quadratic approach)
-      !          example: V at -Y boundary:
-      !                      Vy = (Y_target - Y_pos) / (2 * DT)
-      select case (planeDomainExit)
-         case (0_IntKi)
-            return
-         case (-1_IntKi)         ! Crossed -X
-            D_tgt = p%LowRes%oXYZ(1) - D_wake
-            V_plane(1) = (D_tgt - p_plane(1)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (-X_bound - D_wake)
-         case ( 1_IntKi)         ! Crossed +X
-            D_tgt = p%LowRes%oXYZ(1) + p%LowRes%Size(1) + D_wake
-            V_plane(1) = (D_tgt - p_plane(1)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (+X_bound + D_wake)
-         case (-2_IntKi)         ! Crossed -Y
-            D_tgt = p%LowRes%oXYZ(2) - D_wake
-            V_plane(2) = (D_tgt - p_plane(2)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (-Y_bound - D_wake)
-         case ( 2_IntKi)         ! Crossed +Y
-            D_tgt = p%LowRes%oXYZ(2) + p%LowRes%Size(2) + D_wake
-            V_plane(2) = (D_tgt - p_plane(2)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (-Y_bound - D_wake)
-         case (-3_IntKi)         ! Crossed -Z
-            D_tgt = p%LowRes%oXYZ(3) - D_wake
-            V_plane(3) = (D_tgt - p_plane(3)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (-Z_bound - D_wake)
-         case ( 3_IntKi)         ! Crossed +Z
-            D_tgt = p%LowRes%oXYZ(3) + p%LowRes%Size(3) + D_wake
-            V_plane(3) = (D_tgt - p_plane(3)) / (2.0_ReKi * real(p%dt_low,ReKi))    ! push towards (+Z_bound + D_wake)
-      end select
-
-      ! Step 3: add background XYZ flow to keep plane drifting (will have already returned on any planes still in bounds)
-      V_plane(1:3) = V_plane(1:3) + xd%Ufarm(1:3)
-
-   end subroutine PlaneOutOfDomain
 end subroutine LowResGridCalcOutput
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Check whether the center of a wake plane is outside the low-resolution domain and, if so, compute the velocity that kicks it
+!! back toward a target just beyond the boundary (issue #3537).
+!!
+!! The classification is made purely from the CURRENT plane position on every call, independently for each dimension:
+!!    exitDir(i) = -1 if p_plane(i) < oXYZ(i); +1 if p_plane(i) > oXYZ(i)+Size(i); 0 otherwise.
+!! No state is stored.  Planes are re-indexed by WakeDynamics (merging and dropping planes), so any per-index flag would
+!! end up attached to a different plane; a plane that was kicked out stays classified as outside on its own because the kick moves
+!! it a full plane half-width beyond the boundary.
+!!
+!! If any exitDir(i) /= 0:
+!!    -  V_plane is REPLACED (not added to) by the farm-level velocity Ufarm, so the plane keeps drifting with the flow and no stale
+!!       velocity from the previous time step (which belonged to a different plane) is carried over.
+!!    -  For each dimension that is outside, the component is overridden so that the plane reaches the target in ONE low-resolution
+!!       time step (not an asymptotic approach):
+!!          target = oXYZ(i) - PlaneHalfWidth  (lower)  or  oXYZ(i) + Size(i) + PlaneHalfWidth  (upper)
+!!          V_plane(i) = (target - p_plane(i)) / dt_low
+!! If the plane is inside the domain in all dimensions, V_plane is not modified.
+!!
+!! To understand intent, consider 2 cases for mean velocity in +X direction:
+!!    plane exits +Y boundary:
+!!       1. plane will get a kick towards one plane half-width outside +Y boundary
+!!       2. overall farm velocity added to keep plane drifting in +X following the target Y location (some jitter due to farm level Y velocity term)
+!!    plane exits +X boundary (travels beyond domain end in direction of overall flow)
+!!       1. plane will get a kick outside the end of the domain towards +X boundary plus plane half-width
+!!       2. the X component is set entirely by the kick, so the plane is held near that target (Ufarm only drives Y and Z).
+!!       --> planes that leave through the downstream end collect near the target location beyond the +X boundary; WakeDynamics
+!!           merges out-of-bounds planes that are close together and eventually drops them, and they do not affect any planes
+!!           still in bounds.
+subroutine WakePlaneOutOfDomain(p_plane, PlaneHalfWidth, oXYZ, Size, dt_low, Ufarm, V_plane, exitDir)
+   real(ReKi),                intent(in   )  :: p_plane(3)        !< global position of the wake plane center (u%p_plane(:,np,nt))
+   real(ReKi),                intent(in   )  :: PlaneHalfWidth    !< half-width of wake plane + dr
+   real(ReKi),                intent(in   )  :: oXYZ(3)           !< origin (lower corner) of the low-resolution domain
+   real(ReKi),                intent(in   )  :: Size(3)           !< extent of the low-resolution domain in each dimension
+   real(DbKi),                intent(in   )  :: dt_low            !< low-resolution time step
+   real(ReKi),                intent(in   )  :: Ufarm(3)          !< farm-level background velocity (xd%Ufarm)
+   real(ReKi),                intent(inout)  :: V_plane(3)        !< plane velocity (y%V_plane(:,np,nt)); only modified if outside
+   integer(IntKi),            intent(  out)  :: exitDir(3)        !< per-dimension: 0 inside, -1 below lower bound, +1 above upper bound
+   real(ReKi)                                :: D_tgt             !< target position outside bounds
+   integer(IntKi)                            :: iDim              !< loop counter over dimensions
+
+   ! Classify from the current position only
+   do iDim = 1, 3
+      if (p_plane(iDim) < oXYZ(iDim)) then
+         exitDir(iDim) = -1_IntKi
+      elseif (p_plane(iDim) > oXYZ(iDim) + Size(iDim)) then
+         exitDir(iDim) =  1_IntKi
+      else
+         exitDir(iDim) =  0_IntKi
+      end if
+   end do
+
+   ! If still fully in domain, nothing to do
+   if (all(exitDir == 0_IntKi)) return
+
+   ! Start from the background farm flow (replace, do not accumulate onto the previous output)
+   V_plane(1:3) = Ufarm(1:3)
+
+   ! For each dimension where the plane is outside the boundary, set velocity component to reach target in one timestep.
+   !    example: V at -Y boundary:  Vy = (Y_target - Y_pos) / DT
+   do iDim = 1, 3
+      if (exitDir(iDim) == -1_IntKi) then
+         D_tgt = oXYZ(iDim) - PlaneHalfWidth
+      elseif (exitDir(iDim) == 1_IntKi) then
+         D_tgt = oXYZ(iDim) + Size(iDim) + PlaneHalfWidth
+      else
+         cycle
+      end if
+      V_plane(iDim) = (D_tgt - p_plane(iDim)) / real(dt_low,ReKi)
+   end do
+
+end subroutine WakePlaneOutOfDomain
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Mark the X-Y cells of the low-resolution domain that must be read from AMReX this step (partial reads, Mod_AmbWind = 4).
+!! The reader then reads every AMReX box whose X-Y footprint touches a marked cell, over the full height of the domain.
+!!
+!! A cell is marked if it lies in, or within one cell (the INTERP3D stencil) of:
+!!   (a) a low-res chunk that a wake plane reaches (m%LowResChunkHasWake, from CalcWakePointTurbineGridInteractions);
+!!   (b) the polar sampling disk of a wake plane in LowResGridCalcOutput, bounded by a square of half-width
+!!       max(C_Meander/2, C_ScaleDiam)*D_wake. With the windowed-jinc meander model, C_ScaleDiam*D_wake can exceed the
+!!       chunk search radius (MaxWakeRadius), so (a) alone does not cover the sampling disks.
+!! Each active chunk is marked separately, so chunks without wakes between or around the wakes are not read.
+!! Planes entirely outside the domain mark nothing (they are not sampled; see WakePlaneOutOfDomain).
+!!
+!! The full domain is read (m%ReadFullDomain = .true.) when no chunk is active and when every chunk is active (nothing
+!! to save). At n = 0 the read waits for the initial wake planes (see ReadLowResAMReX), so the same rule applies.
+!!
+!! Index conventions: WakeChunks(c)%iSubGridX/Y are 1-based and inclusive; m%ReadMask is (0:nX-1, 0:nY-1), matching
+!! m%Vamb_low(:, 0:nX-1, 0:nY-1, :).
+subroutine ComputeReadMask(p, u, m)
+   type(AWAE_ParameterType), intent(in   ) :: p     !< Parameters
+   type(AWAE_InputType),     intent(in   ) :: u     !< Inputs (wake plane positions and diameters)
+   type(AWAE_MiscVarType),   intent(inout) :: m     !< Misc variables (LowResChunkHasWake in; ReadMask, ReadFullDomain out)
+
+   integer(IntKi) :: c, nt, np, iDim
+   integer(IntKi) :: lo(2), hi(2)                    ! 0-based cell index range to mark
+   real(ReKi)     :: R                               ! half-width bounding the sampling disk of a wake plane
+
+   ! (Re)allocate the mask to the X-Y extent of the grid, 0-based
+   if (allocated(m%ReadMask)) then
+      if (any(lbound(m%ReadMask) /= 0) .or. any(ubound(m%ReadMask) /= p%LowRes%nXYZ(1:2) - 1)) deallocate(m%ReadMask)
+   end if
+   if (.not. allocated(m%ReadMask)) allocate(m%ReadMask(0:p%LowRes%nXYZ(1)-1, 0:p%LowRes%nXYZ(2)-1))
+
+   m%ReadFullDomain = (.not. any(m%LowResChunkHasWake)) .or. all(m%LowResChunkHasWake)
+   if (m%ReadFullDomain) then
+      m%ReadMask = 1
+      return
+   end if
+   m%ReadMask = 0
+
+   ! (a) active chunks, each with a one-cell margin
+   do c = 1, size(p%LowRes%WakeChunks)
+      if (.not. m%LowResChunkHasWake(c)) cycle
+      lo = [p%LowRes%WakeChunks(c)%iSubGridX(1), p%LowRes%WakeChunks(c)%iSubGridY(1)] - 2
+      hi = [p%LowRes%WakeChunks(c)%iSubGridX(2), p%LowRes%WakeChunks(c)%iSubGridY(2)]
+      call MarkCells(lo, hi)
+   end do
+
+   ! (b) sampling disks of the wake planes (same plane range as the sampling loop in LowResGridCalcOutput)
+   do nt = 1, p%NumTurbines
+      do np = 0, nint(u%NumPlanes(nt)) - 1
+         R = max(0.5_ReKi*p%C_Meander, p%C_ScaleDiam) * u%D_wake(np,nt)
+         do iDim = 1, 2
+            lo(iDim) = floor  ((u%p_plane(iDim,np,nt) - R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)) - 1
+            hi(iDim) = ceiling((u%p_plane(iDim,np,nt) + R - p%LowRes%oXYZ(iDim)) / p%LowRes%dXYZ(iDim)) + 1
+         end do
+         call MarkCells(lo, hi)
+      end do
+   end do
+
+   ! (c) interpolation stencils of the wind-velocity output points (WVAmb*/WVDis* channels of FAST.Farm)
+   if (allocated(p%OutPtCellLo)) then
+      do c = 1, size(p%OutPtCellLo, 2)
+         call MarkCells(p%OutPtCellLo(:,c), p%OutPtCellHi(:,c))
+      end do
+   end if
+
+contains
+
+   !> Mark cells lo..hi (0-based), clipped to the domain; nothing if the range lies outside it
+   subroutine MarkCells(lo, hi)
+      integer(IntKi), intent(in) :: lo(2), hi(2)
+      integer(IntKi)             :: l(2), h(2)
+      l = max(lo, 0)
+      h = min(hi, p%LowRes%nXYZ(1:2) - 1)
+      if (any(l > h)) return
+      m%ReadMask(l(1):h(1), l(2):h(2)) = 1
+   end subroutine
+
+end subroutine ComputeReadMask
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Low-res X-Y cells (0-based) of the trilinear interpolation stencil of a point, as sampled by TrilinearInterpRegGrid in
+!! FAST.Farm: the cell holding the point (clamped to the grid) and its upper neighbor (none on the last grid line).
+pure subroutine OutPtStencil(PtXY, oXY, dXY, nXY, CellLo, CellHi)
+   real(ReKi),     intent(in   ) :: PtXY(2)      !< Global X-Y position of the point
+   real(ReKi),     intent(in   ) :: oXY(2)       !< Low-res grid origin
+   real(ReKi),     intent(in   ) :: dXY(2)       !< Low-res grid spacing
+   integer(IntKi), intent(in   ) :: nXY(2)       !< Low-res grid point counts
+   integer(IntKi), intent(  out) :: CellLo(2)    !< Lowest cell of the stencil
+   integer(IntKi), intent(  out) :: CellHi(2)    !< Highest cell of the stencil
+
+   CellLo = min(max(floor((PtXY - oXY) / dXY), 0), nXY - 1)
+   CellHi = min(CellLo + 1, nXY - 1)
+end subroutine OutPtStencil
 
 !----------------------------------------------------------------------------------------------------------------------------------
 !> Loop over each point of the high resolution ambient wind to compute:
@@ -1172,8 +1302,9 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    integer(IntKi),                 intent(  out) :: errStat       !< Error status of the operation
    character(*),                   intent(  out) :: errMsg        !< Error message if errStat /= ErrID_None
 
-   character(1024)                               :: rootDir, baseName, OutFileVTKDir ! Simulation root dir, basename for outputs
+   character(1024)                               :: rootDir, baseName, OutFileVTKDir, OutFileVTKwakeDir ! Simulation root dir, basename for outputs
    integer(IntKi)                                :: i,j,nt,c      ! loop counter
+   integer(IntKi)                                :: nOutPts       ! number of wind-velocity output points
    real(ReKi)                                    :: gridLoc       ! Location of requested output slice in grid coordinates [0,sz-1]
    integer(IntKi)                                :: errStat2      ! temporary error status of the operation
    character(ErrMsgLen)                          :: errMsg2       ! temporary error message
@@ -1205,6 +1336,7 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    !----------------------------------------------------------------------------
 
    p%Mod_AmbWind      = InitInp%InputFileData%Mod_AmbWind
+   p%PartialLowRead   = (p%Mod_AmbWind == 4)   ! read only the wake-affected parts of the low-res domain; no input-file switch yet
    p%dt_high          = InitInp%InputFileData%dt_high
    p%dt_low           = InitInp%InputFileData%dt_low
    p%NumRadii         = InitInp%InputFileData%NumRadii
@@ -1226,7 +1358,6 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! AMReX Wind Parameters
    p%DirStartIndex    = InitInp%InputFileData%DirStartIndex
    p%DirIndexLen      = len_trim(InitInp%InputFileData%DirStartIndex)
-   read(p%DirStartIndex, *) p%DirStartNum
 
    ! Wake Added Turbulence (WAT) Parameters
    p%WAT_Enabled = InitInp%WAT_Enabled
@@ -1253,12 +1384,42 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
 
    ! --- Vtk Outputs
    call GetPath( p%OutFileRoot, rootDir, baseName ) 
-   OutFileVTKDir    = trim(rootDir) // 'vtk_ff'  ! Directory for VTK outputs
-   p%OutFileVTKRoot = trim(rootDir) // 'vtk_ff' // PathSep // trim(baseName) ! Basename for VTK files
+   OutFileVTKDir      = trim(rootDir) // 'vtk_ff'  ! Directory for VTK outputs
+   p%OutFileFFvtkRoot = trim(OutFileVTKDir) // PathSep // trim(baseName) ! Basename for VTK files
    p%VTK_tWidth = CEILING( log10( real(p%NumDT, ReKi)/real(p%WrDisSkp1, ReKi) ) + 1) ! Length for time stamp
    if (p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0) then
-      call MKDIR(OutFileVTKDir) ! creating output directory
+      call MKDIR(OutFileVTKDir)
    end if
+
+   ! Wake-plane VTK output is controlled solely by the OutAllPlanes input flag: it is
+   ! IO-intensive, so it must not be implied by any other VTK output request.
+   p%WrPlanes = InitInp%InputFileData%OutAllPlanes
+
+   ! Low-res AMReX box wireframes go with any VTK output
+   p%WrAMReXBoxes = (p%Mod_AmbWind == 4) .and. &
+                    (p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0 .or. p%WrPlanes)
+
+   ! Low-res wake chunk wireframes go with any VTK output, for every ambient wind source
+   p%WrWakeChunks = p%WrDisWind .or. p%NOutDisWindXY>0 .or. p%NOutDisWindYZ>0 .or. p%NOutDisWindXZ>0 .or. p%WrPlanes
+
+   ! Setup wake plane writing
+   if (p%WrPlanes) then
+      OutFileVTKwakeDir  = trim(OutFileVTKDir) // PathSep // 'wakes'  ! Directory for VTK wake outputs
+      call MKDIR(OutFileVTKDir)        ! we may not be writing out any other vtk, so create dir if doesn't exist
+      call MKDIR(OutFileVTKwakeDir)
+      p%OutFileFFvtkWakeRoot = trim(OutFileVTKwakeDir)  // PathSep // trim(baseName) ! Basename for VTK wake files
+      p%VTK_tWidthPlanes = CEILING( log10(real(max(p%MaxPlanes, 1), ReKi)) + 1)         ! length for the number of planes
+      ! Since a huge number of wake planes will be empty initially, we don't want to write all those out.
+      p%OutFileFFvtkWakeNullData = "FF.WakePlane_Null.vtk"
+
+      ! track how many plane slots are written at each VTK output step. The number of planes of a turbine goes down as
+      ! well as up (planes are merged, or removed beyond the buffer), so a slot can miss steps after it first appears.
+      allocate( m%WakeVTK_NumPlanes(0:(p%NumDT-1)/p%WrDisSkp1,p%NumTurbines), stat=ErrStat2); if (Failed0('Could not allocate memory for m%WakeVTK_NumPlanes')) return;
+      m%WakeVTK_NumPlanes = 0
+
+      ! write out the null wake plane
+      call Write_NullPlane(OutFileVTKwakeDir, p)
+   endif
 
    ! Plane grids
    allocate( p%y(-p%Numradii+1:p%NumRadii-1), stat=errStat2);  if (Failed0('Could not allocate memory for p%y.')) return;
@@ -1275,6 +1436,16 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! This will establish certain parameters as well as all of the initialization outputs
    ! Populates p%LowRes and p%HighRes grid information
    call AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat2, errMsg2); if(Failed()) return;
+
+   ! Low-res cells sampled by the FAST.Farm wind-velocity output points (WVAmb*/WVDis* channels). A partial low-res read
+   ! must always include them, wake or no wake, or those channels would be NaN. The cell range is that of the trilinear
+   ! stencil used by Farm_WriteOutput (TrilinearInterpRegGrid): the cell holding the point and its upper neighbor.
+   nOutPts = 0
+   if (allocated(InitInp%WindVelXYZ)) nOutPts = size(InitInp%WindVelXYZ, 2)
+   allocate(p%OutPtCellLo(2,nOutPts), p%OutPtCellHi(2,nOutPts), stat=ErrStat2);  if (Failed0('Could not allocate memory for p%OutPtCellLo/Hi')) return
+   do i = 1, nOutPts
+      call OutPtStencil(InitInp%WindVelXYZ(1:2,i), p%LowRes%oXYZ(1:2), p%LowRes%dXYZ(1:2), p%LowRes%nXYZ(1:2), p%OutPtCellLo(:,i), p%OutPtCellHi(:,i))
+   end do
 
    ! --------------------------------------------------------------------------------
    ! --- Initialize states 
@@ -1428,10 +1599,14 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    allocate ( u%D_wake    (                                                      0:p%MaxPlanes-1,1:p%NumTurbines), STAT=ErrStat2 );  if (Failed0('u%D_wake.'    )) return;
    allocate ( u%WAT_k     (1-p%NumRadii:p%NumRadii-1, 1-p%NumRadii:p%NumRadii-1, 0:p%MaxPlanes-1,1:p%NumTurbines), STAT=ErrStat2 );  if (Failed0('u%WAT_k.'     )) return;
 
-   u%NumPlanes = 2.0_ReKi
-   u%Vx_wake=0.0_ReKi
-   u%Vy_wake=0.0_ReKi
-   u%Vz_wake=0.0_ReKi
+   u%NumPlanes  = 2.0_ReKi
+   u%xhat_plane = 0.0_ReKi
+   u%p_plane    = 0.0_ReKi
+   u%Vx_wake    = 0.0_ReKi
+   u%Vy_wake    = 0.0_ReKi
+   u%Vz_wake    = 0.0_ReKi
+   u%D_wake     = 0.0_ReKi
+   u%WAT_k      = 0.0_ReKi
 
 
    !----------------------------------------------------------------------------
@@ -1457,9 +1632,9 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    end do
 
       ! This next step is not strictly necessary
-   y%V_plane       = 0.0_Reki
-   y%Vx_wind_disk  = 0.0_Reki
-   y%TI_amb        = 0.0_Reki
+   y%V_plane          = 0.0_Reki
+   y%Vx_wind_disk     = 0.0_Reki
+   y%TI_amb           = 0.0_Reki
 
    !----------------------------------------------------------------------------
    ! Initialize misc 
@@ -1471,12 +1646,15 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
 
    if ( p%NOutDisWindXY > 0 ) then
       ALLOCATE ( m%OutVizXYPlane(3,p%LowRes%nXYZ(1), p%LowRes%nXYZ(2),1) , STAT=ErrStat2 );  if (Failed0('the Fast.Farm OutVizXYPlane arrays.')) return;
+      m%OutVizXYPlane = 0.0_SiKi
    end if
    if ( p%NOutDisWindYZ > 0 ) then
       ALLOCATE ( m%OutVizYZPlane(3,p%LowRes%nXYZ(2), p%LowRes%nXYZ(3),1) , STAT=ErrStat2 );  if (Failed0('the Fast.Farm OutVizYZPlane arrays.')) return;
+      m%OutVizYZPlane = 0.0_SiKi
    end if
    if ( p%NOutDisWindXZ > 0 ) then
       ALLOCATE ( m%OutVizXZPlane(3,p%LowRes%nXYZ(1), p%LowRes%nXYZ(3),1) , STAT=ErrStat2 );  if (Failed0('the Fast.Farm OutVizXZPlane arrays.')) return;
+      m%OutVizXZPlane = 0.0_SiKi
    end if
 
    ! miscvars to avoid the allocation per timestep
@@ -1484,24 +1662,31 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    allocate(m%Vamb_low(       3, 0:p%LowRes%nXYZ(1)-1 , 0:p%LowRes%nXYZ(2)-1 , 0:p%LowRes%nXYZ(3)-1 ), STAT=errStat2);  if (Failed0('m%Vamb_low.'     )) return;
    allocate(m%Vdist_low(      3, 0:p%LowRes%nXYZ(1)-1 , 0:p%LowRes%nXYZ(2)-1 , 0:p%LowRes%nXYZ(3)-1 ), STAT=errStat2);  if (Failed0('m%Vdist_low.'    )) return;
    allocate(m%Vdist_low_full( 3, 0:p%LowRes%nXYZ(1)-1 , 0:p%LowRes%nXYZ(2)-1 , 0:p%LowRes%nXYZ(3)-1 ), STAT=errStat2);  if (Failed0('m%Vdist_low_full')) return;
+   m%Vamb_lowpol    = 0.0_ReKi
+   m%Vamb_low       = 0.0_SiKi
+   m%Vdist_low      = 0.0_SiKi
+   m%Vdist_low_full = 0.0_SiKi
 
    allocate(m%Vamb_high(1:p%NumTurbines), STAT=ErrStat2);   if (Failed0('Could not allocate memory for m%Vamb_high.')) return;
    do nt = 1, p%NumTurbines
       allocate(m%Vamb_high(nt)%data(3,0:p%HighRes(nt)%nXYZ(1)-1, 0:p%HighRes(nt)%nXYZ(2)-1, 0:p%HighRes(nt)%nXYZ(3)-1, 0:p%n_high_low_p1), STAT=ErrStat2)
       if (Failed0('m%Vamb_high%data.')) return;
+      m%Vamb_high(nt)%data = 0.0_SiKi
    end do
 
-   allocate(m%parallelFlag( 0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%parallelFlag.')) return;
-   allocate(m%r_s(          0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%r_s.'         )) return;
-   allocate(m%r_e(          0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%r_e.'         )) return;
-   allocate(m%rhat_s(     3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%rhat_s.'      )) return;
-   allocate(m%rhat_e(     3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%rhat_e.'      )) return;
-   allocate(m%pvec_cs(    3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%pvec_cs.'     )) return;
-   allocate(m%pvec_ce(    3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%pvec_ce.'     )) return;
+   allocate(m%parallelFlag( 0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%parallelFlag.')) return;   m%parallelFlag = .false.
+   allocate(m%r_s(          0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%r_s.'         )) return;   m%r_s     = 0.0_ReKi 
+   allocate(m%r_e(          0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%r_e.'         )) return;   m%r_e     = 0.0_ReKi
+   allocate(m%rhat_s(     3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%rhat_s.'      )) return;   m%rhat_s  = 0.0_ReKi
+   allocate(m%rhat_e(     3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%rhat_e.'      )) return;   m%rhat_e  = 0.0_ReKi
+   allocate(m%pvec_cs(    3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%pvec_cs.'     )) return;   m%pvec_cs = 0.0_ReKi
+   allocate(m%pvec_ce(    3,0:p%MaxPlanes-2,1:p%NumTurbines ), STAT=errStat2);   if (Failed0('m%pvec_ce.'     )) return;   m%pvec_ce = 0.0_ReKi
 
    ! WAT - store array of disk average velocities for all turbines
    call AllocAry(m%V_amb_low_disk,3,p%NumTurbines,'m%V_amb_low_disk', ErrStat2, ErrMsg2); if(Failed()) return;
    m%V_amb_low_disk=0.0_ReKi ! IMPORTANT ALLOCATION. This misc var is not set before a low res calcoutput
+   xd%Ufarm = 0.0_ReKi        ! farm-average ambient velocity; set in AWAE_UpdateStates
+   y%Ufarm  = 0.0_ReKi
 
    ! Initialize array to hold all wake plane point data used in constructing the KdTree
    call AllocAry(m%AllPlanePoints, 2, p%MaxPlanes*p%NumTurbines, 'm%AllPlanePoints', ErrStat2, ErrMsg2); if(Failed()) return;
@@ -1526,10 +1711,9 @@ subroutine AWAE_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    ! Initialize the KdTree with no active points
    call kdtree_build(m%KdT, m%AllPlanePoints(:,1:1), n_max=p%MaxPlanes*p%NumTurbines)
    
-   ! track if a plan has left the domain (all planes start in domain).
-   ! Value indicates edge number (+/-1: +/-X, +/-2: +/-Y, +/-3: +/-Z) the plane crossed
-   allocate(m%planeDomainExit(0:p%MaxPlanes-1,1:p%NumTurbines), STAT=ErrStat2);   if (Failed0('m%planeDomainExit.')) return;
-   m%planeDomainExit = 0_IntKi
+   ! Flag per turbine: the first wake-plane domain-exit warning has been issued
+   allocate(m%PlaneExitWarned(1:p%NumTurbines), STAT=ErrStat2);   if (Failed0('m%PlaneExitWarned.')) return;
+   m%PlaneExitWarned = .false.
 
    ! Read-in the ambient wind data for the initial calculate output
    call AWAE_UpdateStates(0, u, p, x, xd, z, OtherState, m, errStat2, errMsg2 ); if(Failed()) return;
@@ -1660,6 +1844,51 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
       errStat = ErrID_None
       errMsg  = ""
 
+#ifdef FF_TIMING_PRINTS
+      ! Report how much of the low-res AMReX data the partial reads skipped
+      if (p%PartialLowRead) then
+         call WrScr('')
+         call WrScr('AWAE low-res AMReX reads: '//trim(Num2LStr(m%NumPartialReads))//' partial, '// &
+                    trim(Num2LStr(m%NumFullReads))//' full.')
+         if (m%NumBoxesTotal > 0.0_R8Ki) then
+            call WrScr('   Partial reads read '//trim(Num2LStr(real(m%NumBoxesRead,ReKi)))//' of '// &
+                       trim(Num2LStr(real(m%NumBoxesTotal,ReKi)))//' boxes ('// &
+                       trim(Num2LStr(real(100.0_R8Ki*m%NumBoxesRead/m%NumBoxesTotal,ReKi)))//'%).')
+         end if
+      end if
+#endif
+
+      ! Write .vtk.series files for disturbed-wind output slices
+      do nt = 1, p%NOutDisWindXY
+         if (.not. p%OutDisWindZvalid(nt)) cycle
+         call Write_DisWind_Series(p, "DisXY", nt)
+      end do
+      do nt = 1, p%NOutDisWindYZ
+         if (.not. p%OutDisWindXvalid(nt)) cycle
+         call Write_DisWind_Series(p, "DisYZ", nt)
+      end do
+      do nt = 1, p%NOutDisWindXZ
+         if (.not. p%OutDisWindYvalid(nt)) cycle
+         call Write_DisWind_Series(p, "DisXZ", nt)
+      end do
+
+      ! Write .vtk.series files for the disturbed-wind volumes: the low-res grid and one high-res grid per turbine
+      if (p%WrDisWind) then
+         call Write_Step_Series(p, "Low.Dis", DisWindVTKExt(p))
+         do nt = 1, p%NumTurbines
+            call Write_Step_Series(p, "HighT"//trim(Num2LStr(nt))//".Dis", DisWindVTKExt(p))
+         end do
+      end if
+
+      if (p%WrAMReXBoxes) call Write_Step_Series(p, "Low.AMReXBoxes",   ".vtk")
+      if (p%WrWakeChunks) call Write_Step_Series(p, "Low.kdtreeChunks", ".vtk")
+
+      if (p%WrPlanes) then
+         ! Write final ParaView .vtk.series files for wake planes
+         call Write_WakePlane_Series(p, m)
+         call Write_WireFrame_Series(p)
+      endif
+
       ! Destroy InflowWind data
       select case(p%Mod_AmbWind)
       case (2)
@@ -1695,6 +1924,61 @@ subroutine AWAE_End( u, p, x, xd, z, OtherState, y, m, errStat, errMsg )
 
 end subroutine AWAE_End
 !----------------------------------------------------------------------------------------------------------------------------------
+!> Read the low-resolution AMReX plotfile for step n (Mod_AmbWind = 4). With partial reads, the wake-grid interactions
+!! are computed from the current wake planes and ComputeReadMask chooses between a partial and a full read.
+!! Cells that are not read are NaN, so any use of them fails visibly instead of using stale wind; they appear as NaN
+!! in the disturbed-wind VTK output.
+subroutine ReadLowResAMReX(n, u, p, m, errStat, errMsg)
+   integer(IntKi),           intent(in   ) :: n          !< Low-resolution time step to read
+   type(AWAE_InputType),     intent(in   ) :: u          !< Inputs (wake planes)
+   type(AWAE_ParameterType), intent(in   ) :: p          !< Parameters
+   type(AWAE_MiscVarType),   intent(inout) :: m          !< Misc variables (Vamb_low and read bookkeeping)
+   integer(IntKi),           intent(  out) :: errStat    !< Error status of the operation
+   character(*),             intent(  out) :: errMsg     !< Error message if errStat /= ErrID_None
+
+   character(*), parameter :: RoutineName = 'ReadLowResAMReX'
+   integer(IntKi)          :: errStat2
+   character(ErrMsgLen)    :: errMsg2
+   integer(IntKi)          :: nBoxesRead, nBoxes   ! AMReX boxes read by a partial read, and boxes in the plotfile
+#ifdef FF_TIMING_PRINTS
+   real(DbKi)              :: tmSerA, tmParA
+#endif
+
+   errStat = ErrID_None
+   errMsg  = ""
+
+   if (p%PartialLowRead) then
+#ifdef FF_TIMING_PRINTS
+      call cpu_time(tmSerA)
+      tmParA = AWAE_WallTime()
+#endif
+      call CalcWakePointTurbineGridInteractions(p, m, u)
+      call ComputeReadMask(p, u, m)
+#ifdef FF_TIMING_PRINTS
+      call AWAE_AddStageTiming('ActiveRegion', tmSerA, tmParA)
+#endif
+   else
+      m%ReadFullDomain = .true.
+   end if
+
+   if (m%ReadFullDomain) then
+      call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
+      call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
+      if (errStat >= AbortErrLev) return
+      m%NumFullReads = m%NumFullReads + 1
+      m%LowBoxesReadStep = -1
+   else
+      m%Vamb_low = ieee_value(0.0_SiKi, ieee_quiet_nan)
+      call ReadWindAMReX_Partial(0, n, p, m%Vamb_low, m%ReadMask, errStat2, errMsg2, nBoxesRead, nBoxes)
+      call SetErrStat(errStat2, errMsg2, errStat, errMsg, RoutineName)
+      if (errStat >= AbortErrLev) return
+      m%NumPartialReads = m%NumPartialReads + 1
+      m%NumBoxesRead    = m%NumBoxesRead  + real(nBoxesRead, R8Ki)
+      m%NumBoxesTotal   = m%NumBoxesTotal + real(nBoxes, R8Ki)
+      m%LowBoxesReadStep = nBoxesRead
+   end if
+end subroutine ReadLowResAMReX
+!----------------------------------------------------------------------------------------------------------------------------------
 !> Loose coupling routine for solving for constraint states, integrating continuous states, and updating discrete and other states.
 !! Continuous, constraint, discrete, and other states are updated for t + Interval
 !! Populates the ambient wind data in low and high resolution grids that is needed for t+dt, i.e., n+1
@@ -1724,10 +2008,16 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    real(ReKi), allocatable    :: AccUVW(:,:)
    logical                    :: WriteWindVTK
    real(DbKi)                 :: t
-   
+#ifdef FF_TIMING_PRINTS
+   real(DbKi)                                      :: tmSer0, tmPar0
+#endif
+
    errStat = ErrID_None
    errMsg  = ""
-   
+
+#ifdef FF_TIMING_PRINTS
+   if (len_trim(AWAE_TimingPrefix) == 0) AWAE_TimingPrefix = 'US:AWAE:UpdateStates'
+#endif
    ! If last time step, don't populate high-resolution grid
    if (n == (p%NumDT - 1)) then
       n_high_low = 0
@@ -1741,6 +2031,11 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    !----------------------------------------------------------------------------
    ! Populate low resolution grids based on ambient wind source
    !----------------------------------------------------------------------------
+
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
 
    select case (p%Mod_AmbWind)
 
@@ -1767,14 +2062,33 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
    ! AMReX-based inflow
    case (4)
 
-      call ReadWindAMReX(0, n, p, m%Vamb_low, errStat2, errMsg2)
-      if (Failed()) return
+      ! With partial reads, the n = 0 read (from AWAE_Init) waits until the initial wake planes exist: it is done
+      ! in the first AWAE_CalcOutput call with valid planes (FARM_InitialCO), which is the first use of the
+      ! data. Until then m%Vamb_low holds zeros, so the first initial call computes on zeros (its outputs
+      ! are set to zero anyway). Every later step reads here, after Transfer_WD_to_AWAE.
+      if (p%PartialLowRead .and. n == 0) then
+         m%LowReadPending = .true.
+         m%Vamb_low       = 0.0_SiKi
+      else
+         m%LowReadPending = .false.
+         call ReadLowResAMReX(n, u, p, m, errStat2, errMsg2)
+         if (Failed()) return
+      end if
 
    end select
+
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('PopulateLowRes', tmSer0, tmPar0)
+#endif
 
    !----------------------------------------------------------------------------
    ! Populate high-resolution grid based on ambient wind source
    !----------------------------------------------------------------------------
+
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
 
    select case (p%Mod_AmbWind)
 
@@ -1897,21 +2211,39 @@ subroutine AWAE_UpdateStates(n, u, p, x, xd, z, OtherState, m, errStat, errMsg)
 
    end select
 
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('PopulateHighRes', tmSer0, tmPar0)
+#endif
+
+   !----------------------------------------------------------------------------
+   ! Farm-average ambient velocity: mean of the disk-averaged ambient velocity of all turbines.
+   ! Always computed (not only for WAT): it is the background drift applied to wake planes that
+   ! have left the low-resolution domain, and it is passed to WakeDynamics as the dominant flow
+   ! direction.
+   !----------------------------------------------------------------------------
+   xd%Ufarm = 0.0_ReKi
+   do nt=1,p%NumTurbines
+      xd%Ufarm = xd%Ufarm + m%V_amb_low_disk(:,nt)
+   enddo
+   xd%Ufarm(1:3) = xd%Ufarm(1:3) / real(p%NumTurbines,ReKi)
+
    !----------------------------------------------------------------------------
    ! Propagate WAT tracer
    !----------------------------------------------------------------------------
 
    if (p%WAT_Enabled) then
 
-      ! Find mean velocity of all turbine disks
-      xd%Ufarm = 0.0_ReKi
-      do nt=1,p%NumTurbines
-         xd%Ufarm = xd%Ufarm + m%V_amb_low_disk(:,nt)
-      enddo
-      xd%Ufarm(1:3) = xd%Ufarm(1:3) / real(p%NumTurbines,ReKi)
+#ifdef FF_TIMING_PRINTS
+      call cpu_time(tmSer0)
+      tmPar0 = AWAE_WallTime()
+#endif
 
       ! add mean velocity * dt to the tracer for the position of the WAT box
       xd%WAT_B_Box = xd%WAT_B_Box + xd%Ufarm*real(p%dt_low,ReKi)
+
+#ifdef FF_TIMING_PRINTS
+      call AWAE_AddStageTiming('PropagateWAT', tmSer0, tmPar0)
+#endif
    endif
 
 contains
@@ -1957,6 +2289,9 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
    CHARACTER(1024)                                :: FileName
    INTEGER(IntKi)                                 :: Un          ! unit number of opened file
    logical                                        :: WriteWindVTK
+#ifdef FF_TIMING_PRINTS
+   real(DbKi)                                     :: tmSer0, tmPar0
+#endif
 
    errStat = ErrID_None
    errMsg  = ""
@@ -1964,7 +2299,27 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
    ! some variables and indexing
    n = nint(t / p%dt_low)
    n_high =  n*p%n_high_low
-   call ComputeLocals(n, u, p, y, m, ErrStat2, ErrMsg2); if (Failed()) return;
+
+   ! Farm-average ambient velocity (updated in AWAE_UpdateStates); WakeDynamics uses it for the dominant flow direction
+   y%Ufarm = xd%Ufarm
+
+   ! Deferred n = 0 low-res read (partial AMReX reads, see AWAE_UpdateStates): done in the first call with wake planes
+   ! from WakeDynamics. The first call in FARM_InitialCO has zeroed inputs (all plane normals zero) and is skipped.
+   if (m%LowReadPending) then
+      if (any(u%xhat_plane(1,0,:) /= 0.0_ReKi .or. u%xhat_plane(2,0,:) /= 0.0_ReKi .or. u%xhat_plane(3,0,:) /= 0.0_ReKi)) then
+         call ReadLowResAMReX(n, u, p, m, errStat2, errMsg2);   if (Failed()) return
+         m%LowReadPending = .false.
+      end if
+   end if
+
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
+   call ComputeLocals(n, u, p, y, m, errStat2, errMsg2);                if (Failed()) return;
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('ComputeLocals', tmSer0, tmPar0)
+#endif
 
    ! Set flag to write wind VTK files if it's the correct step
    WriteWindVTK = mod(n, p%WrDisSkp1) == 0
@@ -1975,18 +2330,42 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
    !  m%iPlaneTurbTurb(2,p%NumTurbines,p%NumTurbines) (High-res grid)
    !----------------------------------------------------------------------------
 
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
    call CalcWakePointTurbineGridInteractions(p, m, u)
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('CalcWakePointTurbineGridInteractions', tmSer0, tmPar0)
+#endif
 
-   ! High-resolution grid output
-   call HighResGridCalcOutput(n_high, u, p, xd, y, m, ErrStat2, ErrMsg2)
-   if (Failed()) return
+   ! high-res
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
+   call HighResGridCalcOutput(n_high, u, p, xd, y, m, errStat2, errMsg2);   if (Failed()) return;
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('HighResGridCalcOutput', tmSer0, tmPar0)
+#endif
 
    ! Low-resolution grid output
+#ifdef FF_TIMING_PRINTS
+   call cpu_time(tmSer0)
+   tmPar0 = AWAE_WallTime()
+#endif
    call LowResGridCalcOutput(n, u, p, xd, y, m, ErrStat2, ErrMsg2)
    if (Failed()) return
+#ifdef FF_TIMING_PRINTS
+   call AWAE_AddStageTiming('LowResGridCalcOutput', tmSer0, tmPar0)
+#endif
 
    ! If it's time to write wind VTK files
    if (WriteWindVTK) then
+#ifdef FF_TIMING_PRINTS
+      call cpu_time(tmSer0)
+      tmPar0 = AWAE_WallTime()
+#endif
 
       if (p%WrDisWind) then
          call WriteDisWindFiles(n, p%WrDisSkp1, p, y, m, ErrStat2, ErrMsg2)
@@ -2004,12 +2383,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(XYSlice, p%OutDisWindZ(k), p%LowRes%oXYZ(3), p%LowRes%nXYZ(3), p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), p%LowRes%dXYZ(3), m%Vdist_low_full, m%outVizXYPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisXY<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileVTKRoot)//".Low.DisXY"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XY Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2 );   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXY"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XY Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), 1_IntKi], &
                                  [p%LowRes%oXYZ(1), p%LowRes%oXYZ(2), p%OutDisWindZ(k)], &
-                                 p%LowRes%dXYZ, m%outVizXYPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizXYPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
 
@@ -2021,12 +2400,12 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(YZSlice, p%OutDisWindX(k), p%LowRes%oXYZ(1), p%LowRes%nXYZ(1), p%LowRes%nXYZ(2), p%LowRes%nXYZ(3), p%LowRes%dXYZ(1), m%Vdist_low_full, m%outVizYZPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisYZ<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileVTKRoot)//".Low.DisYZ"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of YZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2 );   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisYZ"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of YZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [1, p%LowRes%nXYZ(2), p%LowRes%nXYZ(3)], &
                                  [p%OutDisWindX(k),p%LowRes%oXYZ(2),p%LowRes%oXYZ(3)], &
-                                 p%LowRes%dXYZ, m%outVizYZPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizYZPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
 
@@ -2038,17 +2417,49 @@ subroutine AWAE_CalcOutput( t, u, p, x, xd, z, OtherState, y, m, errStat, errMsg
          call ExtractSlice(XZSlice, p%OutDisWindY(k), p%LowRes%oXYZ(2), p%LowRes%nXYZ(2), p%LowRes%nXYZ(1), p%LowRes%nXYZ(3), p%LowRes%dXYZ(2), m%Vdist_low_full, m%outVizXZPlane(:,:,:,1))
 
          ! Create the output vtk file with naming <WindFilePath>/Low/DisXZ<k>.t<n/p%WrDisSkp1>.vtk
-         FileName = trim(p%OutFileVTKRoot)//".Low.DisXZ"//PlaneNumStr//"."//trim(Tstr)//".vtk"
-         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2);   if (Failed()) return;
+         FileName = trim(p%OutFileFFvtkRoot)//".Low.DisXZ"//PlaneNumStr//"."//trim(Tstr)//DisWindVTKExt(p)
+         call WrVTK_SP_header(FileName, "Low resolution, disturbed wind of XZ Slice at time = "//trim(num2lstr(t))//" seconds.", Un, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p));   if (Failed()) return;
          call WrVTK_SP_vectors3D(Un, "Velocity", &
                                  [p%LowRes%nXYZ(1), 1, p%LowRes%nXYZ(3)], &
                                  [p%LowRes%oXYZ(1), p%OutDisWindY(k), p%LowRes%oXYZ(3)], &
-                                 p%LowRes%dXYZ, m%outVizXZPlane, ErrStat2, ErrMsg2)
+                                 p%LowRes%dXYZ, m%outVizXZPlane, ErrStat2, ErrMsg2, Binary=DisWindVTKBinary(p))
          if (Failed()) return
       end do
+
+      ! Low-res AMReX boxes read at this step
+      if (p%WrAMReXBoxes .and. .not. m%LowReadPending) then
+         call Write_AMReX_Boxes(p, m, n, t, Tstr, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end if
+
+      ! Low-res wake chunks in use at this step (kd-tree flags from above)
+      if (p%WrWakeChunks) then
+         call Write_WakeChunks(p, m, t, Tstr, ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end if
+
+      if (p%WrPlanes) then
+         !-------------------------------------------------------------------------
+         ! Write a VTK polydata file containing the four corners of every active
+         ! wake plane for every turbine as a set of quads.
+         !-------------------------------------------------------------------------
+         call Write_Planes_WireFrame(p, u, t, Tstr)
+ 
+         !-------------------------------------------------------------------------
+         ! Write one VTK STRUCTURED_GRID file per wake plane (per turbine) with
+         ! the wake velocity sampled on the plane's structured Y-Z grid, plus a
+         ! ParaView .vtk.series JSON index of all wake-plane files written so far.
+         !-------------------------------------------------------------------------
+         call Write_Planes_Data(p, u, m, n, t, Tstr)
+      endif
+
+#ifdef FF_TIMING_PRINTS
+      call AWAE_AddStageTiming('WriteDisWind', tmSer0, tmPar0)
+#endif
    end if
 
 contains
+
 
    logical function Failed()
       call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
@@ -2580,6 +2991,5 @@ subroutine AWAE_TEST_Interp2D()
          testf=3._ReKi*y +5._ReKi*z + 10.0_ReKi
       end function
 end subroutine 
-
 
 end module AWAE

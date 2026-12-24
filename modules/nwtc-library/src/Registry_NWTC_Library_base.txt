@@ -1,3 +1,6 @@
+# Copyright (C) 2016-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # This file defines types that may be  used from the NWTC_Library
 # include this into a component registry file if you wish to use these types
 # the "usefrom" keyword defines the types for the registry without generating
@@ -30,9 +33,6 @@ typedef     ^             ^                 IntKi                    FileLine  {
 typedef     ^             ^                 IntKi                    FileIndx  {:}
 typedef     ^             ^                 CHARACTER(MaxFileInfoLineLen)  FileList  {:}
 typedef     ^             ^                 CHARACTER(MaxFileInfoLineLen)  Lines     {:}
-
-typedef   NWTC_Library  Quaternion          ReKi                     q0
-typedef     ^             ^                 ReKi                     v  {3}
 
 typedef   NWTC_Library  NWTC_RandomNumber_ParameterType   IntKi      pRNG
 typedef     ^             ^                     IntKi                RandSeed          {3}

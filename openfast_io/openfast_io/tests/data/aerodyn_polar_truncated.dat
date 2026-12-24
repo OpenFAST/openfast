@@ -1,0 +1,17 @@
+! ------------ AirfoilInfo v1.01.x Input File ----------------------------------
+! Minimal polar derived from glue-codes/fast-farm/5MW_Baseline/Airfoils/Cylinder1.dat, truncated mid-table for the EOF regression test.
+! ------------------------------------------------------------------------------
+"DEFAULT"     InterpOrd         ! Interpolation order
+          1   NonDimArea        ! The non-dimensional area of the airfoil
+0             NumCoords         ! The number of coordinates in the airfoil shape file.
+"unused"      BL_file           ! The file name including the boundary layer characteristics of the profile.
+          1   NumTabs           ! Number of airfoil tables in this file.
+! ------------------------------------------------------------------------------
+       0.75   Re                ! Reynolds number in millions
+          0   UserProp          ! User property (control) setting
+False         InclUAdata        ! Is unsteady aerodynamics data included in this table?
+! Table of aerodynamics coefficients
+          3   NumAlf            ! Number of data lines in the following table (promises 3, file has only 2)
+!    Alpha      Cl      Cd        Cm
+  -180.00      0.000   0.5000     0.0
+     0.00      0.000   0.5000     0.0

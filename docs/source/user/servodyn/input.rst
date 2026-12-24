@@ -430,6 +430,10 @@ Bladed Controller Interface
    Name/location of the dynamic library {.dll [Windows] or .so [Linux]} in the
    Bladed-DLL format *[used only with Bladed Interface]*
 
+   The library must be compiled for the same architecture as OpenFAST: a
+   64-bit OpenFAST cannot load a 32-bit library.  See
+   :ref:`faq_32bit_controller` for options to use a 32-bit controller.
+
 **DLL_InFile**    [-]
 
    Name of input file sent to the DLL *[used only with Bladed Interface]*
@@ -442,7 +446,8 @@ Bladed Controller Interface
 **DLL_DT**        [sec]
 
    Communication interval for dynamic library (or "default") *[used only with
-   Bladed Interface]*
+   Bladed Interface]*. Must be a whole multiple of the glue-code time step if
+   a time step can be repeated (see :ref:`glue-repeated-time-step`).
 
 **DLL_Ramp**      [flag]
 

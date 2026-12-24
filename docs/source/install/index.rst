@@ -113,8 +113,8 @@ GitHub Releases
 ---------------
 For Windows systems only, precompiled binaries are made available for each
 release on the OpenFAST GitHub `Releases <https://github.com/openfast/openfast/releases/latest>`_
-page. The binaries are compiled with the Intel Fortran compiler
-version 2020.
+page. The binaries are 64-bit and compiled with the Intel Fortran
+compiler (``ifx``).
 
 .. important::
 
@@ -133,29 +133,38 @@ in each Release. The two assets named "Source code" are not needed.
 .. image:: ../../_static/assets_download.jpg
    :align: center
 
-The zipped file contains the following items:
+The release assets include the following files:
 
-================================================== ==============================================
- File Name                                              Description
-================================================== ==============================================
-openfast_Win32.exe                                  32-bit single precision
-openfast_x64.exe                                    64-bit single precision
-openfast_x64_double.exe                             64-bit double precision
-Map_Win32.dll                                       32-bit MAP++ library
-Map_x64.dll                                         64-bit MAP++ library
-DISCON_DLLS/<64bit or Win32>/DISCON.dll             Controller library for Jonkman 5-MW (formerly called the NREL 5-MW)
-DISCON_DLLS/<64bit or Win32>/DISCON_ITIBarge.dll    Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - ITI Barge
-DISCON_DLLS/<64bit or Win32>/DISCON_OC3Hywind.dll   Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - OC3 Hywind
-================================================== ==============================================
+========================================== ==================================================================================
+ File Name                                  Description
+========================================== ==================================================================================
+OpenFAST.exe                               OpenFAST, 64-bit single precision
+OpenFAST_OpenMP.exe                        OpenFAST, 64-bit single precision with OpenMP
+OpenFAST_Double_Release.exe                OpenFAST, 64-bit double precision
+FAST.Farm.exe                              FAST.Farm, 64-bit single precision
+FAST.Farm_OpenMP.exe                       FAST.Farm, 64-bit single precision with OpenMP
+TurbSim.exe                                TurbSim
+<Module>_Driver.exe                        Stand-alone module drivers (AeroDyn, BeamDyn, HydroDyn, ...)
+<Module>_C_Binding.dll                     C-binding libraries (AeroDyn/InflowWind, HydroDyn, ...)
+OpenFAST-Simulink.dll, FAST_SFunc.mexw64   OpenFAST library and S-Function for MATLAB/Simulink
+DISCON.dll                                 Controller library for Jonkman 5-MW (formerly called the NREL 5-MW)
+DISCON_ITIBarge.dll                        Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - ITI Barge
+DISCON_OC3Hywind.dll                       Controller library for Jonkman 5-MW (formerly called the NREL 5-MW) - OC3 Hywind
+========================================== ==================================================================================
 
-After extracting the contents, the OpenFAST executables
+.. note::
+
+    32-bit executables are no longer provided. To use a 32-bit controller
+    DLL with a 64-bit OpenFAST, see :ref:`faq_32bit_controller`.
+
+After downloading, the OpenFAST executables
 can be tested by opening a command prompt, moving into the directory
 containing the executables, and running a simple test command:
 
 .. code-block:: bash
 
     cd C:\your\path\Desktop\openfast_binaries\
-    openfast_x64.exe /h
+    OpenFAST.exe /h
 
 
 .. _use_docker:
@@ -566,6 +575,33 @@ This flag can be set with the following command:
 .. code-block:: bash
 
     cmake .. -DCMAKE_INSTALL_PREFIX="/usr/local/"
+
+OPENMP
+******
+This flag enables OpenMP so that some modules and TurbSim can run on more than
+one thread. The number of threads is set at run time with the
+``OMP_NUM_THREADS`` environment variable.
+
+.. code-block:: bash
+
+    cmake .. -DOPENMP=ON
+
+With OpenMP, LAPACK routines are called from several threads at once, so the
+BLAS/LAPACK library must allow that. When the library found is OpenBLAS, CMake
+checks how it was built and prints a warning in these two cases:
+
+- A pthreads build of OpenBLAS: set the environment variable
+  ``OPENBLAS_NUM_THREADS=1`` when running. Otherwise OpenBLAS starts its own
+  threads inside each OpenMP thread, which can be much slower and makes results
+  differ slightly with the number of threads.
+- A single-threaded build of OpenBLAS: this is safe only if OpenBLAS was built
+  with ``USE_LOCKING=1``, which CMake cannot detect. Without it, results can be
+  wrong and TurbSim can fail at random with errors such as ``LAPACK_SPOTRF:
+  Leading minor of order N of A is not positive definite``. Use a pthreads or
+  OpenMP build of OpenBLAS, or another BLAS/LAPACK library.
+
+The check applies to the library found when CMake runs. A different library
+loaded at run time is not checked.
 
 Setting the build tool
 ++++++++++++++++++++++

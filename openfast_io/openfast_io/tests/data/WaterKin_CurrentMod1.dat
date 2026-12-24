@@ -1,0 +1,22 @@
+MoorDyn Waves and Currents input file
+Minimal CurrentMod=1 fixture for round-trip testing of read_WaterKin/write_WaterKin
+--------------------------- WAVES -------------------------------------
+0                    WaveKinMod  - type of wave input {0 no waves; 1 use the old method; 2 use the hybrid method}
+""                   WaveKinFile - file containing wave elevation time series at 0,0,0 # Ignored if WaveKinMod = 2
+0                    dtWave      - time step to use in setting up wave kinematics grid (s) # Ignored if WaveKinMod = 2
+0                    WaveDir     - wave heading (deg) # Ignored if WaveKinMod = 2
+2                                - X wave input type (0: not used; 1: list values in ascending order; 2: uniform specified by -xlim, xlim, num)
+-24, 150, 100                    - X wave grid point data
+2                                - Y wave input type (0: not used; 1: list values in ascending order; 2: uniform specified by -xlim, xlim, num)
+-100, 100, 5                     - Y wave grid point data
+2                                - Z wave input type (0: not used; 1: list values in ascending order; 2: uniform specified by -xlim, xlim, num)
+-600, 0, 60                      - Z wave grid point data
+--------------------------- CURRENT -------------------------------------
+1                    CurrentMod  - type of current input {0 no current; 1 steady current profile described below; 2 hybrid method}
+z-depth     x-current      y-current  # Ignored if CurrentMod = 2
+(m)           (m/s)         (m/s)     # Ignored if CurrentMod = 2
+-11.0 0.2 0
+-7.5 0.25 0.01
+-3.0 0.3 0.02
+0.0 0.35 0.03
+--------------------- need this line ------------------

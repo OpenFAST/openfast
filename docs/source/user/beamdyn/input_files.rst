@@ -266,6 +266,12 @@ keyword “DEFAULT” sets ``N_Fact = 5``.
 time-integration in seconds. The keyword “DEFAULT” may be used to
 indicate that the module should employ the time increment prescribed by
 the driver code (FAST/stand-alone driver program).
+``DTBeam`` must be equal to or an integer divisor of the glue-code or
+driver time step ``DT``. When it is smaller, BeamDyn takes
+``DT``/``DTBeam`` steps per glue-code or driver step, and output is
+written every ``DT``. In OpenFAST with tight coupling (``ModCoupling`` =
+2 or 3), the glue code integrates the BeamDyn states at ``DT`` and
+``DTBeam`` is not used.
 
 ``load_retries`` specifies the maximum number of load retries allowed. This option
 currently works only for static analysis. For every load retry, the applied load is
@@ -310,9 +316,22 @@ and finite differenced tangent stiffness matrices. If for any entry in the matri
 the relative difference exceeds this value the simulation will terminate. The “DEFAULT” value
 is currently set to ``1e-01``.
 
-``RotStates`` is a flag that indicates if BeamDyn's continuous states should be
-oriented in the rotating frame during linearization analysis when coupled to OpenFAST. 
-If multi-blade coordinate (MBC3) analysis is performed, ``RotStates`` must be ``true``.
+``RotStates`` selects the coordinate system used for BeamDyn's continuous-state
+perturbations in OpenFAST linearization matrices (``A``, ``B``, ``C``). For
+multi-blade coordinate (MBC3) analysis, ``RotStates`` must be ``true``.
+
+- ``RotStates = true``: State perturbations in ``A``, ``B``, and ``C`` are
+  expressed in the rotating blade reference coordinate system.
+- ``RotStates = false``: State perturbations in ``A``, ``B``, and ``C`` are
+  expressed in the fixed global coordinate system.
+
+.. note::
+   In OpenFAST ``.lin`` files, BeamDyn continuous-state operating points
+   (:math:`{\underline{x}}_{\text{op}}`, :math:`\dot{{\underline{x}}}_{\text{op}}`)
+   stay in BeamDyn's internal BD coordinate system. They are not in the same
+   frame as the state perturbations in the ``A`` matrix. Reconstructing a
+   perturbed state from a ``.lin`` file therefore uses a frame-coupled map
+   rather than simple addition; see :ref:`bd-linearization-frames`.
 
 Geometry Parameter
 ~~~~~~~~~~~~~~~~~~

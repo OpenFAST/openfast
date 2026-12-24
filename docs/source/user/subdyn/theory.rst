@@ -167,16 +167,25 @@ Member or Element Local Coordinate System (:math:`{x_e, y_e, z_e}`) (:numref:`el
    start node (S,MJointID1).
 
 -  The local  :math:`z_{e}` axis is along the elastic axis of the member, directed from
-   the start node (S) to the end node (E,MJointID2). Nodes are ordered
-   along the member main axis directed from start joint to end joint
+   the start node (MJointID1) to the end node (MJointID2). Nodes are ordered
+   along the member main axis directed from the start joint to the end joint
    (per user's input definition).
 
--  The local  :math:`x_{e}` axis is parallel to the global :math:`\text{XY}` plane, and
-   directed such that a positive, less than or equal to 180 :math:`^\circ` rotation
-   about it, would bring the local :math:`z_{e}` axis parallel to the global *Z* axis.
+-  For a member with its spin angle *MSpin* set to zero. The local :math:`x_{e}` axis is
+   parallel to the global :math:`\text{XY}` plane, and directed such that a positive, less
+   than or equal to 180 :math:`^\circ` rotation about it, would bring the local :math:`z_{e}`
+   axis parallel to the global *Z* axis.
+
+-  A nonzero *MSpin* rotates the member about its local :math:`z_{e}` axis following the
+   right-hand convention from the orientation described above. As a result, the local
+   :math:`x_{e}` axis will no longer be parallel to the global :math:`\text{XY}` plane.
 
 -  The local :math:`y_{e}` axis can be found assuming a right-handed Cartesian
    coordinate system.
+
+-  Side A and Side B of a rectangular beam cross section are assumed to be parallel to the
+   local :math:`x_{e}` axis and :math:`y_{e}` axis, respectively. Therefore, the cross
+   section can be reoriented using *MSpin*.
 
 .. _element-cs:
 
@@ -332,7 +341,7 @@ The Craig-Bampton reduction is described in :numref:`GenericCBReduction`.
 
 Self-Weight Loads  
 ~~~~~~~~~~~~~~~~~
-The loads caused by self-weight are precomputed during initialization
+For fixed-bottom structures, the loads caused by self-weight are precomputed during initialization
 based on the undisplaced configuration. It is therefore assumed that the
 displacements will be small and that P-delta effects are small for the
 substructure. 
@@ -361,7 +370,16 @@ coordinate system):
 
 Note also that if lumped masses exist (selected by the user at
 prescribed joints), their contribution will be included as concentrated
-forces along global *Z* at the relevant nodes.
+forces along global *Z* at the relevant nodes. Additional moments will
+also be included if the concentrated mass is offset from the node it is
+attached to.
+
+For floating structures, the loads caused by self-weight are recomputed
+at each time step for the displaced structure. Only rigid-body motion is
+considered. The small elastic deflection is neglected. In this case, the
+direction cosine matrix :math:`D_c` in Eq. :eq:`FG` is replaced with the
+product of the rigid-body rotation matrix and the constant element direction
+cosine matrix.
 
 
 Beam Element Formulation    
@@ -615,9 +633,9 @@ Finite element formulation of a pretension cable
 
 The rotational degrees of freedom are omitted for conciseness since
 these degrees of freedom are not considered in this cable element. The
-linear formulation from is applied to both nodes of a finite element,
-interpreting the force at each node as the internal force that the
-element exert on the nodes. Using this convention, the pretension cable
+linear force--displacement relations derived above are applied to both
+nodes of a finite element, interpreting the force at each node as the
+internal force that the element exerts on the nodes. Using this convention, the pretension cable
 element can be represented with an element stiffness matrix
 :math:`\boldsymbol{K}_e` and an additional nodal load vector
 :math:`\boldsymbol{f}_{e,0}` such that the static equilibrium equation
@@ -673,23 +691,24 @@ equations leads to the formulation of a truss element. The linear model
 above is only valid for :math:`L_d-L_0>0`, that is
 :math:`(L_e-L_0+u_{z,2}-u_{z,1})>0`, and the implementation should abort
 if this condition is not reached at a given time. If the cable has a
-positive mass density :math:`\rho`, the mass matrix of the element is
-given by:
+positive mass density :math:`\rho` (mass per unit length), the mass
+matrix of the element is the *linear* consistent mass matrix, obtained
+from the same linear interpolation of the displacement field used above:
 
 .. math::
 
    \begin{aligned}
-   \boldsymbol{M}_e = \rho L_e
+   \boldsymbol{M}_e = \rho L_0
    \left[
    \begin{array}{*{12}c}
-   13/35 & 0       & 0   & &         & & 9/70  & 0       & 0   & &         & \\
-   0     & 13/35   & 0   & & \boldsymbol{0}_3 & & 0     & 9/70    & 0   & & \boldsymbol{0}_3 & \\
+   1/3   & 0       & 0   & &         & & 1/6   & 0       & 0   & &         & \\
+   0     & 1/3     & 0   & & \boldsymbol{0}_3 & & 0     & 1/6     & 0   & & \boldsymbol{0}_3 & \\
    0     & 0       & 1/3 & &         & & 0     & 0       & 1/6 & &         & \\
          &         &     & &         & &       &         &     & &         & \\
          & \boldsymbol{0}_3 &     & & \boldsymbol{0}_3 & &       & \boldsymbol{0}_3 &     & & \boldsymbol{0}_3 & \\
          &         &     & &         & &       &         &     & &         & \\
-   9/70  & 0       & 0   & &         & & 13/35 & 0       & 0   & &         & \\
-   0     & 9/70    & 0   & & \boldsymbol{0}_3 & & 0     & 13/35   & 0   & & \boldsymbol{0}_3 & \\
+   1/6   & 0       & 0   & &         & & 1/3   & 0       & 0   & &         & \\
+   0     & 1/6     & 0   & & \boldsymbol{0}_3 & & 0     & 1/3     & 0   & & \boldsymbol{0}_3 & \\
    0     & 0       & 1/6 & &         & & 0     & 0       & 1/3 & &         & \\
          &         &     & &         & &       &         &     & &         & \\
          & \boldsymbol{0}_3 &     & & \boldsymbol{0}_3 & &       & \boldsymbol{0}_3 &     & & \boldsymbol{0}_3 & \\
@@ -698,8 +717,31 @@ given by:
    \right]
    \label{eq:MassMatrixPreTension}\end{aligned}
 
-with :math:`L_e` the *undisplaced* length of the element (not
-:math:`L_0`).
+with :math:`L_0` the *rest* (unstretched) length of the cable,
+:math:`L_0=L_e/(1+\epsilon_0)`.
+
+Because the displacement varies linearly along the element (the cable is
+never subdivided and carries no bending shape), the translational mass is
+isotropic: the diagonal terms are :math:`1/3` and the terms coupling the
+two nodes are :math:`1/6`, identical in the axial and transverse
+directions. No inertia is associated with the rotational degrees of
+freedom, consistent with the slender-rod idealization. A purely collinear
+assembly therefore carries no inertia about its own axis. This element mass
+reproduces the rigid-body inertia of a uniform thin rod exactly: a total
+mass :math:`m=\rho L_0`, an inertia :math:`m L_e^2/3` about an end, and
+:math:`m L_e^2/12` about its centre. The same mass matrix is also used for
+*rigid-link* members, which share this straight two-node formulation. In
+the case of rigid-link members, :math:`L_0=L_e`.
+
+For consistency with the mass matrix, the self-weight of a cable element is
+also based on the rest length: the total gravity load of the element is
+:math:`\rho L_0 g`, distributed over the element length :math:`L_e`.
+
+Since cables and rigid links carry no rotational inertia (and cables no
+bending stiffness), a joint connected only to cable and/or rigid-link
+members has rotational degrees of freedom with neither mass nor stiffness.
+In this case, a small concentrated mass with rotational inertia should be
+added at the joint to keep the system well conditioned.
 
 .. _SD_ControlCable:
 
@@ -747,6 +789,11 @@ The tension force at a given time is given by inserting :eq:`DeltaLTot` into :eq
    \begin{aligned}
        T(t)=- E A \frac{\Delta L_0 + \Delta L_c }{L_e + \Delta L_0 + \Delta L_c}
    \end{aligned}
+
+The mass and self-weight of a controlled cable are computed at
+initialization from the rest length :math:`L_0` associated with the initial
+pretension :math:`T_0`. They are not updated when the controller changes the
+rest length :math:`L_r(t)`, so that the cable mass is conserved.
 
 
 In the following we provide details on the implementation and the approximation introduced.
@@ -1198,8 +1245,10 @@ degrees of freedom, and as such, can be treated as *linear* *multipoint*
 constraints. Rigid members can be used to join dissimilar elements
 together or model a link of large stiffness between two elastic bodies
 (see Cook :cite:`cook`). Mass properties for
-rigid link may be provided in the input file, in which case the mass
-matrix of a beam element is used for this rigid link.
+rigid link may be provided in the input file, in which case the linear
+consistent mass matrix of a straight two-node rod, also used for cables, is
+used for this rigid link (see :numref:`SD_PretensionCable`), with
+:math:`L_0=L_e`.
 
 A rigid link between the nodes :math:`j` and :math:`k` is considered,
 referred to as the element :math:`j-k`. The six degrees of freedom of a
@@ -1293,9 +1342,9 @@ The constraint are applied after the full system has been assembled.
 Spring Elements
 ~~~~~~~~~~~~~~~
 
-Do not confuse the spring member with the springs defined as 
-a boundary condition in land-based systems. The spring element 
-relates two joints by means of a 6 by 6 stiffness matrix that 
+Do not confuse the spring member with the springs defined as
+a boundary condition in land-based systems. The spring element
+relates two joints by means of a 6 by 6 stiffness matrix that
 is assumed symmetric (k_ij = k_ji).
 
 .. math::
@@ -1311,7 +1360,7 @@ is assumed symmetric (k_ij = k_ji).
       k_{61} & k_{62} & k_{63} & k_{64} & k_{65} & k_{66} \\
       \end{bmatrix}\end{aligned}
 
-The spring element does not have a mass associated. However, if desired, a lumped mass can be 
+The spring element does not have a mass associated. However, if desired, a lumped mass can be
 defined at the joints.
 
 Since each joint has 6 DOFs (3 translations and 3 rotations), mathematically, the
@@ -1326,11 +1375,12 @@ spring element has a 12 by 12 dimension.
       -k_{6x6} & k_{6x6}  \\
       \end{bmatrix}\end{aligned}
 
-The spring element must be defined between two coincident joints and the orientation has to be 
-provided by means of the direction cosine. This allows the assembly of the spring element in the
-global system stiffness matrix. 
+The spring element must be defined between two coincident joints. Its orientation can be
+provided by means of a direction cosine matrix. Alternatively, **COSMID=-1** aligns the
+spring's local axes with the global axes. This orientation allows the assembly of the spring
+element in the global system stiffness matrix.
 
-The spring element can be connected to beams, kinematic joints (e.g., revolute joint, universal joint, 
+The spring element can be connected to beams, kinematic joints (e.g., revolute joint, universal joint,
 and spherical joint), the interface joint and rigid links. However, it cannot be connected to a cable.
 
 .. _GenericCBReduction:
@@ -1960,84 +2010,116 @@ The case **GuyanDampMod=2**, is similar to the previous case, except that the us
 
 Static-Improvement Method
 ~~~~~~~~~~~~~~~~~~~~~~~~~
-To account for the effects of static gravity (member self-weight) and
-buoyancy forces, one would have to include all of the structural axial
-modes in the C-B reduction. This inclusion often translates into
-hundreds of modes to be retained for practical problems. An alternative
-method is thus promoted to reduce this limitation and speed up SubDyn.
-This method is denoted as SIM, and computes two static solutions at each
-time step: one based on the full system stiffness matrix and one based
-on the reduced stiffness matrix. The dynamic solution then proceeds as
-described in the previous sections, and at each time step the
-time-varying dynamic solution is superimposed on the difference between
-the two static solutions, which amounts to quasi-statically accounting
-for the contribution of those modes not directly included within the
-dynamic solution.
+The C-B reduction retains only the *m* lowest-frequency internal modes.
+The discarded high-frequency modes, in particular the axial modes of the
+members, still contribute to the quasi-static deflection of the structure
+under loads that vary slowly compared to their natural periods, such as
+self-weight, buoyancy, and the distributed inertial load caused by the
+motion of the transition pieces or of the floating body. Capturing these
+contributions with the dynamic solution alone would often require
+hundreds of modes for practical structures. The static-improvement
+method (SIM), activated with **SttcSolve**, instead accounts for the
+truncated modes quasi-statically: at each time step, their static
+response to the current loads is superimposed on the C-B solution.
 
-The SIM formulation provides a correction for the displacements of the
-internal nodes. The uncorrected displacements are now noted :math:`{\hat{U}}_{L}`, while
-the corrected displacements are noted :math:`U_L`. The SIM correction
-consists in an additional term :math:`U_{L,\text{SIM}}` obtained 
-as the static deflection of all the internal DOFs (:math:`U_{L0}`)
-minus the static deflection associated
-with C-B modes (:math:`U_{L0m}`), as cast in :eq:`SIM` :
+**Derivation**
+
+The internal displacements are expanded using the Guyan modes and all
+:math:`L` internal modes, :math:`U_L = \Phi_R U_R + \Phi_L q_L`. Inserting
+this expansion into the second block row of Eq. :eq:`main2`, neglecting
+damping, and using :math:`K_{LR} + K_{LL}\Phi_R = 0` (Eq. :eq:`PhiR`),
+:math:`\Phi_L^T M_{LL}\Phi_L = I`, and :math:`\Phi_L^T K_{LL}\Phi_L = \Omega_L^2`,
+leads to a set of uncoupled modal equations:
+
+.. math:: :label: SIMmodal
+
+   \ddot{q}_L + \Omega_L^2 q_L = \Phi_L^T \hat{F}_L
+   ,\qquad
+   \hat{F}_L = F_L - \bar{M}_{LR}\,\ddot{U}_R
+   ,\qquad
+   \bar{M}_{LR} = M_{LL}\Phi_R + M_{LR}
+
+where :math:`F_L = F_{L,e} + F_{L,g}`, and :math:`\hat{F}_L` is the effective
+load on the internal DOFs. In addition to the external and gravity loads, it
+contains the inertial (d'Alembert) load of the internal nodes as they follow
+the accelerating boundary nodes through the Guyan modes. The first *m*
+equations are the retained C-B modes, which are integrated in time
+(Eq. :eq:`ddotqm`, noting that :math:`\Phi_m^T \bar{M}_{LR} T_I = \tilde{M}_{mB}`).
+For the truncated modes, :math:`j>m`, the natural frequencies
+:math:`\omega_j` are assumed to be well above the frequency content of
+:math:`\hat{F}_L`, so that the modal inertia can be neglected and
+:math:`q_j \approx \phi_j^T \hat{F}_L / \omega_j^2`, with :math:`\phi_j` the
+*j*-th column of :math:`\Phi_L`. The internal displacements become:
 
 .. math::   :label: SIM
 
-   U_L = \hat{U}_L + U_{L,\text{SIM}} =\hat{U}_L+  \underbrace{U_{L0} - U_{L0m}}_{U_{L,\text{SIM}}} = \underbrace{\Phi_R U_R + \Phi_m q_m}_{\hat{U}_L}  +  \underbrace{\Phi_L q_{L0}}_{U_{L0}} - \underbrace{\Phi_m q_{m0}}_{U_{L0m}} 
- 
+   U_L = \underbrace{\Phi_R U_R + \Phi_m q_m}_{\hat{U}_L} + U_{L,\text{SIM}}
+   ,\qquad
+   U_{L,\text{SIM}} = \sum_{j>m} \frac{\phi_j \phi_j^T}{\omega_j^2}\, \hat{F}_L
+   = \underbrace{K_{LL}^{-1} \hat{F}_L}_{U_{L0}} - \underbrace{\Phi_m \Omega_m^{-2} \Phi_m^T \hat{F}_L}_{U_{L0m}}
 
-.. where the expression for :math:`U_{L0}` and :math:`U_{L0m}` will be derived in the next paragraph.
-   will be derived in the next paragraph. Eq. :eq:`SIM` can be rewritten as:
-            \begin{bmatrix} 
-                U_R \\ 
-                    U_L 
-            \end{bmatrix} =
-          \begin{bmatrix} 
-                I & 0 & 0 & 0 \\
-               \Phi_R & \Phi_m & \Phi_L & -\Phi_m 
-            \end{bmatrix} 
-            \begin{bmatrix} 
-                U_R \\ 
-                    q_m \\
-                    q_{L0} \\
-                    q_{m0}
-            \end{bmatrix}
-    with:
-        U_{L0} = \Phi_L q_{L0}, \qquad U_{L0m} = \Phi_m q_{m0}
+where :math:`\hat{U}_L` is the uncorrected C-B displacement, and the spectral
+expansion :math:`K_{LL}^{-1} = \Phi_L \Omega_L^{-2} \Phi_L^T` was used.
+The SIM correction is thus the difference between two static solutions
+obtained under the same effective load with the boundary nodes fixed: the
+static deflection of the full internal system, :math:`U_{L0}`, and the
+static deflection represented by the retained C-B modes, :math:`U_{L0m}`.
+Subtracting :math:`U_{L0m}` avoids double counting the quasi-static response
+of the retained modes, which is already contained in :math:`q_m`. In the
+limiting cases, :math:`U_{L,\text{SIM}} = U_{L0}` for a Guyan reduction
+(:math:`m=0`), and :math:`U_{L,\text{SIM}}=0` if all modes are retained.
 
-where :math:`{q_{m0}}` and :math:`{q_{L0}}` are the *m* and *L* modal coefficients that are assumed to be
-operating in a static fashion. These coefficients are
-calculated under the C-B hypothesis that the boundary nodes are fixed.
-The static displacement vectors can be calculated as follows:
+**Implementation**
 
+Expressing the boundary accelerations in terms of the TP accelerations
+(Eq. :eq:`UTP`), Eq. :eq:`SIM` is split into a load term and an
+acceleration term:
 
-.. math::  :label: SIM3
-	
-	K_{LL} U_{L0} = F_{L,e} + F_{L,g}
+.. math::  :label: SIM2
 
-By pre-multiplying both sides times , Eq. :eq:`SIM3` can be
-rewritten as: :math:`{\Phi_L^T K_{LL} \Phi_L q_{L0} = \Phi_L^T  \left( F_{L,e} + F_{L,g} \right) = \tilde{F}_L }` or, recalling that :math:`{\Phi_L^T K_{LL} \Phi_L = \Omega_L^2}`, as: :math:`{\Omega_L^2 q_{L0} =\tilde{F}_L }`, or equivalently in terms of :math:`U_{L0}`:
+   U_{L,\text{SIM}} = \left( K_{LL}^{-1} - \Phi_m \Omega_m^{-2} \Phi_m^T \right) F_L - S_{LG}\, \ddot{U}_G
+   ,\qquad
+   S_{LG} = K_{LL}^{-1} \bar{M}_{LR}\, T_I\, G - \Phi_m \Omega_m^{-2}\, \tilde{M}_{mB}
 
-.. math::  :label: UL02
+The constant matrix :math:`S_{LG}` is computed at initialization. Its second
+term uses the same coupling matrix :math:`\tilde{M}_{mB}` as the state
+equation, so that the retained and truncated modes are subjected to the same
+inertial load. The vector :math:`\ddot{U}_G` contains the Guyan accelerations
+that drive the retained modes in the state equation, and :math:`G` is the
+corresponding transformation to the TP accelerations:
 
-	U_{L0} = \Phi_L \left[ \Omega_L^2 \right]^{-1} \tilde{F}_L 
+- Fixed-bottom structure: :math:`G=I` and :math:`\ddot{U}_G = \ddot{U}_{TP}`,
+  the accelerations of the TPs in the global coordinate system.
 
-Similarly:
+- Floating structure with a single TP that also serves as the rigid-body
+  reference point: :math:`G=I` and :math:`\ddot{U}_G = R_{g2b}\ddot{U}_{TP}`,
+  the TP acceleration expressed in the body coordinate system.
 
-.. math::  :label: UL0m2
+- Floating structure with a dedicated rigid-body reference point
+  (**TPID** = 0) and coupled TPs: :math:`\ddot{U}_G` contains the rigid-body
+  acceleration of the reference point, followed by the accelerations of the
+  coupled TPs relative to the rigid-body motion, all in the body coordinate
+  system. :math:`G` maps these quantities to the TP accelerations.
 
-   K_{LL} U_{L0m} = F_{L,e} + F_{L,g} \quad\rightarrow \quad U_{L0m} = \Phi_m \left[ \Omega_m^2 \right]^{-1} \tilde{F}_m 
+In the floating case, the loads :math:`F_L` are also rotated to the body
+coordinate system, so that :math:`U_{L,\text{SIM}}` is obtained in the body
+coordinate system (see :numref:`SD_summary`).
+For the fixed-bottom case, :math:`F_L` includes the extra moments described
+in :numref:`SD_ExtraMoment`.
 
-with :math:`\tilde{F}_m =\Phi_m^T(F_{L,e} + F_{L,g})`.
-Note that: :math:`{ \dot{U}_{L0} = \dot{q}_{L0} = \dot{U}_{L0m} = \dot{q}_{m0} =0 }` and :math:`{ \ddot{U}_{L0} = \ddot{q}_{L0} = \ddot{U}_{L0m} = \ddot{q}_{m0} =0 }`.
+Notes:
 
-In the floating case the loads :math:`F_L` is rotated to the body coordinate system when "GuyanLoadCorrection" is True (see :numref:`SD_ExtraMoment` for more details and :numref:`SD_summary` for the final equations used).
+- Only the displacements of the internal nodes are corrected (Eq. :eq:`y2motions`).
+  Consistent with the quasi-static assumption, the time derivatives of
+  :math:`U_{L,\text{SIM}}` are neglected, and the velocities and accelerations
+  of the internal nodes are not modified.
 
+- The SIM displacements are included in the computation of the element
+  loads (Eq. :eq:`el_loads`).
 
-
-
-
+- In the floating case, the centripetal loads associated with the angular
+  velocity of the body are not included in :math:`\hat{F}_L`, consistent
+  with the state equation of the retained modes.
 
 
 
@@ -2345,40 +2427,83 @@ SubDyn calculates 12-vector element loads in the element coordinate system using
 
 .. math:: :label: el_loads
 
-	\text{Element Inertia load:} ~~ F_{I,12}^e   &= [D_{c,12}]^T [m] \ddot{U}_{e,12}
-	
-	\text{Element Stiffness load:} ~~ F_{S,12}^e &= [D_{c,12}]^T [k] \left[ \hat{U}_e + U_{L,\text{SIM}} \right]_{12}
+	\text{Element elastic load:} ~~ F_{k,12}^e &= [D_{c,12}]^T [k] \left[ \hat{U}_e + U_{L,\text{SIM}} \right]_{12}
  
-where [*k*] and [*m*] are element stiffness and mass matrices expressed in the global frame, 
-:math:`D_{c,12}` is a 12x12 matrix of DCM for a given element, 
-the subscript 12 indicates that the 12 degrees of freedom of the element are considered,
-and :math:`U_e` and :math:`\ddot{U}_e` are element nodal deflections and accelerations respectively,
-which can be obtained from Eq. :eq:`y2` and may contain the static displacement contribution :math:`U_{L,\text{SIM}}`.  There is no good way to quantify the damping forces for each element, so
-the element damping forces are not calculated.
+where [*k*] is the element stiffness matrix expressed in the global frame,
+:math:`D_{c,12}` is a 12x12 direction cosine matrix for a given element
+(the subscript 12 indicates that the 12 degrees of freedom of the element are considered),
+and :math:`U_e` is the element nodal deflection,
+which can be obtained from Eq. :eq:`y2` and may contain the static displacement contribution :math:`U_{L,\text{SIM}}`.
+There is no good way to quantify the damping forces for each element, so the element damping forces are not calculated.
 
 **Nodal loads**
 
-For a given element node, the loads are the 6-vector with index 1-6 or 7-12 for the first or second node respectively. By convention, the 6-vector is multiplied by -1 for the first node and +1 for the second node of the element:
+For a given element, the loads are the 6-vector with index 1-6 or 7-12 for the first or second node, respectively.
+By convention, the 6-vector is multiplied by -1 for the first node and +1 for the second node of the element:
 
 .. math:: :label: nd_loads
 
-         F_{6}^{n_1}  = - F_{12}^e(1:6)
+         F_{6}^{n_1}  = - ( F_{k,12}^e(1:6)  - F_{eq,12}^e(1:6)  )
          ,\quad
-         F_{6}^{n_2}  = + F_{12}^e(7:12)
+         F_{6}^{n_2}  = + ( F_{k,12}^e(7:12) - F_{eq,12}^e(7:12) )
 
-The above applies for the inertial and stiffness loads.
- 
+where :math:`F_{eq,12}^e` contains the equivalent nodal moments of the distributed loads that act along the element, namely its self-weight and
+its inertial (d'Alembert) load. They are obtained from the element mass matrix in the global frame, [*m*] (Eq. :eq:`me1`), which is the same matrix
+used to assemble the system mass matrix. The 12-vector of gravity minus nodal accelerations of the element is:
+
+.. math:: :label: wInertia
+
+   a_{12}^e = G_{12} - R_{g2b,12}\, \ddot{U}_{12}^e
+
+where :math:`\ddot{U}_{12}^e` contains the translational and rotational accelerations of the two element nodes in the global frame (Guyan or
+rigid-body motion plus the elastic C-B contribution), :math:`G_{12}` contains the gravity vector at the translational degrees of freedom (1:3 and 7:9)
+and zeros at the rotational ones, and :math:`R_{g2b,12}` is the 12x12 block-diagonal matrix built from :math:`R_{g2b}`. Both terms are resolved in the
+frame of :math:`[k] U_e`: the global frame for a fixed-bottom structure (:math:`R_{g2b}=I`), and the rigid-body frame for a floating structure.
+The equivalent nodal moments are the rotational rows of the resulting consistent load vector:
+
+.. math:: :label: Feq_moments
+
+   F_{eq,12}^e(4:6) = \left( [m]\, a_{12}^e \right)(4:6)
+   ,\qquad
+   F_{eq,12}^e(10:12) = \left( [m]\, a_{12}^e \right)(10:12)
+
+These moments are recomputed at every time step and transformed to the element coordinate system together with :math:`[k] U_e`. For a structure at rest,
+they reduce to the classical :math:`\pm \rho A_z g L_e^2/12` self-weight moments of Eq. :eq:`FG`. Because the same element mass matrix appears in the equations
+of motion, the nodal moments are consistent with the nodal equilibrium of the finite-element model whenever the structure accelerates, including the
+contributions of the rotational accelerations and rotary inertia. For example, the moment reported at a free end with no applied moment vanishes when all
+modes are retained or when the static improvement method is used (apart from the modal damping forces), and in free fall the self-weight and inertial
+loads cancel so that the member loads vanish. Note that other external
+load components, such as hydrodynamic and hydrostatic loads, are mapped to SubDyn as simple lumped nodal loads without additional equivalent moments; therefore, no correction
+is required. The equivalent forces of the distributed loads are omitted in :math:`F_{eq,12}^e` because the reconstruction of nodal forces is done using element averaging (interpolation)
+and extrapolation instead as explained below. This method provides better reconstruction of member forces due to distributed external loads, such as those from HydroDyn, which
+are simplified into lumped loads by OpenFAST mesh mapping.
 
 **Member nodal loads requested by the user**
 
 The user can output nodal loads for a set of members (see :numref:`SD_Member_Output`).
 
-For the user requested member nodal outputs, the loads are either: 1) the appropriate 6-vector at the member end nodes, or, 2) the average of the 6-vectors from the two elements surrounding a node for the nodes in the middle of a member. When averaging is done, the 12-vectors of both surrounding elements are expressed using the DCM of the member where outputs are requested.
+For the user requested nodal load outputs, additional post-processing of the elastic loads is required. The post-processing depends on whether the requested node
+is an interior node in the middle of a member or a member end node/user-defined joint.
+
+For an interior node, the reported load is the average of :math:`F_{6}` computed from the two elements the node connects. The resulting forces and moments are resolved
+in the element local coordinate system of the member for output.
+
+For an end node, SubDyn will compute :math:`F_{6}` for the end node and the neighboring node on the same member if the member has more than one element. These loads are
+computed using the first and second element of the member from the end node, respectively. The reported member end force is linearly extrapolated from these forces.
+Again, the output loads are expressed in the element local coordinate system of the member requested. If the member only has one element, no extrapolation is done for
+the end node, and SubDyn reports :math:`F_{6}` as is. In general, we recommend subdividing each member into at least two elements for more accurate load outputs at the
+end nodes.
+
+Note that the averaging and extrapolation effectively assume that the forces vary linearly along the member, which corresponds to uniform distributed external loads
+on the member. This is usually an adequate approximation for load reconstruction. However, it can yield large errors if a large point load, such as that from a mooring
+fairlead, is mapped to a member interior node. This kind of situation should be avoided when setting up the model. Large external point loads should always be mapped
+to user-defined joints instead.
 
 
 **"AllOuts" nodal loads**
 
-For "AllOuts" nodal outputs, the loads are not averaged and the 6-vector (with the appropriate signs) are directly written to file.
+With the "AllOuts" option, the two end loads of each member are directly written to file. The outputs follow the same sign convention explained above, and, if the
+member has more than one element, the end forces are linearly extrapolated from the forces computed for the first and second element from the end node.
 
 **Reaction nodal loads**
 (See :numref:`SD_Reaction`)
@@ -2405,8 +2530,10 @@ reference point (0,0,-**WtrDpth**) in the global reference frame, with
 
 To obtain this overall reaction, the forces and moments at the :math:`N_\text{React}` restrained
 nodes are expressed in the global coordinate frame and gathered into the vector :math:`F_{\text{React}}`, which is a (6*N\ :sub:`React`) array.
-For a given reaction node, the 6-vector of loads is obtained by summing the nodal load contributions from all the elements connected to that node expressed in the global frame (no account of the sign is done here), and subtracting the external loads (:math:`F_{HDR}`) applied on this node.
-The loads from all nodes, :math:`F_{\text{React}}`, are then rigidly-transferred to :math:`(0,0,-\text{WtrDpth})` to obtain the overall six-element array :math:`\overrightarrow{R}`:
+For a given reaction node, the 6-vector of loads is obtained by summing the nodal load contributions from all the elements connected to that node
+expressed in the global frame (no account of the sign is done here and no extrapolation is performed), and subtracting the external loads (:math:`F_{HDR}`)
+applied on this node. The loads from all nodes, :math:`F_{\text{React}}`, are then rigidly-transferred to :math:`(0,0,-\text{WtrDpth})` to obtain the overall
+six-element array :math:`\overrightarrow{R}`:
 
 .. math:: :label: reaction
 
@@ -2698,4 +2825,3 @@ Note that the outputs for the floating case contains the elastic motions (simila
 
 
 **Loads**: Nodal loads are written to file in the element coordinate system. The procedure are the same for fixed-bottom and floating cases. 
-

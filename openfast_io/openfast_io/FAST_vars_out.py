@@ -1,3 +1,22 @@
+#*********************************************************************************************************************************
+# LICENSING
+# Copyright (C) 2024-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
+#    This file is part of openfast_io.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#*********************************************************************************************************************************
 """ Generated from FAST OutListParameters.xlsx files with openfast_io/openfast_io/create_output_vars.py """
 
 
@@ -9328,7 +9347,7 @@ AeroDyn_Nodes['Fxa']          = False     # (N/m); Normal force (to chord) per u
 AeroDyn_Nodes['Ft']           = False     # (N/m); Tangential force (to chord) per unit length at each node - Negative along ya!; airfoil coordinate system
 AeroDyn_Nodes['Gam']          = False     # (m^2/s); Gamma -- circulation on blade; about za, airfoil coordinate system
 AeroDyn_Nodes['Clrnc']        = False     # (m); Tower clearance at each node (based on the absolute distance to the nearest point in the tower from blade node B#N# minus the local tower radius, in the deflected configuration); please note that this clearance is only approximate because the calculation assumes that the blade is a line with no volume (however, the calculation does use the local tower radius); when blade node B#N# is above the tower top (or below the tower base), the absolute distance to the tower top (or base) minus the local tower radius, in the deflected configuration, is output; 
-AeroDyn_Nodes['GeomPhi']      = False     # (1/0); Geometric phi? If phi was solved using normal BEMT equations, GeomPhi = 1; otherwise, if it was solved geometrically, GeomPhi = 0.; 
+AeroDyn_Nodes['GeomPhi']      = False     # (1/0); Geometric phi? If phi was solved using normal BEMT equations, GeomPhi = 0; otherwise, if it was solved geometrically, GeomPhi = 1.; 
 AeroDyn_Nodes['Chi']          = False     # (deg); Skew angle (used in skewed wake correction); 
 AeroDyn_Nodes['UA_Flag']      = False     # (-); Flag indicating if UA is turned on for this node.; 
 AeroDyn_Nodes['UA_x1']        = False     # (rad); time-history of wake vorticity contributing to effective angle of attack; 

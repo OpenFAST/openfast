@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2024  National Renewable Energy Laboratory
+! Copyright (C) 2024-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of FAST.
 !
@@ -3328,7 +3329,7 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
       ! ExtInfw updates the flow field used by InflowWind and AeroDyn so consider that an
       ! input to InflowWind and perform the update during InflowWind's input solve
       call ExtInfw_UpdateFlowField(T%p_FAST, T%ExtInfw, ErrStat2, ErrMsg2)
-      if (ErrStat >= AbortErrLev) return
+      if (Failed()) return
 
    case (Custom_SrvD_to_AD)
 
@@ -3446,7 +3447,7 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
    case (Custom_AD_to_ExtInfw)
 
       call ExtInfw_SetInputs(T%p_FAST, T%AD%Input(iInput), T%AD%y, T%SrvD%y(ModDst%Ins), T%ExtInfw, ErrStat2, ErrMsg2)
-      if (ErrStat >= AbortErrLev) return
+      if (Failed()) return
       call ExtInfw_SetWriteOutput(T%ExtInfw)
 
 !-------------------------------------------------------------------------------
@@ -3474,6 +3475,11 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
                                         T%ED%y(ModSrc%Ins)%HubPtMotion%TranslationDisp(:, 1)
       T%IfW%Input(iInput)%HubOrientation = T%ED%y(ModSrc%Ins)%HubPtMotion%Orientation(:, :, 1)
 
+      ! MHK: shift hub position from MSL frame to seabed frame for InflowWind
+      if (T%p_FAST%MHK /= MHK_None) then
+         T%IfW%Input(iInput)%HubPosition(3) = T%IfW%Input(iInput)%HubPosition(3) + T%p_FAST%WtrDpth
+      end if
+
       ! Set Lidar position directly from hub motion mesh
       T%IfW%Input(iInput)%lidar%HubDisplacementX = T%ED%y(ModSrc%Ins)%HubPtMotion%TranslationDisp(1, 1)
       T%IfW%Input(iInput)%lidar%HubDisplacementY = T%ED%y(ModSrc%Ins)%HubPtMotion%TranslationDisp(2, 1)
@@ -3485,6 +3491,11 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
       T%IfW%Input(iInput)%HubPosition = T%SED%y%HubPtMotion%Position(:, 1) + &
                                         T%SED%y%HubPtMotion%TranslationDisp(:, 1)
       T%IfW%Input(iInput)%HubOrientation = T%SED%y%HubPtMotion%Orientation(:, :, 1)
+
+      ! MHK: shift hub position from MSL frame to seabed frame for InflowWind
+      if (T%p_FAST%MHK /= MHK_None) then
+         T%IfW%Input(iInput)%HubPosition(3) = T%IfW%Input(iInput)%HubPosition(3) + T%p_FAST%WtrDpth
+      end if
 
       ! Set Lidar position directly from hub motion mesh
       T%IfW%Input(iInput)%lidar%HubDisplacementX = T%SED%y%HubPtMotion%TranslationDisp(1, 1)

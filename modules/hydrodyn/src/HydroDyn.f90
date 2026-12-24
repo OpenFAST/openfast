@@ -6,7 +6,8 @@
 ! "HydroDyn" (in HydroDyn_*) should be replaced with the module name or an abbreviation of it. Example: HD
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2013-2015  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of HydroDyn.
 !
@@ -396,7 +397,7 @@ SUBROUTINE HydroDyn_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, I
             ! Initialize parameters and input/output arrays associated with generalized DOF
             call AllocAry( p%NAddDOF , p%NBody, 'p%NAddDOF' , ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
             call AllocAry( p%BDOFStrt, p%NBody, 'p%BDOFStrt', ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-            p%NAddDOF   = InputFileData%WAMIT%NAddDOF
+            p%NAddDOF   = InputFileData%NAddDOF
             p%NDOF      = 0_IntKi
             do iBody = 1, p%NBody
                p%BDOFStrt(iBody) = p%NDOF + 1_IntKi
@@ -584,7 +585,9 @@ SUBROUTINE HydroDyn_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, I
      
             ! Were visualization meshes requested?
          InputFileData%Morison%VisMeshes = p%VisMeshes
-        
+            ! Additional Morison inputs to be initialized just in case
+         u%Morison%PtfmRefY = 0.0_ReKi
+         u%Morison%PRP = [0.0_ReKi,0.0_ReKi,0.0_ReKi]
             ! Initialize the Morison Element Calculations 
          CALL Morison_Init(InputFileData%Morison, u%Morison, p%Morison, x%Morison, xd%Morison, z%Morison, OtherState%Morison, &
                                y%Morison, m%Morison, Interval, InitOut%Morison, ErrStat2, ErrMsg2 )
@@ -964,7 +967,8 @@ subroutine HydroDyn_InitVars(Vars, u, p, x, y, m, InitOut, InputFileData, Linear
    character(ErrMsgLen)          :: ErrMsg2
 
    integer(IntKi)                :: i, j, k
-   real(R8Ki)                    :: PerturbTrans, PerturbRot, Perturbs(6)
+   real(R8Ki)                    :: PerturbTrans, PerturbRot, Perturbs(6), PerturbsMor(6)
+   real(R8Ki)                    :: PerturbTransMor, PerturbFloor, PosScale
    character(10)                 :: BodyDesc
    character(10), parameter      :: dofLabels(6) = &
       ['PtfmSg', 'PtfmSw', 'PtfmHv', 'PtfmR ', 'PtfmP ', 'PtfmY ']
@@ -1027,8 +1031,29 @@ subroutine HydroDyn_InitVars(Vars, u, p, x, y, m, InitOut, InputFileData, Linear
                PerturbTrans, &  ! FieldTransAcc
                PerturbRot]      ! FieldAngularAcc
 
+   ! Morison translational displacement step. Each element's axis comes from the displaced positions of its two end nodes,
+   ! so a step that is not small compared with the element length gives a wrong Jacobian of the axis direction (and of
+   ! the hydrostatic end-cap loads that depend on it). Limit the step to a small fraction of the shortest element. Node
+   ! positions are stored as ReKi, so keep the step well above their round-off (this floor only matters in single
+   ! precision). The velocity and acceleration steps are unchanged: they set the linearized drag at zero relative velocity.
+   PerturbsMor = Perturbs
+   if (p%Morison%NMembers > 0 .and. p%Morison%NNodes > 0) then
+      PerturbTransMor = min(PerturbTrans, 0.02_R8Ki*real(minval(p%Morison%Members(:)%dl), R8Ki))
+      PosScale        = max(real(maxval(abs(u%Morison%Mesh%Position)), R8Ki), real(p%WaveField%EffWtrDpth, R8Ki), 1.0_R8Ki)
+      PerturbFloor    = 1000.0_R8Ki*real(epsilon(1.0_ReKi), R8Ki)*PosScale
+      if (PerturbTransMor < PerturbFloor) then
+         if (Linearize) call SetErrStat(ErrID_Warn, 'The Morison translational linearization step is limited to '// &
+                                        trim(Num2LStr(PerturbFloor))//' m by the precision of the node positions; it is '// &
+                                        'not small compared with the shortest Morison element ('// &
+                                        trim(Num2LStr(minval(p%Morison%Members(:)%dl)))//' m), so the Jacobian of the '// &
+                                        'member orientation may be inaccurate.', ErrStat, ErrMsg, RoutineName)
+         PerturbTransMor = PerturbFloor
+      end if
+      PerturbsMor(1) = PerturbTransMor   ! FieldTransDisp
+   end if
+
    call MV_AddMeshVar(Vars%u, "Morison", MotionFields, DatLoc(HydroDyn_u_Morison_Mesh), u%Morison%Mesh, &
-                      Perturbs=Perturbs)
+                      Perturbs=PerturbsMor)
 
    call MV_AddMeshVar(Vars%u, "WAMIT", MotionFields, DatLoc(HydroDyn_u_WAMITMesh), u%WAMITMesh, &
                       Perturbs=Perturbs)
@@ -1204,14 +1229,11 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
          DO i=1,nTime
             CALL Morison_CopyInput(Inputs(i)%Morison, Inputs_Morison(i), MESH_NEWCOPY, ErrStat2, ErrMsg2)
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-            ! Inputs_Morison(i)%PtfmRefY = Inputs(i)%PtfmRefY
             Inputs_Morison(i)%PtfmRefY = xd%PtfmRefY(i)
+            Inputs_Morison(i)%PRP = Inputs(i)%PRPMesh%Position(:,1) + Inputs(i)%PRPMesh%TranslationDisp(:,1)
          END DO
          CALL Morison_CopyInput(Inputs(1)%Morison, u_Morison, MESH_NEWCOPY, ErrStat2, ErrMsg2)
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-         ! u_Morison%PtfmRefY = Inputs(1)%PtfmRefY
-         u_Morison%PtfmRefY = xd%PtfmRefY(1)
- 
          CALL Morison_Input_ExtrapInterp(Inputs_Morison, InputTimes, u_Morison, t, ErrStat2, ErrMsg2) ! get inputs at time t
             call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
 
@@ -1261,12 +1283,12 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                   Inputs_WAMIT(I)%qAddDOFDotDot = Inputs(I)%qAddDOFDotDot
                end if
             end do
-            if (ErrStat > AbortErrLev) return
+            if (ErrStat >= AbortErrLev) return
 
             ! Update the WAMIT module states
             call WAMIT_UpdateStates( t, n, Inputs_WAMIT, InputTimes, p%WAMIT(1), x%WAMIT(1), xd%WAMIT(1), z%WAMIT, OtherState%WAMIT(1), m%WAMIT(1), ErrStat2, ErrMsg2 )
                call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
-               if (ErrStat > AbortErrLev) return
+               if (ErrStat >= AbortErrLev) return
 
             ! deallocate temporary inputs
             do I=1,nTime
@@ -1300,7 +1322,7 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                      call AllocAry( Inputs_WAMIT(I)%qAddDOFDotDot, p%NAddDOF(iWAMIT), 'u%qAddDOFDotDot' , ErrStat2, ErrMsg2 ); CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
                   end if
                end do
-               if (ErrStat > AbortErrLev) exit
+               if (ErrStat >= AbortErrLev) exit
                
                do I=1,nTime
                   ! We need to copy the iWAMIT-th node data from the Inputs(I)%WAMITMesh onto the 1st node of the Inputs_WAMIT(I)%Mesh
@@ -1315,14 +1337,14 @@ SUBROUTINE HydroDyn_UpdateStates( t, n, Inputs, InputTimes, p, x, xd, z, OtherSt
                      Inputs_WAMIT(I)%qAddDOF       = Inputs(I)%qAddDOF      (AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
                      Inputs_WAMIT(I)%qAddDOFDot    = Inputs(I)%qAddDOFDot   (AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
                      Inputs_WAMIT(I)%qAddDOFDotDot = Inputs(I)%qAddDOFDotDot(AddDOFCntr+1:AddDOFCntr+p%NAddDOF(iWAMIT))
-                     AddDOFCntr = AddDOFCntr + p%NAddDOF(iWAMIT)
                   end if
                end do
+               AddDOFCntr = AddDOFCntr + p%NAddDOF(iWAMIT)   ! offset of the next body's additional DOFs (the same at all input times)
             
                   ! UpdateStates for the iWAMIT-th body
                call WAMIT_UpdateStates( t, n, Inputs_WAMIT, InputTimes, p%WAMIT(iWAMIT), x%WAMIT(iWAMIT), xd%WAMIT(iWAMIT), z%WAMIT, OtherState%WAMIT(iWAMIT), m%WAMIT(iWAMIT), ErrStat2, ErrMsg2 )
                   call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )     
-                  if (ErrStat > AbortErrLev) exit
+                  if (ErrStat >= AbortErrLev) exit
 
                ! deallocate temporary inputs
                do I=1,nTime
@@ -1762,6 +1784,7 @@ SUBROUTINE HydroDyn_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat,
 
       IF ( u%Morison%Mesh%Committed ) THEN  ! Make sure we are using Morison / there is a valid mesh
          u%Morison%PtfmRefY = PtfmRefY
+         u%Morison%PRP = u%PRPMesh%Position(:,1)+u%PRPMesh%TranslationDisp(:,1)
          CALL Morison_CalcOutput( Time, u%Morison, p%Morison, x%Morison, xd%Morison,  &
                                  z%Morison, OtherState%Morison, y%Morison, m%Morison, &
                                  ErrStat2, ErrMsg2, calcMorisonHstLdsLocal )
@@ -1777,9 +1800,9 @@ SUBROUTINE HydroDyn_CalcOutput( Time, u, p, x, xd, z, OtherState, y, m, ErrStat,
       if (Failed()) return
 
          ! Aggregate the sub-module outputs 
-      IF (p%Morison%NumOuts > 0) THEN
+      IF (p%Morison%NumOuts > 0 .or. p%Morison%OutAll) THEN
          J = p%NumOuts + 1
-         DO I=1, p%Morison%NumOuts
+         DO I=1, size(p%Morison%OutParam)
             y%WriteOutput(J) = y%Morison%WriteOutput(I)
             J = J + 1
          END DO
@@ -1858,7 +1881,7 @@ SUBROUTINE HydroDyn_CalcContStateDeriv( Time, u, p, x, xd, z, OtherState, m, dxd
 
             ! UpdateStates for the iWAMIT-th body
          call WAMIT_CalcContStateDeriv( Time, m%u_WAMIT(iWAMIT), p%WAMIT(iWAMIT), x%WAMIT(iWAMIT), xd%WAMIT(iWAMIT), z%WAMIT, OtherState%WAMIT(iWAMIT), m%WAMIT(iWAMIT), dxdt%WAMIT(iWAMIT), ErrStat, ErrMsg ) 
-            if (ErrStat > AbortErrLev) exit
+            if (ErrStat >= AbortErrLev) exit
                
       end do
          

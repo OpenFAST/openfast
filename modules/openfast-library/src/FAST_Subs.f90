@@ -3,7 +3,8 @@
 ! FAST_Prog.f90, FAST_Library.f90, FAST_Prog.c are different drivers for this code.
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2013-2024  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of FAST.
 !
@@ -30,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
-   use BeamDyn, only: BD_Init
+   use BeamDyn, only: BD_Init, BD_InvTransformLinPerturb
    use ElastoDyn, only: ED_Init
    use ExtLoads, only: ExtLd_Init
    use ExtPtfm_MCKF, only: ExtPtfm_Init
@@ -260,22 +261,27 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    ! the data with the FAST_CopyInput routine in FAST_Funcs. The upper bound
    ! is based on the interpolation order which stores order + 1 indices. The
    ! linearization and backup inputs are stored at negative indices with the 
-   ! lower bound calculated as interpolation order + 1 + number of 
+   ! lower bound calculated as interpolation order + 2 + number of
    ! linearization times. For example, to backup all of the input history for
    ! a CFD step, one would copy indices (1,InterpOrder+1) to (-1,-InterpOrder-1).
    ! Index 0 (INPUT_TEMP) is used for temporary data storage and replaces `u` 
    ! in the previous code. Index 1 (INPUT_CURR) holds the current input used
-   ! in the majority of the glue code. When performing linearization, the input
-   ! is copied from INPUT_CURR to the negative of (LinTime index + InterpOrder + 1).
+   ! in the majority of the glue code. Index -(InterpOrder + 2) holds the copy
+   ! of the inputs extrapolated to the next time step, which the solver saves
+   ! at the start of a step so it can restart the step after a convergence
+   ! failure (FAST_InputIndexSaved). When performing linearization, the input
+   ! is copied from INPUT_CURR to the negative of (LinTime index + InterpOrder + 2)
+   ! (FAST_InputIndexLin).
    !
    ! To summarize, the memory layout looks like the following:
-   ! [NLinTime][InterpOrder + 1][0(INPUT_TEMP)][InterpOrder+1(INPUT_CURR, INPUT_PREV, ...)]
+   ! [NLinTime][1(saved)][InterpOrder + 1][0(INPUT_TEMP)][InterpOrder+1(INPUT_CURR, INPUT_PREV, ...)]
 
    ! Input array upper bound is interpolation order plus 1
    InputAryUB = p_FAST%InterpOrder + 1
 
-   ! Input array lower bound is negative (sum of linearization times and upper bound)
-   InputAryLB = -(InputAryUB + max(p_FAST%NLinTimes, 2))
+   ! Input array lower bound is negative (sum of linearization times, upper bound,
+   ! and one for the saved extrapolated inputs)
+   InputAryLB = -(InputAryUB + 1 + max(p_FAST%NLinTimes, 2))
 
    ! Module state data is handled in a similar fashion except linearization
    ! data is stored after the four defined state times: STATE_CURR, STATE_PRED, 
@@ -373,7 +379,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
          ! Save the GearBox index
          p_FAST%GearBox_index = Init%OutData_ED(iRot)%GearBox_index
 
-         ! Assign the inital positions for use by MoorDyn initalization
+         ! Assign the initial positions for use by MoorDyn initialization
          p_FAST%PlatformPosInit = Init%OutData_ED(iRot)%PlatformPos
       
          ! If steady state calculation is enabled
@@ -518,6 +524,11 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
          end do
          Init%InData_IfW%RadAvg = Init%InData_IfW%RadAvg / p_FAST%NumBD
       end select
+
+      ! MHK: shift hub position from MSL frame to seabed frame for InflowWind
+      if (p_FAST%MHK /= MHK_None) then
+         Init%InData_IfW%HubPosition(3) = Init%InData_IfW%HubPosition(3) + p_FAST%WtrDpth
+      end if
 
       IF (PRESENT(ExternInitData)) THEN
          Init%InData_IfW%Use4Dext = ExternInitData%FarmIntegration
@@ -718,7 +729,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       if (Failed()) return
 
       ! Loop through rotors and add module for each one
-      do iRot = 1, p_FAST%NRotors
+      do iRot = p_FAST%NRotors, 1, -1
          CALL MV_AddModule(m_Glue%ModData, Module_AD, 'AD', iRot, dt_module, p_FAST%DT, &
                            Init%OutData_AD%rotors(iRot)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=iRot)
          if (Failed()) return
@@ -907,6 +918,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
                     SlD%y, SlD%m, dt_module, Init%OutData_SlD, ErrStat2, ErrMsg2)
       if (Failed()) return
 
+      ! Pass nonlinear flag to SubDyn: true only when REDWIN DLL is active (CalcOption=3)
+      Init%InData_SD%SlDNonLinear = SlD%p%UseREDWINinterface ! REDWIN DLL returning nonlinear soil reaction forces      
+
       ! Add module to list of modules, return on error
       CALL MV_AddModule(m_Glue%ModData, Module_SlD, 'SlD', 1, dt_module, p_FAST%DT, &
                         Init%OutData_SlD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
@@ -991,6 +1005,15 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       CALL MV_AddModule(m_Glue%ModData, Module_SD, 'SD', 1, dt_module, p_FAST%DT, &
                         Init%OutData_SD%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
       if (Failed()) return
+
+      ! Assign the initial positions for use by MoorDyn initialization (this overwrites the PlatformPosInit from ED above)
+      if (Init%OutData_SD%SDHasRBDoF) then
+         p_FAST%PlatformPosInit = Init%OutData_SD%PlatformPos
+      else if (.not.Init%OutData_SD%IsFloating) then
+         p_FAST%PlatformPosInit = 0.0_DbKi
+      ! else
+      !    Use PlatformPosInit from ED above
+      end if
 
    case (Module_ExtPtfm)
 
@@ -1507,7 +1530,13 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    if ( p_FAST%WrVTK > VTK_None ) then
       ! TODO: support multiple ElastoDyns
-      call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD, ED, SED, BD, AD, HD, ErrStat2, ErrMsg2)
+      if (allocated(Init%OutData_ED)) then
+         call SetVTKParameters(p_FAST, Init%OutData_ED(1), Init%OutData_SED, Init%OutData_AD, Init%OutData_SeaSt, Init%OutData_HD, ED, SED, BD, AD, HD, ErrStat2, ErrMsg2)
+      else
+         call SetVTKParameters(p_FAST, InitOutData_SED=Init%OutData_SED, InitOutData_AD=Init%OutData_AD, &
+                               InitOutData_SeaSt=Init%OutData_SeaSt, InitOutData_HD=Init%OutData_HD, &
+                               ED=ED, SED=SED, BD=BD, AD=AD, HD=HD, ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+      end if
          call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
    end if
 
@@ -2000,7 +2029,7 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    IF ( p%n_ChkptTime < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'ChkptTime must be greater than 0 seconds.', ErrStat, ErrMsg, RoutineName )
    IF ( p%KMax        < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'KMax must be greater than 0.', ErrStat, ErrMsg, RoutineName )
 
-   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn) or 2 (BeamDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), or 3 (Simplified ElastoDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompAero    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompAero must be 0 (None), 1 (AeroDisk), 2 (AeroDyn), or 3 (ExtLoads).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompServo   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompServo must be 0 (None) or 1 (ServoDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompSeaSt   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSeaSt must be 0 (None) or 1 (SeaState).', ErrStat, ErrMsg, RoutineName )
@@ -2083,9 +2112,13 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
       if (p%CompSub /= Module_SD) then
          call SetErrStat(ErrID_Fatal, 'SubDyn must be used when multiple rotors are present. Set CompSub = 1 in the FAST input file.', ErrStat, ErrMsg, RoutineName)
       end if
-      if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_AD) then
-         call SetErrStat(ErrID_Fatal, 'AeroDyn must be used when multiple rotors are present. Set CompAero = 2 in the FAST input file.', ErrStat, ErrMsg, RoutineName)
+      if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_None .and. p%CompAero /= Module_AD) then
+         call SetErrStat(ErrID_Fatal, 'CompAero must be 0 (None) or 2 (AeroDyn) when multiple rotors are present.', ErrStat, ErrMsg, RoutineName)
       end if
+#ifdef COMPILE_SIMULINK
+      ! The Simulink interface passes one set of controller inputs, so it supports only one rotor
+      call SetErrStat(ErrID_Fatal, 'Multiple rotors are not supported with the Simulink interface.', ErrStat, ErrMsg, RoutineName)
+#endif
    end if
 
    if ( p%WrVTK == VTK_Unknown ) then
@@ -2196,6 +2229,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    INTEGER(IntKi)                                :: iRot       ! Rotor index for DO loops.
    INTEGER(IntKi)                                :: indxNext   ! The index of the next value to be written to an array
    INTEGER(IntKi)                                :: NumOuts    ! number of channels to be written to the output file(s)
+   INTEGER(B8Ki)                                 :: AllOutData_bytes ! total bytes required for AllOutData array
    character(10)                                 :: Prefix     ! Output header prefix
 
    !......................................................
@@ -2646,6 +2680,18 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
          ! calculate the size of the array of outputs we need to store
       !IF (p_FAST%CompAeroMaps) y_FAST%NOutSteps = p_FAST%NumTSR * p_FAST%NumPitch
       y_FAST%NOutSteps = CEILING ( (p_FAST%TMax - p_FAST%TStart) / p_FAST%DT_OUT ) + 1
+
+         ! Check that the AllOutData array size will not exceed memory limits
+      AllOutData_bytes = int(NumOuts-1, B8Ki) * int(y_FAST%NOutSteps, B8Ki) * int(BYTES_IN_REAL, B8Ki)
+      IF ( AllOutData_bytes > 2147483647_B8Ki ) THEN  ! 2 GB limit
+         ErrStat = ErrID_Fatal
+         ErrMsg = 'The AllOutData array would require '//TRIM(Num2LStr(AllOutData_bytes))// &
+                  ' bytes of memory ('//TRIM(Num2LStr(AllOutData_bytes/(1024_B8Ki*1024_B8Ki)))//' MB).'// &
+                  ' This exceeds the 2 GB limit for binary output stored in memory.'// &
+                  ' Reduce TMax, increase DT_Out, reduce output channels, or switch to text output (OutFileFmt=1).'// &
+                  ' (NumOutChans='//TRIM(Num2LStr(NumOuts-1))//', NOutSteps='//TRIM(Num2LStr(y_FAST%NOutSteps))//')'
+         RETURN
+      END IF
 
       CALL AllocAry( y_FAST%AllOutData, NumOuts-1, y_FAST%NOutSteps, 'AllOutData', ErrStat, ErrMsg ) ! this does not include the time channel (or case number for steady-state solve)
       IF ( ErrStat >= AbortErrLev ) RETURN
@@ -3767,13 +3813,13 @@ END SUBROUTINE FAST_ReadSteadyStateFile
 SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData_AD, InitOutData_SeaSt, InitOutData_HD, ED, SED, BD, AD, HD, ErrStat, ErrMsg)
 
    TYPE(FAST_ParameterType),     INTENT(INOUT) :: p_FAST           !< The parameters of the glue code
-   TYPE(ED_InitOutputType),      INTENT(IN   ) :: InitOutData_ED   !< The initialization output from structural dynamics module
+   TYPE(ED_InitOutputType), OPTIONAL, INTENT(IN) :: InitOutData_ED  !< The initialization output from structural dynamics module
    TYPE(SED_InitOutputType),     INTENT(IN   ) :: InitOutData_SED  !< The initialization output from structural dynamics module
    TYPE(AD_InitOutputType),      INTENT(INOUT) :: InitOutData_AD   !< The initialization output from AeroDyn
    TYPE(SeaSt_InitOutputType),   INTENT(INOUT) :: InitOutData_SeaSt   !< The initialization output from SeaState
    TYPE(HydroDyn_InitOutputType),INTENT(INOUT) :: InitOutData_HD   !< The initialization output from HydroDyn
    TYPE(ElastoDyn_Data), TARGET, INTENT(IN   ) :: ED               !< ElastoDyn data
-   TYPE(SED_Data),               INTENT(IN   ) :: SED              !< Simplified-ElastoDyn data
+   TYPE(SED_Data),        TARGET, INTENT(IN   ) :: SED              !< Simplified-ElastoDyn data
    TYPE(BeamDyn_Data),           INTENT(IN   ) :: BD               !< BeamDyn data
    TYPE(AeroDyn_Data),           INTENT(IN   ) :: AD               !< AeroDyn data
    TYPE(HydroDyn_Data),          INTENT(IN   ) :: HD               !< HydroDyn data
@@ -3832,6 +3878,9 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    if ( p_FAST%CompElast == Module_BD ) then
       BladeLength = TwoNorm(BD%y(1)%BldMotion%Position(:,1) - BD%y(1)%BldMotion%Position(:,BD%y(1)%BldMotion%Nnodes))
       HubRad = InitOutData_ED%HubRad
+   else if ( p_FAST%CompElast == Module_SED ) then
+      BladeLength = InitOutData_SED%BladeLength
+      HubRad = InitOutData_SED%HubRad
    else
       BladeLength = InitOutData_ED%BladeLength
       HubRad = InitOutData_ED%HubRad
@@ -3886,7 +3935,11 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    ! Create the tower surface data
    !.......................
    ! TODO: Support multiple towers
-   TowerMotionMesh => ED%y(1)%TowerLn2Mesh
+   if (p_FAST%CompElast == Module_SED) then
+      TowerMotionMesh => SED%y%TowerLn2Mesh
+   else
+      TowerMotionMesh => ED%y(1)%TowerLn2Mesh
+   end if
 
    CALL AllocAry(p_FAST%VTK_Surface%TowerRad,TowerMotionMesh%NNodes,'VTK_Surface%TowerRad',ErrStat2,ErrMsg2)
       CALL SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
@@ -3971,7 +4024,9 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
             CALL SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
             IF (ErrStat >= AbortErrLev) RETURN
       END DO
-!   ELSE IF (p_FAST%CompElast == Module_SED) THEN     ! no blade surface info from SED
+   ELSE IF (p_FAST%CompElast == Module_SED) THEN
+      ! SED has no blade line2 mesh; skip generic blade surface generation
+      call WrScr('Skipping generic blade surfaces for Simplified ElastoDyn (no blade mesh available).')
    ELSE
       call WrScr('Using generic blade surfaces for ElastoDyn (rectangular airfoil, constant chord). ') ! TODO make this an option
       DO K=1,NumBl
@@ -4758,6 +4813,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
    INTEGER(IntKi), PARAMETER               :: n_t_global = -1     ! loop counter
    INTEGER(IntKi), PARAMETER               :: n_t_global_next = 0 ! loop counter
    REAL(DbKi)                              :: t_initial           ! next simulation time (t_global_next)
+   INTEGER(IntKi)                          :: iRot                ! rotor counter
 
    ErrStat = ErrID_None
    ErrMsg  = ""
@@ -4778,7 +4834,9 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
 
    ! Get initial ServoDyn and IfW/Lidar inputs from Simulink
    IF (Turbine%p_FAST%CompServo == Module_SrvD) then
-      CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,1))
+      do iRot = 1, Turbine%p_FAST%NRotors
+         CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,iRot))
+      end do
    end if
 
    ! Perform initial solve
@@ -7581,7 +7639,8 @@ contains
       integer(IntKi)          :: ConvIter
       real(DbKi)              :: ConvError
       logical                 :: IsConverged
-      integer(IntKi)          :: i
+      integer(IntKi)          :: i, j
+      real(R8Ki), allocatable :: Perturb_glue(:), Perturb_mod(:)
 
       ! Restore operating point
       call ModGlue_RestoreOperatingPoint(T%p_Glue, T%m_Glue, iLinTime, T, ErrStat2, ErrMsg2)
@@ -7598,8 +7657,33 @@ contains
          end associate
       end do
 
+      ! Map exported BeamDyn state perturbations back to native BD frame before MV_AddDelta
+      allocate(Perturb_glue(size(Perturb)))
+      Perturb_glue = real(Perturb, R8Ki)
+      do i = 1, size(T%m_Glue%ModGlue%ModData)
+         associate (ModData => T%m_Glue%ModGlue%ModData(i))
+            if (ModData%ID == Module_BD .and. allocated(ModData%Lin%x)) then
+               allocate(Perturb_mod(size(ModData%Lin%x)))
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_mod(V%iLoc(1):V%iLoc(2)) = Perturb_glue(V%iGlu(1):V%iGlu(2))
+                  end associate
+               end do
+               call BD_InvTransformLinPerturb(ModData%Vars, T%BD%Input(INPUT_CURR, ModData%Ins), &
+                                              T%BD%OtherSt(ModData%Ins, STATE_CURR), Perturb_mod)
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_glue(V%iGlu(1):V%iGlu(2)) = Perturb_mod(V%iLoc(1):V%iLoc(2))
+                  end associate
+               end do
+               deallocate(Perturb_mod)
+            end if
+         end associate
+      end do
+
       ! Add state perturbation to collected states
-      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb, T%m_Glue%ModGlue%Lin%x)
+      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb_glue, T%m_Glue%ModGlue%Lin%x)
+      deallocate(Perturb_glue)
 
       ! Replace states with perturbed states
       do i = 1, size(T%m_Glue%ModGlue%ModData)
