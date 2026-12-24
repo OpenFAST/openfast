@@ -21,16 +21,20 @@ param WakeDynamics/WD      -               INTEGER         WakeDiamMod_RotDiam  
 param ^                    -               INTEGER         WakeDiamMod_Velocity    - 2 -  "Wake diameter calculation model: velocity-based" -
 param ^                    -               INTEGER         WakeDiamMod_MassFlux    - 3 -  "Wake diameter calculation model: mass-flux based" -
 param ^                    -               INTEGER         WakeDiamMod_MtmFlux     - 4 -  "Wake diameter calculation model: momentum-flux based" -
-param ^                    -               INTEGER         Mod_Wake_Polar          - 1 -  "Wake model" -
-param ^                    -               INTEGER         Mod_Wake_Curl           - 2 -  "Wake model" -
-param ^                    -               INTEGER         Mod_Wake_Cartesian      - 3 -  "Wake model" -
+param ^                    -               INTEGER         NumScheme_FE            - 1 -  "Numerical scheme forward Euler" -
+param ^                    -               INTEGER         NumScheme_FD            - 2 -  "Numerical scheme finite differences" -
 
 # ..... InputFile Data .......................................................................................................
 typedef  ^                 WD_InputFileType  ReKi            dr             - - -  "Radial increment of radial finite-difference grid [>0.0]" m
 typedef  ^                 WD_InputFileType  IntKi           NumRadii       - - -  "Number of radii in the radial finite-difference grid [>=2]" -
 typedef  ^                 WD_InputFileType  ReKi            NumDFull       - - -  "Distance of full wake propagation as a multiple of RotorDiamRef" -
 typedef  ^                 WD_InputFileType  ReKi            NumDBuff       - - -  "Length of wake propagation buffer region as a multiple of RotorDiamRef" -
-typedef  ^                 WD_InputFileType  IntKi           Mod_Wake       - - -  "Switch between wake formulations 1=Polar, 2=Cartesian, 3=Curl" -
+typedef  ^                 WD_InputFileType  IntKi           NumScheme      - - -  "Finite Difference (1) or Forward-Euler (2)" -
+typedef  ^                 WD_InputFileType  Logical         Cartesian      - - -  "Cartesian or polar formulation" -
+typedef  ^                 WD_InputFileType  Logical         Swirl          - - -  "Switch to add swirl (only for cartesian formulation)" -
+typedef  ^                 WD_InputFileType  Logical         Curl           - - -  "Switch to add curl (only for cartesian formulation)" -
+typedef  ^                 WD_InputFileType  Logical         Continuity     - - -  "Solve for continuity or not" -
+typedef  ^                 WD_InputFileType  Logical         ShearVeer      - - -  "Account for Shear/Vear correction" -
 typedef  ^                 WD_InputFileType  ReKi            f_c            - - -  "Cut-off frequency of the low-pass time-filter for the wake advection, deflection, and meandering model [>0.0]" Hz
 typedef  ^                 WD_InputFileType  ReKi            C_HWkDfl_O     - - -  "Calibrated parameter in the correction for wake deflection defining the horizontal offset at the rotor" m
 typedef  ^                 WD_InputFileType  ReKi            C_HWkDfl_OY    - - -  "Calibrated parameter in the correction for wake deflection defining the horizontal offset at the rotor scaled with yaw error" m/rad
@@ -50,7 +54,6 @@ typedef  ^                 WD_InputFileType  ReKi            C_vShr_Exp     - - 
 typedef  ^                 WD_InputFileType  IntKi           Mod_WakeDiam   - - -  "Wake diameter calculation model {1: rotor diameter, 2: velocity-based, 3: mass-flux based, 4: momentum-flux based} [DEFAULT=1]" -
 typedef  ^                 WD_InputFileType  ReKi            C_WakeDiam     - - -  "Calibrated parameter for wake diameter calculation [>0.0 and <1.0] [unused for Mod_WakeDiam=1]" -
 # curled-wake inputs
-typedef  ^                 WD_InputFileType  Logical         Swirl          - - -  "Switch to add swirl [only used if Mod_Wake=2 or 2]" -
 typedef  ^                 WD_InputFileType  ReKi            k_VortexDecay  - - -  "Vortex decay constant for curl" - 
 typedef  ^                 WD_InputFileType  ReKi            sigma_D        -  - - "The width of the Gaussian vortices used for the curled wake model divided by diameter"      -
 typedef  ^                 WD_InputFileType  IntKi           NumVortices    -  - - "The number of vortices used for the curled wake model"      -
@@ -128,9 +131,11 @@ typedef   ^         MiscVarType   ReKi  vt_tot2 {:}{:}{:} - -   "Cartesian total
 typedef   ^         MiscVarType   ReKi  vt_amb2 {:}{:}{:} - -   "Cartesian ambient eddy viscosity (ny,nz,np)"     
 typedef   ^         MiscVarType   ReKi  vt_shr2 {:}{:}{:} - -   "Cartesian shear   eddy viscosity (ny,nz,np)"     
 typedef   ^         MiscVarType   ReKi  dvx_dy  {:}{:}{:} - -   "Cartesian velocity gradient dVx/dy"     
-typedef   ^         MiscVarType   ReKi  dvx_dz  {:}{:}{:} - -   "Cartesian velocity gradient dVx/dz"     
+typedef   ^         MiscVarType   ReKi  dvx_dz  {:}{:}{:} - -   "Cartesian velocity gradient dVx/dz"
 typedef   ^         MiscVarType   ReKi  nu_dvx_dy  {:}{:} - -   "Product of total eddy viscosity and gradient"     
-typedef   ^         MiscVarType   ReKi  nu_dvx_dz  {:}{:} - -   "Product of total eddy viscosity and gradient"     
+typedef   ^         MiscVarType   ReKi  nu_dvx_dz  {:}{:} - -   "Product of total eddy viscosity and gradient" 
+typedef   ^         MiscVarType   ReKi  dnu_dy  {:}{:}{:} - -   "eddy viscosity gradient dnu/dy"     
+typedef   ^         MiscVarType   ReKi  dnu_dz  {:}{:}{:} - -   "eddy viscosity gradient dnu/dz"       
 typedef   ^         MiscVarType   ReKi  dnuvx_dy   {:}{:} - -   "Gradient of nu_dvx_dy wrt y"     
 typedef   ^         MiscVarType   ReKi  dnuvx_dz   {:}{:} - -   "Gradient of nu_dvx_dz wrt z"     
 typedef   ^         MiscVarType   ReKi  a       {:}    - -   ""     
@@ -143,6 +148,20 @@ typedef   ^         MiscVarType   ReKi  Vx_polar {:}    - -  "Vx as function of 
 typedef   ^         MiscVarType   ReKi  Vt_wake {:}    - -   "Vr as function of r for Cartesian implementation"    
 typedef   ^         MiscVarType   ReKi  GammaCurl  -   - -   "Circulation used in Curled wake model"     
 typedef   ^         MiscVarType   ReKi  Ct_avg     -   - -   "Circulation used in Curled wake model"     
+# ShearVeer (SV) misc
+typedef   ^         MiscVarType   ReKi  SV_a         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"      
+typedef   ^         MiscVarType   ReKi  SV_b         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"     
+typedef   ^         MiscVarType   ReKi  SV_c         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"     
+typedef   ^         MiscVarType   ReKi  SV_d         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"     
+typedef   ^         MiscVarType   ReKi  SV_e         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"     
+typedef   ^         MiscVarType   ReKi  SV_f         {:}{:}   -    -   "Value in diagonal matrix when solving for Vx"     
+typedef   ^         MiscVarType   ReKi  SV_AA        {:}{:}   -    -   "A matrix in the linear system"     
+typedef   ^         MiscVarType   ReKi  SV_RHS       {:}      -    -   "Right hand side in the linear system"     
+typedef   ^         MiscVarType   ReKi  SV_dVxdx     {:}{:}   -    -   "Source term in the Poisson equation" 
+typedef   ^         MiscVarType   ReKi  SV_dVxdx_fft {:}{:}   -    -   "Source term in the Poisson equation after fft applied" 
+typedef   ^         MiscVarType   ReKi  SV_phi       {:}{:}   -    -   "Velocity potential in the Poisson equation" 
+typedef   ^         MiscVarType   ReKi  SV_phi_ext   {:}{:}   -    -   "Velocity potential in the extended domain" 
+typedef   ^         MiscVarType   ReKi  SV_phi_fft   {:}{:}   -    -   "Velocity potential after fft is applied" 
 
 
 # ..... Parameters ................................................................................................................
@@ -159,8 +178,12 @@ typedef ^ ParameterType  ReKi             dr             -  - -   "Radial increm
 typedef ^ ParameterType  ReKi             r             {:} - -   "Discretization of radial finite-difference grid"        m
 typedef ^ ParameterType  ReKi             y             {:} - -   "Horizontal discretization of each wake plane (size ny=2nr-1)"        m
 typedef ^ ParameterType  ReKi             z             {:} - -   "Nomically-vertical discretization of each wake plane (size nz=2nr-1)"        m
-typedef ^ ParameterType  IntKi            Mod_Wake       - - -    "Switch between wake formulations 1=Polar, 2=Curl, 3=Cartesian" -
-typedef ^ ParameterType  Logical          Swirl          - - -    "Switch to add swirl [only used if Mod_Wake=2 or 2]" -
+typedef ^ ParameterType  IntKi            NumScheme      - - -    "Finite Difference (1) or Forward-Euler (2)" -
+typedef ^ ParameterType  Logical          Cartesian      - - -    "Cartesian or polar formulation" -
+typedef ^ ParameterType  Logical          Swirl          - - -    "Switch to add swirl (only for cartesian formulation)" -
+typedef ^ ParameterType  Logical          Curl           - - -    "Switch to add curl (only for cartesian formulation)" -
+typedef ^ ParameterType  Logical          Continuity     - - -    "Solve for continuity or not" -
+typedef ^ ParameterType  Logical          ShearVeer      - - -    "Account for Shear/Vear correction" -
 typedef ^ ParameterType  ReKi             k_VortexDecay  - - -    "Vortex decay constant for curl" - 
 typedef ^ ParameterType  ReKi             sigma_D        -  - 0.2 "The width of the Gaussian vortices used for the curled wake model divided by diameter"      -
 typedef ^ ParameterType  IntKi            NumVortices    -  - 100 "The number of vortices used for the curled wake model"      -
@@ -202,6 +225,11 @@ typedef  ^ ParameterType  ReKi            WAT_k_Grad_FMin - - -  "Calibrated par
 typedef  ^ ParameterType  ReKi            WAT_k_Grad_DMin - - -  "Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the transitional diameter fraction between the minimum and exponential regions [>=0.0] or DEFAULT [DEFAULT=0.0]" -
 typedef  ^ ParameterType  ReKi            WAT_k_Grad_DMax - - -  "Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the transitional diameter fraction between the exponential and maximum regions [> WAT_k_Grad_DMin] or DEFAULT [DEFAULT=12.0]" -
 typedef  ^ ParameterType  ReKi            WAT_k_Grad_Exp  - - -  "Calibrated parameter in the eddy viscosity filter function for the WAT radial velocity gradient of the wake deficit defining the exponent in the exponential region [> 0.0] or DEFAULT [DEFAULT=0.65]" -
+# ShearVeer (SV) parameters
+typedef  ^ ParameterType  ReKi            SV_y_ext      {:} - -  "y-coordinate scaled to the padded domain size" m
+typedef  ^ ParameterType  ReKi            SV_z_ext      {:} - -  "z-cooddinate scaled to the padded doamin size" m
+typedef  ^ ParameterType  ReKi            SV_G_fft   {:}{:} - -  "Discretized Green's function after FFT is applied" -
+
 # ..... Inputs ....................................................................................................................
 # Define inputs that are contained on the mesh here:
 typedef      ^      InputType          ReKi       xhat_disk            {3}     -      -      "Orientation of rotor centerline, normal to disk"      -
@@ -216,6 +244,7 @@ typedef      ^      InputType          ReKi       D_rotor               -      -
 typedef      ^      InputType          ReKi       Vx_rel_disk           -      -      -      "Rotor-disk-averaged relative wind speed (ambient + deficits + motion), normal to disk"      m/s
 typedef      ^      InputType          ReKi       Ct_azavg             {:}     -      -      "Azimuthally averaged thrust force coefficient (normal to disk), distributed radially"      -
 typedef      ^      InputType          ReKi       Cq_azavg             {:}     -      -      "Azimuthally averaged torque coefficient (normal to disk), distributed radially"      -
+typedef      ^      InputType          ReKi       SV_Slopes            {:}{:}  -      -      "Slopes of U,V,W wrt y and z, dimension (np x 6) for each wake plane"      1/s
 
 
 # ..... Outputs ...................................................................................................................

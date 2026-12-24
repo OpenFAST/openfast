@@ -119,3 +119,8 @@ gitVersionInfo.h
 *.ech
 *.chkp
 *.dbg
+Makefile
+Makefile_OpenFAST
+Makefile_mod1_task1
+task1.py
+task1_uniform_aligned/
