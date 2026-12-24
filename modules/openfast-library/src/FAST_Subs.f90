@@ -1952,6 +1952,7 @@ CONTAINS
    SUBROUTINE FlexTopo_InitModules()
       INTEGER(IntKi)            :: Order(FlexInstMax), nOrder, iOrd, iInst, iRow
       INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, nExtPtfm, iExtPtfm, nSlD, iSlD, jSlD, Ins2, r, b, jj, kk, ii, Ins, Idx, nBl
+      INTEGER(IntKi)            :: ADRotor(FlexInstMax)   ! rotor that each AeroDyn rotor belongs to (number of its ElastoDyn instance); 0 for none
       LOGICAL                   :: Found, HasAt, HasRot
       REAL(ReKi)                :: AtPos(3)
       REAL(R8Ki)                :: AtRot(3,3), LinkLen
@@ -2434,19 +2435,14 @@ CONTAINS
                Init%InData_AD%rotors(r)%HubPosition = Mesh%Position(:,1)
                Init%InData_AD%rotors(r)%HubOrientation = Mesh%RefOrientation(:,:,1)
 
-               ! The rotor of an ElastoDyn instance carries the same number as that instance (rotor signals pair by number)
+               ! The rotor that this AeroDyn rotor belongs to: that of the ElastoDyn (or Simplified-ElastoDyn) instance whose
+               ! hub it is connected to; 0 if it is connected to anything else. What a rotor shares (the mirror flag, the
+               ! airfoil commands of its ServoDyn instance) follows this connection, not the number of the AeroDyn row
                call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
-               if (TRIM(Abbr) == 'ED' .and. TRIM(PortName) == 'HUB') then
-                  if (Ins /= r) then
-                     call SetErrStat(ErrID_Fatal, 'AeroDyn rotor "'//TRIM(FlexInst(iRow)%Name)//'" is rotor '//TRIM(Num2LStr(r))// &
-                                     ' of AeroDyn but is connected to the hub of ElastoDyn instance '//TRIM(Num2LStr(Ins))// &
-                                     '; for now the two numbers must be equal', ErrStat, ErrMsg, RoutineName)
-                     call Cleanup(); return
-                  end if
-                  Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(Ins)
-               end if
-
-               if (TRIM(Abbr) == 'SED') Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(1)
+               ADRotor(r) = 0
+               if (TRIM(Abbr) == 'ED' .and. TRIM(PortName) == 'HUB') ADRotor(r) = Ins
+               if (TRIM(Abbr) == 'SED') ADRotor(r) = 1
+               if (ADRotor(r) > 0) Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(ADRotor(r))
 
                call FlexTopo_ADConnSrc(r, 'NACELLE', 'NACELLEMOTION', Src, Found)
                if (.not. Found) then
@@ -2494,9 +2490,10 @@ CONTAINS
                          AD%OtherSt(STATE_CURR), AD%y, AD%m, dt_module, Init%OutData_AD, ErrStat2, ErrMsg2)
             if (Failed()) return
 
+            ! The instance number is the AeroDyn rotor; the rotor number is the rotor it belongs to (0 for none)
             do r = nAD, 1, -1
                CALL MV_AddModule(m_Glue%ModData, Module_AD, 'AD', r, dt_module, p_FAST%DT, &
-                                 Init%OutData_AD%rotors(r)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=r)
+                                 Init%OutData_AD%rotors(r)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=ADRotor(r))
                if (Failed()) return
             end do
 
@@ -4274,30 +4271,43 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
 
    ! BeamDyn
    if (y_FAST%numOuts(Module_BD) > 0) then
-      k = 0
-      do iRot = 1, p_FAST%NRotors
-         do i = 1, Init%OutData_ED(iRot)%NumBl
-            k = k + 1
+      select case (p_FAST%InputFormat)
+      case (InputFormat_Standard)      ! the instances are the blades of the rotors, in order
+         k = 0
+         do iRot = 1, p_FAST%NRotors
+            do i = 1, Init%OutData_ED(iRot)%NumBl
+               k = k + 1
+               if (.not. allocated(Init%OutData_BD(k)%WriteOutputHdr)) cycle
+               prefix = 'B'//Num2LStr(i)
+               if (p_FAST%NRotors > 1) prefix = 'R'//trim(Num2LStr(iRot))//prefix
+               do j = 1, size(Init%OutData_BD(k)%WriteOutputHdr)
+                  y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_BD(k)%WriteOutputHdr(j)
+                  y_FAST%ChannelUnits(indxNext) = Init%OutData_BD(k)%WriteOutputUnt(j)
+                  indxNext = indxNext + 1
+               end do
+            end do
+         end do
+      case (InputFormat_FreeForm)      ! by instance: a blade of a rotor is named as in the Standard input format,
+                                       ! any other instance by its instance number
+         do k = 1, p_FAST%NumBD
             if (.not. allocated(Init%OutData_BD(k)%WriteOutputHdr)) cycle
-            prefix = 'B'//Num2LStr(i)
-            if (p_FAST%NRotors > 1) prefix = 'R'//trim(Num2LStr(iRot))//prefix
+            if (p_FAST%BDRotMap(k) > 0) then
+               prefix = 'B'//Num2LStr(p_FAST%BDBldMap(k))
+               if (p_FAST%NRotors > 1) prefix = 'R'//trim(Num2LStr(p_FAST%BDRotMap(k)))//prefix
+            else
+               prefix = 'X'//Num2LStr(k)
+            end if
             do j = 1, size(Init%OutData_BD(k)%WriteOutputHdr)
                y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_BD(k)%WriteOutputHdr(j)
                y_FAST%ChannelUnits(indxNext) = Init%OutData_BD(k)%WriteOutputUnt(j)
                indxNext = indxNext + 1
             end do
          end do
-      end do
-      ! Experimental flexible topology: BeamDyn instances that are not rotor blades
-      do k = k + 1, p_FAST%NumBD
-         if (.not. allocated(Init%OutData_BD(k)%WriteOutputHdr)) cycle
-         prefix = 'X'//Num2LStr(k)
-         do j = 1, size(Init%OutData_BD(k)%WriteOutputHdr)
-            y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_BD(k)%WriteOutputHdr(j)
-            y_FAST%ChannelUnits(indxNext) = Init%OutData_BD(k)%WriteOutputUnt(j)
-            indxNext = indxNext + 1
-         end do
-      end do
+      case default
+         ErrStat = ErrID_Fatal
+         ErrMsg = 'Unknown InputFormat of the primary input file.'
+         RETURN
+      end select
    end if
 
    ! AeroDyn

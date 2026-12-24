@@ -1460,7 +1460,8 @@ subroutine FAST_JacobianPInput(ModData, ThisTime, iInput, iState, T, ErrStat, Er
    select case (ModData%ID)
 
    case (Module_AD)
-      call AD_JacobianPInput(ModData%Vars, ModData%iRotor, ThisTime, T%AD%Input(iInput), T%AD%p, T%AD%x(iState), T%AD%xd(iState), &
+      ! The AeroDyn rotor is the instance number (ModData%iRotor is the rotor it belongs to, which can differ in the free-form input format)
+      call AD_JacobianPInput(ModData%Vars, ModData%Ins, ThisTime, T%AD%Input(iInput), T%AD%p, T%AD%x(iState), T%AD%xd(iState), &
                              T%AD%z(iState), T%AD%OtherSt(iState), T%AD%y, T%AD%m, ErrStat2, ErrMsg2, &
                              dYdu=dYdu, dXdu=dXdu)
 
@@ -1575,7 +1576,8 @@ subroutine FAST_JacobianPContState(ModData, ThisTime, iInput, iState, T, ErrStat
    select case (ModData%ID)
 
    case (Module_AD)
-      call AD_JacobianPContState(ModData%Vars, ModData%iRotor, ThisTime, T%AD%Input(iInput), T%AD%p, &
+      ! The AeroDyn rotor is the instance number (ModData%iRotor is the rotor it belongs to, which can differ in the free-form input format)
+      call AD_JacobianPContState(ModData%Vars, ModData%Ins, ThisTime, T%AD%Input(iInput), T%AD%p, &
                                  T%AD%x(iState), T%AD%xd(iState), &
                                  T%AD%z(iState), T%AD%OtherSt(iState), &
                                  T%AD%y, T%AD%m, ErrStat2, ErrMsg2, &

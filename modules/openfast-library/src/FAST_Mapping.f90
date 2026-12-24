@@ -1114,6 +1114,22 @@ logical function FlexTopo_SrvDCableSrc(ModSrc, Fmt) result(Use)
    end select
 end function
 
+!> True if a ServoDyn instance sends its airfoil commands to an AeroDyn rotor. Standard input format: always (the two are
+!! only paired if they have the same rotor number). Free-form input format: if the AeroDyn rotor belongs to the rotor of
+!! the ServoDyn instance, that is if its hub is connected to the hub of the ElastoDyn (or Simplified-ElastoDyn) instance
+!! that the ServoDyn row names; an AeroDyn rotor that belongs to no rotor (rotor number 0) gets no commands. This is called
+!! when the mappings are set up
+logical function FlexTopo_SrvDAeroDyn(ModSrvD, ModAD) result(Acts)
+   type(ModDataType), intent(in) :: ModSrvD, ModAD
+   Acts = .false.
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      Acts = .true.
+   case (InputFormat_FreeForm)
+      Acts = (ModAD%iRotor /= 0) .and. (ModAD%iRotor == ModSrvD%iRotor)
+   end select
+end function
+
 !> Port name with the user's instance name replaced by the module abbreviation and instance number
 function FlexTopo_Canon(Spec) result(Out)
    character(*), intent(in)   :: Spec
@@ -2612,7 +2628,7 @@ subroutine InitMappings_AD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_SrvD)
 
-      call MapCustom(Mappings, Custom_SrvD_to_AD, SrcMod, DstMod)
+      call MapCustom(Mappings, Custom_SrvD_to_AD, SrcMod, DstMod, Active=FlexTopo_SrvDAeroDyn(SrcMod, DstMod))
 
    case (Module_SD)
       associate (AD_p_Rotor => Turbine%AD%p%Rotors(DstMod%Ins))
@@ -2749,15 +2765,19 @@ subroutine InitMappings_BD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_SrvD)
 
-      do i = 1, Turbine%SrvD%p(SrcMod%Ins)%NumBStC
-         call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                          SrcDL=DatLoc(SrvD_y_BStCLoadMesh, iBld, i), &          ! SrvD%y%BStCLoadMesh(iBld, i), &
-                          SrcDispDL=DatLoc(SrvD_u_BStCMotionMesh, iBld, i), &    ! SrvD%u%BStCMotionMesh(iBld, i)
-                          DstDL=DatLoc(BD_u_DistrLoad), &                        ! BD%Input(1, DstMod%Ins)%DistrLoad
-                          DstDispDL=DatLoc(BD_y_BldMotion), &                    ! BD%y(DstMod%Ins)%BldMotion
-                          ErrStat=ErrStat2, ErrMsg=ErrMsg2)
-         if (Failed()) return
-      end do
+      ! Blade structural control; none on an instance that is not a blade of a rotor (blade number 0, which is
+      ! possible in the free-form input format only)
+      if (iBld > 0) then
+         do i = 1, Turbine%SrvD%p(SrcMod%Ins)%NumBStC
+            call MapLoadMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                             SrcDL=DatLoc(SrvD_y_BStCLoadMesh, iBld, i), &          ! SrvD%y%BStCLoadMesh(iBld, i), &
+                             SrcDispDL=DatLoc(SrvD_u_BStCMotionMesh, iBld, i), &    ! SrvD%u%BStCMotionMesh(iBld, i)
+                             DstDL=DatLoc(BD_u_DistrLoad), &                        ! BD%Input(1, DstMod%Ins)%DistrLoad
+                             DstDispDL=DatLoc(BD_y_BldMotion), &                    ! BD%y(DstMod%Ins)%BldMotion
+                             ErrStat=ErrStat2, ErrMsg=ErrMsg2)
+            if (Failed()) return
+         end do
+      end if
 
    end select
 
@@ -4105,16 +4125,22 @@ subroutine InitMappings_SrvD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
 
    case (Module_BD)
 
-      call MapCustom(Mappings, Custom_BD_to_SrvD, SrcMod, DstMod)
+      ! Blade number of this BeamDyn instance. It is 0 for an instance that is not a blade of a rotor, which is possible
+      ! in the free-form input format only: such an instance sends no root moments to the controller and carries no
+      ! blade structural control
+      iBld = Turbine%p_FAST%BDBldMap(SrcMod%Ins)
+
+      call MapCustom(Mappings, Custom_BD_to_SrvD, SrcMod, DstMod, Active=iBld > 0)
 
       ! Blade Structural Controller
-      iBld = Turbine%p_FAST%BDBldMap(SrcMod%Ins)
-      do i = 1, Turbine%SrvD%p(DstMod%Ins)%NumBStC
-         call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
-                            SrcDL=DatLoc(BD_y_BldMotion), &                      ! BD%y(SrcMod%Ins)%BldMotion
-                            DstDL=DatLoc(SrvD_u_BStCMotionMesh, iBld, i), &      ! SrvD%u%BStCMotionMesh(iBld,i)
-                            ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
-      end do
+      if (iBld > 0) then
+         do i = 1, Turbine%SrvD%p(DstMod%Ins)%NumBStC
+            call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
+                               SrcDL=DatLoc(BD_y_BldMotion), &                      ! BD%y(SrcMod%Ins)%BldMotion
+                               DstDL=DatLoc(SrvD_u_BStCMotionMesh, iBld, i), &      ! SrvD%u%BStCMotionMesh(iBld,i)
+                               ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
+         end do
+      end if
 
    case (Module_ED)
 
