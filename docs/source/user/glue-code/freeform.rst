@@ -206,6 +206,14 @@ round is answered with the corrected row, and an unknown port name with the
 list of the module's ports and their sides.  A row that names a mesh the
 model does not have is an error.
 
+**What is not checked.**  The checks concern the form of the table only.
+Whether the connections describe a physically meaningful model is left to the
+user.  For example, the ``Hub`` port of an AeroDyn rotor can be connected to
+one structure and the ``Blade(k)`` ports of the same rotor to the blades of an
+unrelated structure.  Such a table is accepted and the model runs, but the
+results are meaningless.  The :ref:`exported wiring table <glue-code-freeform-wiring>` and
+the VTK output show what a model actually connects.
+
 .. _glue-code-freeform-ports:
 
 Ports of the modules
@@ -478,13 +486,52 @@ summary files that these modules write themselves are numbered the same way,
 for example ``<RootName>.SD1.sum.yaml`` and ``<RootName>.SD2.sum.yaml``.  With
 one instance of a type, the names are those of the ``Standard`` format.
 
-The channels of a BeamDyn instance that is a blade of a rotor are named as in
-the ``Standard`` format: ``B<b>`` for blade b, or ``R<r>B<b>`` with several
-ElastoDyn instances, whatever the order of the BeamDyn rows.  The channels of
-any other BeamDyn instance carry ``X<k>``, where k is its number among the
-BeamDyn rows.  The VTK mesh files of BeamDyn (``VTK_type`` 2 and 3) are named
-the same way, with ``_R<r>B<b>`` for a blade and ``_X<k>`` for any other
-instance.  The VTK mesh files of AeroDyn carry the number of the AeroDyn rotor
+**Output names of BeamDyn instances.**  How a BeamDyn instance is named in the
+output depends on what its ``Root`` port is connected to.
+
+- *A blade of a rotor* is an instance whose ``Root`` is connected to a
+  ``BladeRoot(b)`` port of an ElastoDyn instance.  It is named by its rotor
+  and blade, as in the ``Standard`` format: its channels carry ``B<b>`` with
+  one ElastoDyn instance and ``R<r>B<b>`` with several, where r is the number
+  of the ElastoDyn instance and b the number of the blade root.  The order of
+  the BeamDyn rows plays no part.
+- *Any other instance*, such as a mast or a sail, has no rotor and no blade
+  number.  Its channels carry ``X<k>``, where k is the number of its row among
+  all BeamDyn rows of the module table, the blades included.  The numbers
+  after ``X`` can therefore have gaps: with three blades followed by a mast,
+  the mast is ``X4``, not ``X1``.
+
+The files follow the same rule.  The table shows a model with two ElastoDyn
+instances, three BeamDyn blades on each, and a mast on the last BeamDyn row:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 26 18 22 20
+
+   * - BeamDyn rows
+     - ``Root`` connected to
+     - Channels
+     - Files of BeamDyn
+     - VTK mesh files
+   * - 1 to 3
+     - ``ED1.BladeRoot(1)`` to ``(3)``
+     - ``R1B1`` to ``R1B3``
+     - ``<RootName>.BD.R1.B1.*`` to ``.BD.R1.B3.*``
+     - ``_R1B1`` to ``_R1B3``
+   * - 4 to 6
+     - ``ED2.BladeRoot(1)`` to ``(3)``
+     - ``R2B1`` to ``R2B3``
+     - ``<RootName>.BD.R2.B1.*`` to ``.BD.R2.B3.*``
+     - ``_R2B1`` to ``_R2B3``
+   * - 7
+     - Any other port
+     - ``X7``
+     - ``<RootName>.BD7.*``
+     - ``_X7``
+
+The exported wiring table refers to every BeamDyn instance by its row number
+(``BD1`` to ``BD7`` here).  The VTK mesh files are those of ``VTK_type`` 2
+and 3.  The VTK mesh files of AeroDyn carry the number of the AeroDyn rotor
 and are written for every rotor, with its own number of blades.
 
 **HydroDyn instances** share the one SeaState instance and do not interact
@@ -693,12 +740,15 @@ Limitations
 - **ElastoDyn summary files.**  All ElastoDyn instances write their summary
   file under the same name, so each overwrites the file of the one before, as
   in multi-rotor models of the ``Standard`` format.
-- **VTK surface output of blades** (``VTK_type = 1``).  The blade surfaces are
-  prepared from the blades of the first rotor only and are reused for every
-  rotor, in both input formats.  They are correct when all rotors have the
-  same blades as the first one.  For a model with rotors that differ, such as
-  a sail next to a turbine rotor, the surfaces are wrong or the run can fail;
-  use the mesh output (``VTK_type`` 2 or 3) for such a model.
+- **VTK surface output of blades** (``VTK_type = 1``).  Blade surfaces are
+  written for the rotors of the ElastoDyn instances only.  Their shapes are
+  prepared from the blades of the first rotor and reused for every rotor, in
+  both input formats.  The surfaces are correct when the k-th AeroDyn row is
+  the rotor of the k-th ElastoDyn instance and these rotors all have the same
+  blades.  A mast, or a sail listed after these rotors, does not disturb
+  them, but it has no surface of its own.  Otherwise, for example with a sail
+  on the first AeroDyn row, the surfaces are wrong or the run can fail; use
+  the mesh output (``VTK_type`` 2 or 3) for such a model.
 - **Controller links to SubDyn and MoorDyn** (substructure structural control
   on SubDyn, cable control) are not covered by the regression tests.
 - **openfast_io** reads and writes the ``Standard`` format only.
