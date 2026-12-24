@@ -235,6 +235,7 @@ IMPLICIT NONE
     INTEGER(IntKi) , DIMENSION(1:NumModules)  :: Lin_ModOrder = 0_IntKi      !< indices that determine which order the modules are in the glue-code linearization matrix [-]
     INTEGER(IntKi)  :: LinInterpOrder = 0_IntKi      !< Interpolation order for CalcSteady solution [-]
     LOGICAL  :: CompAeroMaps = .false.      !< Flag to determine if we are calculating aero maps [-]
+    INTEGER(IntKi)  :: InputFormat = 1      !< Format of the primary input file (switch) {1=Standard: module switches and input files; 2=FreeForm: module and connection tables}; kept here so that it is known after a restart [-]
     INTEGER(IntKi)  :: N_UJac = 0_IntKi      !< Number of iterations between re-calculating Jacobian [(-)]
     INTEGER(IntKi)  :: NumBl_Lin = 0_IntKi      !< number of blades in the jacobian [-]
     REAL(R8Ki)  :: tolerSquared = 0.0_R8Ki      !< Convergence tolerance for nonlinear solve residual equation [>0] squared [(-)]
@@ -1305,6 +1306,7 @@ subroutine FAST_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%Lin_ModOrder = SrcParamData%Lin_ModOrder
    DstParamData%LinInterpOrder = SrcParamData%LinInterpOrder
    DstParamData%CompAeroMaps = SrcParamData%CompAeroMaps
+   DstParamData%InputFormat = SrcParamData%InputFormat
    DstParamData%N_UJac = SrcParamData%N_UJac
    DstParamData%NumBl_Lin = SrcParamData%NumBl_Lin
    DstParamData%tolerSquared = SrcParamData%tolerSquared
@@ -1501,6 +1503,7 @@ subroutine FAST_PackParam(RF, Indata)
    call RegPack(RF, InData%Lin_ModOrder)
    call RegPack(RF, InData%LinInterpOrder)
    call RegPack(RF, InData%CompAeroMaps)
+   call RegPack(RF, InData%InputFormat)
    call RegPack(RF, InData%N_UJac)
    call RegPack(RF, InData%NumBl_Lin)
    call RegPack(RF, InData%tolerSquared)
@@ -1625,6 +1628,7 @@ subroutine FAST_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%Lin_ModOrder); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%LinInterpOrder); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%CompAeroMaps); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%InputFormat); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%N_UJac); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBl_Lin); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%tolerSquared); if (RegCheckErr(RF, RoutineName)) return

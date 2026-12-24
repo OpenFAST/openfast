@@ -57,6 +57,9 @@ type, public :: FlexInstType
 end type
 integer(IntKi), parameter, public   :: InputFormat_Standard = 1   !< Primary input file with module switches and module input files
 integer(IntKi), parameter, public   :: InputFormat_FreeForm = 2   !< Primary input file with a module table and a connection table
+! NOTE: the saved variables below are set when the primary input file is read and are only valid during initialization.
+! They are not restored by a restart from a checkpoint file, so code that runs after initialization must use
+! p_FAST%InputFormat (stored in the checkpoint file) and must not read them.
 integer(IntKi), save, public        :: InputFormat = InputFormat_Standard   !< Format of the primary input file (InputFormat_*)
 integer(IntKi), save, public        :: FlexInstNum = 0         !< Number of module instances
 type(FlexInstType), save, public    :: FlexInst(FlexInstMax)   !< Module instances, in the order of the table
@@ -1074,10 +1077,12 @@ integer(IntKi) function FlexTopo_ExtPtfmHDNum(ExtPtfmIns, HDIns) result(Num)
 end function
 
 !> True if the cable commands of a ServoDyn instance are used: those of rotor 1 in the Standard input format; in the
-!! free-form input format the mapping is only made for the ServoDyn instance that names the module
-logical function FlexTopo_SrvDCableSrc(ModSrc) result(Use)
+!! free-form input format the mapping is only made for the ServoDyn instance that names the module. This is called
+!! during the simulation, so the format comes from the glue-code parameters (p_FAST%InputFormat), which a restart restores
+logical function FlexTopo_SrvDCableSrc(ModSrc, Fmt) result(Use)
    type(ModDataType), intent(in) :: ModSrc
-   Use = ModSrc%iRotor == 1 .or. InputFormat == InputFormat_FreeForm
+   integer(IntKi),    intent(in) :: Fmt      !< Format of the primary input file (p_FAST%InputFormat)
+   Use = ModSrc%iRotor == 1 .or. Fmt == InputFormat_FreeForm
 end function
 
 !> Port name with the user's instance name replaced by the module abbreviation and instance number
@@ -5470,7 +5475,7 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
    case (Custom_SrvD_to_MD)
 
       ! Use Rotor 1 ServoDyn for MoorDyn inputs (free-form input format: the ServoDyn instance that names MoorDyn)
-      if (FlexTopo_SrvDCableSrc(ModSrc)) then
+      if (FlexTopo_SrvDCableSrc(ModSrc, T%p_FAST%InputFormat)) then
          if (allocated(T%MD%Input(iInput)%DeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
             T%MD%Input(iInput)%DeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL      ! these should be sized identically during init
          end if
@@ -5487,7 +5492,7 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
    case (Custom_SrvD_to_SD)
 
       ! Use Rotor 1 ServoDyn for SubDyn inputs (free-form input format: the ServoDyn instance that names this SubDyn instance)
-      if (FlexTopo_SrvDCableSrc(ModSrc)) then
+      if (FlexTopo_SrvDCableSrc(ModSrc, T%p_FAST%InputFormat)) then
          if (allocated(T%SD%Input(iInput, ModDst%Ins)%CableDeltaL) .and. allocated(T%SrvD%y(ModSrc%Ins)%CableDeltaL)) then
             T%SD%Input(iInput, ModDst%Ins)%CableDeltaL = T%SrvD%y(ModSrc%Ins)%CableDeltaL   ! these should be sized identically during init
          end if

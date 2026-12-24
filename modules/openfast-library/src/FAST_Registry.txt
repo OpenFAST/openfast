@@ -236,6 +236,7 @@ typedef  ^  FAST_ParameterType  IntKi    LinInterpOrder     -  -  -  "Interpolat
 
 # Parameters for steady-state calculations:
 typedef	^	FAST_ParameterType	LOGICAL	CompAeroMaps	-	-	-	"Flag to determine if we are calculating aero maps"	-
+typedef	^	FAST_ParameterType	IntKi	InputFormat	-	1	-	"Format of the primary input file (switch) {1=Standard: module switches and input files; 2=FreeForm: module and connection tables}; kept here so that it is known after a restart"	-
 typedef	^	FAST_ParameterType	IntKi	N_UJac	-	-	-	"Number of iterations between re-calculating Jacobian"	"(-)"
 typedef	^	FAST_ParameterType	IntKi	NumBl_Lin	-	-	-	"number of blades in the jacobian"	-
 typedef	^	FAST_ParameterType	R8Ki	tolerSquared	-	-	-	"Convergence tolerance for nonlinear solve residual equation [>0] squared"	"(-)"

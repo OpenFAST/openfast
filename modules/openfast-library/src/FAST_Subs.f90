@@ -4643,6 +4643,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
          call cleanup()
          RETURN
       END SELECT
+      p%InputFormat = InputFormat   ! copy for use after initialization (stored in the checkpoint file)
 
       CALL ReadCom( UnIn, InputFile, 'Section Header: Simulation Control', ErrStat2, ErrMsg2, UnEc )
       if (Failed()) return
