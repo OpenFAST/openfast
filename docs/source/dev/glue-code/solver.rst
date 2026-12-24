@@ -138,14 +138,17 @@ orientation states):
 * **J₁₁** (``NumQ × NumQ``):
   :math:`I - \gamma' \, \partial X_2/\partial x_2 - \beta' \, (\partial X_2/\partial x_1) \, \mathrm{Tan}`.
 * **J₁₂** (``NumQ × NumU_T``): :math:`-\partial X_2/\partial u_T`.
-* **J₂₁** (``NumU_T × NumQ``):
-  :math:`\gamma' \, dU_T/dy_T \cdot \partial Y_T/\partial x_2 + \beta' \, dU_T/dy_T \cdot (\partial Y_T/\partial x_1) \, \mathrm{Tan}`.
+* **J₂₁** (``NumU × NumQ``, all tight-coupling and Option 1 inputs):
+  :math:`\gamma' \, dU/dy_T \cdot \partial Y_T/\partial x_2 + \beta' \, dU/dy_T \cdot (\partial Y_T/\partial x_1) \, \mathrm{Tan}`.
 * **J₂₂** (``NumU × NumU``, all tight-coupling and Option 1 inputs):
   :math:`dUdu + dUdy \cdot dYdu`.
 
-The columns of the state rows for the Option 1 inputs, and the rows of the
-Option 1 inputs for the state columns, are zero: only the tight-coupling
-inputs and outputs are coupled to the states.
+The states depend only on the tight-coupling inputs, so the state rows are zero
+in the Option 1 input columns. The inputs depend on the states only through the
+tight-coupling outputs, so J₂₁ uses the tight-coupling output columns
+(:math:`y_T`) of ``dUdy``, for every input row. The Option 1 inputs (e.g.
+HydroDyn and MoorDyn inputs, which come from the ElastoDyn platform motion) are
+coupled to the states this way, not only the tight-coupling inputs.
 
 Load conditioning (preconditioning) is applied to all Jacobian rows and columns
 corresponding to load variables (forces and moments), not only to J₂₂.  The
