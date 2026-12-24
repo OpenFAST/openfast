@@ -326,13 +326,15 @@ path. See :numref:`FF:AmbWindAMReX` for further details on the expected
 directory structure.
 
 **DirStartIndex** [quoted string] specifies the directory index suffix
-(e.g., ``"00000"``) corresponding to the simulation start time
-:math:`t=0`. The string length determines the zero-padding width applied
-to all directory index numbers; the number of leading zeros in
-**DirStartIndex** sets the total field width used when constructing
-subsequent directory names. FAST.Farm automatically searches for all
-available time steps beginning from this index. It is recommended to use
-quotes around this value.
+(e.g., ``"00000"``) of the directories corresponding to the simulation
+start time :math:`t=0`. It must be written exactly as in the directory
+names, including leading zeros. FAST.Farm does not construct the names of
+the later directories from this value: it finds the directories that
+match **WindDirPrefix** and assigns them to time steps by the simulation
+time in their headers, so the later indices may be wider than
+**DirStartIndex** and need not be evenly spaced (see
+:numref:`FF:AmbWindAMReX`). It is recommended to use quotes around this
+value.
 
 **DT_Low-AMReX** [sec] sets the time step of the low-resolution ambient
 wind data and the global (driver/glue-code) time step of FAST.Farm. All
@@ -410,6 +412,8 @@ blade chord length. The high-resolution domains will occupy the same
 space as portions of the low-resolution domain, requiring domains
 overlap.
 
+.. _FF:Input:WD:
+
 Wake Dynamics
 ~~~~~~~~~~~~~
 
@@ -465,11 +469,32 @@ The wake planes are defined by the following parameters:
    When a Cartesian grid is used, the y and z coordinates extend from
    (-NumRaddi+1)*dr to  (NumRadii-1)*dr.
 
--  **NumPlanes** [integer] (:math:`N_p`) sets the number of wake planes.
-   To ensure the wake deficits are accurately captured by FAST.Farm,
-   **NumPlanes** should be set so that the wake planes propagate a
-   sufficient distance downstream, preferably until the wake deficit
-   decays away.
+-  **NumDFull** [-] sets the downstream distance over which the wake is
+   propagated at full strength, as a multiple of **RotorDiamRef**, and
+   must be greater than zero. To ensure the wake deficits are accurately
+   captured by FAST.Farm, **NumDFull** should be set so that the wake
+   planes propagate a sufficient distance downstream, preferably until
+   the wake deficit decays away. If the DEFAULT keyword is specified in
+   place of a numerical value, **NumDFull** is set to 15.
+
+-  **NumDBuff** [-] sets the length of the buffer region that follows, as
+   a multiple of **RotorDiamRef**, and must be zero or greater. Across
+   the buffer region, the wake deficit passed to the ambient wind and
+   array effects module is reduced linearly from its full value to zero,
+   so that the wake does not end abruptly. A wake plane is removed when
+   it is further than (**NumDFull** + **NumDBuff**) **RotorDiamRef**
+   downstream of the rotor. If the DEFAULT keyword is specified in place
+   of a numerical value, **NumDBuff** is set to 5.
+
+The number of wake planes (:math:`N_p`) is not an input. It changes
+during the simulation as wake planes are added at the rotor and removed
+at the end of the buffer region. FAST.Farm sets the largest number of
+wake planes that it stores for each turbine from **NumDFull** +
+**NumDBuff**; for the polar wake model (**Mod_Wake** = 1) this number
+also depends on **C_Meander**. If a wake needs more planes than this,
+FAST.Farm removes the excess planes, issues a warning once for that
+turbine, and prints a summary of the removed planes at the end of the
+simulation.
 
 The next :math:`20` inputs are user-specified calibration parameters and
 options that influence the wake-dynamics calculations. The parameters
@@ -827,13 +852,15 @@ but include leading zeros.
 
 **WrDisDT** [sec] specifies the time step (inverse of the frame rate) of
 all disturbed wind data output files and must be an integer multiple
-larger than or equal to **DT_Low**. This input is unused when
-**WrDisWind** = FALSE and when **NOutDisWindXY**, **NOutDisWindYZ**, and
-**NOutDisWindXZ** are set to zero. If the DEFAULT keyword is specified
-in place of a numerical value, **WrDisDT** is set to **DT_Low**. Note
-that the full high-resolution disturbed wind data output files are not
-output at a frame rate of 1/**DT_High**, but are only output every
-**WrDisDT** seconds.
+larger than or equal to **DT_Low**. **WrDisDT** also sets the output
+time step of the ambient wind and array effects wake-plane files written
+to ``vtk_ff/wakes`` when **OutAllPlanes** = TRUE. This input is unused when
+**WrDisWind** = FALSE, **OutAllPlanes** = FALSE, and **NOutDisWindXY**,
+**NOutDisWindYZ**, and **NOutDisWindXZ** are set to zero. If the DEFAULT
+keyword is specified in place of a numerical value, **WrDisDT** is set to
+**DT_Low**. Note that the full high-resolution disturbed wind data output
+files are not output at a frame rate of 1/**DT_High**, but are only output
+every **WrDisDT** seconds.
 
 Visualizing the ambient wind and wake interactions can be useful for
 interpreting results and debugging problems. However, FAST.Farm will
@@ -886,6 +913,10 @@ details on time-series results files.
 
 
 **OutAllPlanes** [-] Output all wake planes in VTK at all time steps. 
+This controls both the Wake Dynamics plane files written to ``vtk_ff_planes`` and the
+wake-plane files written by the ambient wind and array effects module to ``vtk_ff/wakes``
+(see :numref:`FF:Output:Planes`). The ``vtk_ff/wakes`` files are written every **WrDisDT**
+seconds, so increasing **WrDisDT** reduces the number of files written.
 Note: this option requires intensive writing to disk and will drastically slow down the simulation.
 DEFAULT is False.
 
@@ -1134,30 +1165,61 @@ The sub-volume directories must follow the naming convention
    and ``1`` through **NumTurbines** for the high-resolution domain of
    each wind turbine.
 
--  *<index>* is a zero-padded integer index with the same field width as
-   **DirStartIndex**. The index for time step :math:`n` is
-   :math:`\text{DirStartNum} + n \times \Delta_\text{index}`, where
-   :math:`\text{DirStartNum}` is the integer value of **DirStartIndex**
-   and :math:`\Delta_\text{index}` is the stride between successive
-   directory indices (determined automatically by FAST.Farm by scanning
-   the available directories).
+-  *<index>* is an integer index, zero-padded to at least the field width
+   of **DirStartIndex** and widened as needed when the step counter grows
+   past that width.
 
-During initialization, FAST.Farm reads the header of the starting
-sub-volume for each domain (low-resolution sub-volume 0 and each
-high-resolution sub-volume 1 through **NumTurbines**) to obtain the
-grid properties, then calls the directory-discovery routine to confirm
-that a sufficient number of time steps exist and that the grid
-properties are consistent across all time steps. Specifically, FAST.Farm
-verifies:
+FAST.Farm does **not** assume a constant stride between successive
+directory indices. During initialization it reads the ``Header`` of each
+directory matching the prefix and assigns it to a time step by the
+simulation time recorded there: the directory used for time step
+:math:`n` is the one whose header time is
+:math:`t_\text{start} + n\,\Delta t`, where :math:`t_\text{start}` is the
+header time of the directory named by **DirStartIndex** and
+:math:`\Delta t` is **DT_Low-AMReX** for the low-resolution domain or
+**DT_High-AMReX** for the high-resolution domains.
 
--  That at least **NumDT** low-resolution and high-resolution
-   directories are available for the simulation duration.
+This supports precursor data written with a varying solver time step --
+for example an AMR-Wind run that transitions from ``time.initial_dt`` to
+``fixed_dt``, where the stride between directory indices changes but the
+output interval in time does not -- provided the output interval itself
+is uniform.
+
+Times are matched to within a tolerance of
+:math:`\max(10^{-6}\ \mathrm{s},\ 10^{-9}(|t_\text{start}| + |t|))`, which
+accommodates the floating-point drift accumulated by a long precursor
+simulation while remaining far tighter than a single output interval.
+
+Having obtained the grid properties from the starting sub-volume of each
+domain (low-resolution sub-volume 0 and each high-resolution sub-volume 1
+through **NumTurbines**), FAST.Farm verifies:
+
+-  That every required time step is represented by a directory: steps 0
+   through **NumDT** - 1 for the low-resolution domain, and steps 0
+   through (**NumDT** - 1) x (**DT_Low-AMReX** / **DT_High-AMReX**) for each
+   high-resolution domain. A time step matched by no directory (missing
+   data) is a fatal error naming the time step and its expected simulation
+   time, as is a time step matched by more than one of the directories
+   scanned (for example, overlapping output left behind by a restart). The
+   duplicate check is not exhaustive: the scan stops early once every
+   required step has been matched, so a stale duplicate at a higher
+   directory index than the first directory past the simulation window is
+   not read. Directories whose header time falls between two required
+   steps are ignored, so the LES may write its sub-volumes at a finer
+   cadence than FAST.Farm reads them, provided the FAST.Farm time step is
+   an integer multiple of the output interval.
 
 -  That the grid dimensions, origin, and spacing are identical across
    all time steps for a given sub-volume.
 
 -  That the grid dimensions are the same for all high-resolution
    sub-volumes (one per turbine).
+
+-  That every high-resolution sub-volume is written at the same
+   simulation times as sub-volume 1. FAST.Farm uses a single
+   **DT_High-AMReX** for the whole farm, so a sub-volume on a different
+   set of times would supply its turbine a different instant than the
+   rest of the farm.
 
 Because the grid properties are determined from the precursor data
 files, the user does not specify low- or high-resolution grid dimensions
@@ -1166,6 +1228,97 @@ or origins in the FAST.Farm primary input file when using
 standard four columns (**WT_X**, **WT_Y**, **WT_Z**, **WT_FASTInFile**),
 without the six additional high-resolution grid columns that are needed
 for **Mod_AmbWind** = 2 or 3.
+
+**Partial reading of the low-resolution domain.** With **Mod_AmbWind** =
+4, FAST.Farm reads only the part of each low-resolution plot file that the
+wakes need at that time step. This is always on for **Mod_AmbWind** = 4;
+there is no input to turn it off, and it is not used for the other ambient
+wind models. Before each read, it marks the low-resolution
+grid chunks that a wake plane reaches and the sampling region around each
+wake plane (in *X* and *Y*, plus one grid cell). The grid cells around each
+wind-velocity output point (**WindVelX**, **WindVelY**, **WindVelZ**) are
+always marked, so those outputs are available wherever the points are. It then
+reads only the AMReX
+boxes that overlap a marked area, over the full height of the domain; chunks
+without wakes, anywhere in the domain, are skipped. The full domain is read
+only when the wakes reach every chunk (or no chunk). At initialization, the
+first low-resolution read waits until WakeDynamics has placed the initial wake
+planes at the rotors, so only the area around the turbines is read. High-resolution
+sub-volumes are always read in full. This reduces the time spent reading the
+low-resolution data when the precursor output is split into boxes in *X* and
+*Y* that are small compared with the chunks and the wakes do not reach the
+whole domain, for example early in
+a simulation. The results are the same as reading the full domain. Cells in
+boxes that are not read are set to NaN, so they appear as NaN in the
+low-resolution disturbed wind visualization output (see
+:numref:`FF:Output:Vis`). The summary file states that partial reading is on.
+If the precursor wrote the low-resolution domain as a single box, that box is
+read in full at every step, so partial reading is still on but saves nothing.
+
+**Size of the low-resolution chunks and of the AMReX boxes.** Two separate
+partitions of the low-resolution domain in *X* and *Y* are involved, and
+neither is set in the FAST.Farm input file
+(:numref:`FF:AMReXChunks`):
+
+-  The *low-resolution chunks* are made by FAST.Farm at initialization, for
+   every ambient wind model. FAST.Farm computes the wake effects, and with
+   **Mod_AmbWind** = 4 marks the data to read, only in the chunks that a wake
+   plane can reach. The target chunk size in *X* and in *Y* is the largest
+   radius of the wake grid, **dr** (**NumRadii** - 1). In each direction, the
+   target is divided by the low-resolution grid spacing and rounded to a whole
+   number of grid points. The number of chunks is the number of
+   low-resolution grid points divided by that number, rounded up, and the grid
+   points are then shared evenly among the chunks. A chunk is therefore the
+   target size or slightly smaller, and chunks can differ by one grid point.
+   Chunks are not divided in *Z*. The chunks are listed in the summary file
+   (:numref:`FF:Output:Sum`).
+
+   A chunk is in use at a time step when the center of at least one wake
+   plane lies within the chunk's *search radius* of the chunk's center,
+   measured in *X* and *Y* only. The search radius is the chunk radius plus
+   the largest radius of the wake grid, **dr** (**NumRadii** - 1), where the
+   chunk radius is half the diagonal in *X* and *Y* between the chunk's first
+   and last grid points (the *Radius* column of the chunk table in the
+   summary file). The circle therefore reaches **dr** (**NumRadii** - 1)
+   beyond the corners of the chunk and somewhat further beyond its sides, so
+   a chunk can be in use before a wake plane center has reached it; this
+   makes sure that no grid point within reach of a wake is missed. If half
+   the largest distance between two successive wake plane centers is larger
+   than this sum, it is used as the search radius instead. For each chunk in
+   use, the wake calculation uses the wake planes found within the search
+   radius, plus one more plane upstream and one more downstream for each
+   turbine.
+
+-  The *AMReX boxes* are the pieces in which the precursor wrote each plot
+   file (listed in its *Level_0/Cell_H* file). FAST.Farm does not choose
+   or change them: it reads whole boxes, so their size is set when the
+   precursor data is generated. The boxes read at each step can be written
+   for visualization (:numref:`FF:Output:Vis`).
+
+FAST.Farm reads every box that overlaps a marked area, so the boxes set how
+closely the data read can follow the chunks in use. With boxes smaller than
+the chunks, little more than the chunks in use is read. With boxes larger
+than the chunks, as in :numref:`FF:AMReXChunks`, whole boxes are read for a
+few chunks, and less is saved. The computationally best sizes of the chunks
+and of the boxes have not yet been studied.
+
+.. figure:: Pictures/FFarm_AMReXChunks.png
+   :alt: Top view of a low-resolution domain showing the low-resolution chunks and the AMReX boxes
+   :name: FF:AMReXChunks
+   :width: 100.0%
+
+   Top view of the low-resolution domain of a one-turbine example
+   (**dr** = 5 m, **NumRadii** = 40, 10-m grid spacing, 133 by 33 grid
+   points in *X* and *Y*) at one time step. FAST.Farm divided the domain into
+   7 by 2 chunks of 19 by 17 or 16 grid points; the precursor wrote it in
+   boxes of up to 27 by 17 cells, 5 by 2 in *X* and *Y* (in two layers in
+   *Z*). The wake reaches 10 of the 14 chunks, and the boxes at the 8 of 10
+   positions that overlap them are read. The green circles are the
+   search circles of two chunks (120-m chunk radius plus 195 m). The
+   furthest downstream wake plane center, at *X* = 1419 m, is inside the
+   solid circle, so that chunk (starting at *X* = 1590 m) is in use, and the
+   AMReX boxes it overlaps (starting at *X* = 1640 m) are read. No wake
+   plane center is inside the dotted circle, so that chunk is not in use.
 
 .. note::
 
