@@ -710,13 +710,15 @@ end subroutine
 !!     Ctrl    ServoDyn    "srvd.dat"      Tower
 !!     ---------------------- CONNECTIONS ------------
 !!     2   NumConnections
-!!     Tower.BladeRoot(1)  ->  Bld1.Root
+!!     Tower.BladeRoot(1)  <->  Bld1.Root
 !!
 !! Instances are numbered within their module type in the order of the rows, except ServoDyn, which takes the number of the
 !! ElastoDyn instance named in its options. Port names are stored with the instance name replaced by abbreviation and number.
 !!
 !! Each row of the connection table is one connection between two ports, written <left port> <arrow> <right port>.
-!! A port is written <instance name>.<port name>(<index>); the index defaults to 1. The left port supplies motion and
+!! A port is written <instance name>.<port name>, or <instance name>.<port name>(<number>) for a numbered port such as
+!! BladeRoot(2) or TP(1). A numbered port is always written with its number and any other port without one, so that a
+!! port is written in one way only. The left port supplies motion and
 !! receives loads; the right port receives motion and returns loads. The arrow says what the connection transfers:
 !!    <->   motion from left to right and loads from right to left
 !!    ->    motion from left to right only
@@ -905,6 +907,14 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
       FlexTopo_Conn(2, i) = FlexTopo_Canon(adjustl(Line(k + nArrow:)))
    end do
 
+   ! Every port must be a port of its module, written in the one way there is: a numbered port with its number
+   do i = 1, nConn
+      do j = 1, 2
+         call FlexTopo_CheckPortText(FlexTopo_Conn(j, i), FlexTopo_ConnText(FlexTopo_Conn(:, i)), ErrStat2, ErrMsg2)
+         if (Failed()) return
+      end do
+   end do
+
    ! A port on the left of an arrow can be on several rows. A port on the right receives motion from one port only
    ! ("<->" or "->") and returns its loads to one port only ("<->" or "<-")
    do i = 2, nConn
@@ -1090,6 +1100,60 @@ function FlexTopo_ConnText(Conn) result(Text)
    case default;    Text = trim(Conn(1))//' <-> '//trim(Conn(2))
    end select
 end function
+
+!> Check how a port of the connection table is written: its name must be a port of its module type, a numbered port
+!! (one whose meshes are selected by an index, e.g. "SD1.TP(1)", "MD1.Port(2)", "IceD1.Leg(1)") must be written with its
+!! number, and any other port without one. A port is then written in one way only, which the checks on ports that are
+!! used twice and the lookups of a port by its text rely on. Generic ports ("[...]") are not checked here, and an
+!! unknown module instance is reported where the connection is made.
+subroutine FlexTopo_CheckPortText(Spec, ConnText, ErrStat, ErrMsg)
+   character(*), intent(in)      :: Spec        !< port with the instance name replaced by abbreviation and number
+   character(*), intent(in)      :: ConnText    !< the connection, for messages
+   integer(IntKi), intent(out)   :: ErrStat
+   character(*), intent(out)     :: ErrMsg
+
+   character(*), parameter    :: RoutineName = 'FlexTopo_CheckPortText'
+   character(128)             :: Abbr, AbbrInst, PortName
+   integer(IntKi)             :: i, k, Ins, Idx, ModID
+   logical                    :: IsSrc, HasLoad, Found, Numbered, HasNumber
+   type(DatLoc)               :: M1, M2, L1, L2
+
+   call FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   if (len_trim(PortName) == 0) return
+   if (PortName(1:1) == '[') return
+
+   ModID = 0
+   do i = 1, FlexInstNum
+      AbbrInst = FlexTopo_Abbr(FlexInst(i)%ModID)
+      call Conv2UC(AbbrInst)
+      if (trim(AbbrInst) == trim(Abbr) .and. FlexInst(i)%Ins == Ins) ModID = FlexInst(i)%ModID
+   end do
+   if (ModID == 0) return
+
+   call FlexTopo_GetPort(ModID, PortName, 1, IsSrc, HasLoad, M1, L1, Found)
+   if (.not. Found) then
+      call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": module '//trim(FlexTopo_Abbr(ModID))//' has no port "'// &
+                      trim(PortName)//'". Its ports, with the side of the arrow each is written on: '// &
+                      trim(FlexTopo_PortList(ModID)), ErrStat, ErrMsg, RoutineName)
+      return
+   end if
+
+   ! A numbered port resolves to a different mesh for a different number. IceDyn's Leg(N) is the mesh of its N-th instance
+   call FlexTopo_GetPort(ModID, PortName, 2, IsSrc, HasLoad, M2, L2, Found)
+   Numbered = M1%i1 /= M2%i1 .or. M1%i2 /= M2%i2 .or. M1%i3 /= M2%i3 .or. M1%i4 /= M2%i4 .or. M1%i5 /= M2%i5
+   if (ModID == Module_IceD) Numbered = .true.
+   k = index(Spec, '.')
+   HasNumber = index(Spec(k + 1:), '(') > 0
+
+   if (Numbered .and. .not. HasNumber) then
+      call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": port "'//trim(Spec)//'" is a numbered port and is written '// &
+                      'with its number, e.g. "'//trim(Spec)//'(1)"', ErrStat, ErrMsg, RoutineName)
+   else if (HasNumber .and. .not. Numbered) then
+      call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": port "'//trim(Spec)//'" is not a numbered port and is written '// &
+                      'without a number, "'//trim(Spec(:k + index(Spec(k + 1:), '(') - 1))//'"', ErrStat, ErrMsg, RoutineName)
+   end if
+end subroutine
 
 !> Left port of the connection that sends motion to the given port ("<->" or "->")
 subroutine FlexTopo_ConnSrc(Dst, Src, Found)
@@ -1581,6 +1645,7 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
    character(*), parameter    :: RoutineName = 'FlexTopo_ParsePort'
    character(128)             :: Abbr, ModAbbr
    integer(IntKi)             :: i
+   logical                    :: IsLeg
 
    iMod = 0
    call FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat, ErrMsg)
@@ -1590,6 +1655,11 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
       return
    end if
 
+   ! IceDyn has one row in the module table and runs one instance of the module for each leg of the support structure:
+   ! port Leg(N) of that row is the mesh of instance N
+   IsLeg = trim(Abbr) == 'ICED' .and. trim(PortName) == 'LEG'
+   if (IsLeg) Ins = Idx
+
    do i = 1, size(Mods)
       ModAbbr = Mods(i)%Abbr
       call Conv2UC(ModAbbr)
@@ -1598,8 +1668,12 @@ subroutine FlexTopo_ParsePort(Spec, Mods, iMod, Ins, PortName, Idx, ErrStat, Err
          exit
       end if
    end do
-   if (iMod == 0) call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": this model has no module instance '// &
-                                  trim(Abbr)//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
+   if (iMod == 0 .and. IsLeg) then
+      call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": IceDyn has no leg '//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
+   else if (iMod == 0) then
+      call SetErrStat(ErrID_Fatal, 'Port "'//trim(Spec)//'": this model has no module instance '// &
+                      trim(Abbr)//trim(Num2LStr(Ins)), ErrStat, ErrMsg, RoutineName)
+   end if
 end subroutine
 
 !> Name of a mesh field as written in a generic port, e.g. "u%BladeMotion(1)" or "y%Morison%Mesh" (blank if there is none)
@@ -1749,47 +1823,128 @@ subroutine FlexTopo_ResolvePort(ModData, PortName, Idx, IsSrc, HasLoad, MotionDL
    end if
 end subroutine
 
-!> Names of the registered ports of a module, for writing connection tables
+!> Names of the registered ports of a module, for writing connection tables. The comment above each list gives, for each
+!! port, its motion mesh | its load mesh as fields of the module's input (u) and output (y), and the side of the arrow the
+!! port is written on. A port followed by (k) is a numbered port. The ports are defined in FlexTopo_GetPort.
 subroutine FlexTopo_PortNames(ModID, Names)
    integer(IntKi), intent(in)                :: ModID
    character(16), allocatable, intent(out)   :: Names(:)
    select case (ModID)
    case (Module_ED)
+      ! All ports supply motion and receive loads (left of the arrow)
+      !    BladeRoot(k):  y%BladeRootMotion(k) | u%BladeRootLoads(k)
+      !    Blade(k):      y%BladeLn2Mesh(k)    | u%BladePtLoads(k)
+      !    Hub:           y%HubPtMotion        | u%HubPtLoad
+      !    Nacelle:       y%NacelleMotion      | u%NacelleLoads
+      !    Tower:         y%TowerLn2Mesh       | u%TowerPtLoads
+      !    TailFin:       y%TFinCMMotion       | u%TFinCMLoads
+      !    Platform:      y%PlatformPtMesh     | u%PlatformPtMesh
       Names = [character(16) :: 'BladeRoot', 'Blade', 'Hub', 'Nacelle', 'Tower', 'TailFin', 'Platform']
    case (Module_BD)
-      Names = [character(16) :: 'Root', 'Blade']
+      !    Root:  u%RootMotion | y%ReactionForce   (right)
+      !    Beam:  y%BldMotion  | u%DistrLoad       (left)
+      Names = [character(16) :: 'Root', 'Beam']
    case (Module_AD)
+      ! All ports receive motion and return loads (right of the arrow). The meshes are those of the rotor,
+      ! u%rotors(i)%... and y%rotors(i)%...
+      !    Blade(k):      u%BladeMotion(k)     | y%BladeLoad(k)
+      !    BladeRoot(k):  u%BladeRootMotion(k) | none (motion only)
+      !    Hub:           u%HubMotion          | y%HubLoad
+      !    Nacelle:       u%NacelleMotion      | y%NacelleLoad
+      !    Tower:         u%TowerMotion        | y%TowerLoad
+      !    TailFin:       u%TFinMotion         | y%TFinLoad
+      !    GS:            u%GSMotion           | y%GSLoad
       Names = [character(16) :: 'Blade', 'BladeRoot', 'Hub', 'Nacelle', 'Tower', 'TailFin', 'GS']
    case (Module_ADsk)
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Hub:  u%HubMotion | y%AeroLoads
       Names = [character(16) :: 'Hub']
    case (Module_SED)
+      ! All ports supply motion and receive loads (left of the arrow)
+      !    Hub:           y%HubPtMotion        | u%HubPtLoad
+      !    BladeRoot(k):  y%BladeRootMotion(k) | none (motion only)
+      !    Nacelle:       y%NacelleMotion      | none (motion only)
+      !    Tower:         y%TowerLn2Mesh       | none (motion only)
       Names = [character(16) :: 'Hub', 'BladeRoot', 'Nacelle', 'Tower']
    case (Module_SD)
-      Names = [character(16) :: 'TP', 'Nodes', 'HydroNodes', 'Ref']
+      !    TP(k):        u%TPMesh(k) | y%Y1Mesh(k)          (right)
+      !    StructNodes:  y%Y3Mesh    | u%LMesh              (left)
+      !    HydroNodes:   y%Y2Mesh    | u%LMesh              (left)
+      !    RBRef:        y%Y0Mesh    | none (motion only)   (left)
+      Names = [character(16) :: 'TP', 'StructNodes', 'HydroNodes', 'RBRef']
    case (Module_RD)
+      ! All ports supply motion and receive loads (left of the arrow)
+      !    Port(k):  y%PortMotion(k) | u%PortLoads(k)
       Names = [character(16) :: 'Port']
    case (Module_HD)
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Morison:  u%Morison%Mesh | y%Morison%Mesh
+      !    WAMIT:    u%WAMITMesh    | y%WAMITMesh
+      !    PRP:      u%PRPMesh      | none (motion only)
       Names = [character(16) :: 'Morison', 'WAMIT', 'PRP']
    case (Module_MD)
-      Names = [character(16) :: 'Coupled']
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Port(k):  u%CoupledKinematics(k) | y%CoupledLoads(k)
+      Names = [character(16) :: 'Port']
    case (Module_MAP, Module_FEAM)
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Fairleads:  u%PtFairDisplacement     | y%ptFairleadLoad   (MAP)
+      !    Fairleads:  u%PtFairleadDisplacement | y%PtFairleadLoad   (FEAMooring)
       Names = [character(16) :: 'Fairleads']
    case (Module_Orca)
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Platform:  u%PtfmMesh | y%PtfmMesh
       Names = [character(16) :: 'Platform']
    case (Module_IceD)
-      Names = [character(16) :: 'Point']
+      ! All ports receive motion and return loads (right of the arrow). Leg(k) is the mesh pair of the k-th IceDyn
+      ! instance; there is one instance for each leg
+      !    Leg(k):  u%PointMesh | y%PointMesh
+      Names = [character(16) :: 'Leg']
    case (Module_IceF)
-      Names = [character(16) :: 'Ice']
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Legs:  u%iceMesh | y%iceMesh
+      Names = [character(16) :: 'Legs']
    case (Module_SlD)
+      ! All ports receive motion and return loads (right of the arrow)
+      !    Soil:  u%SoilMesh | y%SoilMesh
       Names = [character(16) :: 'Soil']
    case (Module_ExtPtfm)
-      Names = [character(16) :: 'Platform', 'FloatingBody', 'ConnPoints']
+      !    Platform:    u%PtfmMesh | y%PtfmMesh     (right)
+      !    HydroBody:   y%FBMesh   | u%FBMesh       (left)
+      !    ConnPoints:  y%ConnMesh | u%ConnLDMesh   (left)
+      Names = [character(16) :: 'Platform', 'HydroBody', 'ConnPoints']
    case default
       allocate(Names(0))
    end select
 end subroutine
 
 !> Text of a port for a connection table: its registered name if it has one, otherwise its mesh fields
+!> Ports of a module type with the side of the arrow each one is written on, for messages,
+!! e.g. "TP (right), StructNodes (left), HydroNodes (left), RBRef (left)"
+function FlexTopo_PortList(ModID) result(Text)
+   integer(IntKi), intent(in)    :: ModID
+   character(400)                :: Text
+
+   character(16), allocatable    :: Names(:)
+   character(16)                 :: NameUC
+   integer(IntKi)                :: i
+   logical                       :: IsSrc, HasLoad, Found
+   type(DatLoc)                  :: MotionDL, LoadDL
+
+   Text = ''
+   call FlexTopo_PortNames(ModID, Names)
+   if (.not. allocated(Names)) return
+   do i = 1, size(Names)
+      NameUC = Names(i)
+      call Conv2UC(NameUC)
+      call FlexTopo_GetPort(ModID, NameUC, 1, IsSrc, HasLoad, MotionDL, LoadDL, Found)
+      if (.not. Found) cycle
+      if (len_trim(Text) > 0) Text = trim(Text)//','
+      Text = trim(Text)//' '//trim(Names(i))//merge(' (left) ', ' (right)', IsSrc)
+   end do
+   Text = adjustl(Text)
+end function
+
 function FlexTopo_PortStr(ModData, MotionDL, LoadDL, IsSrc, HasLoad) result(Str)
    type(ModDataType), intent(in) :: ModData
    type(DatLoc), intent(in)      :: MotionDL, LoadDL
@@ -1803,6 +1958,12 @@ function FlexTopo_PortStr(ModData, MotionDL, LoadDL, IsSrc, HasLoad) result(Str)
    type(DatLoc)                  :: rM, rL
 
    Str = trim(ModData%Abbr)//trim(Num2LStr(ModData%Ins))//'.'
+
+   ! IceDyn: one row in the module table, one instance per leg; instance N is port Leg(N) of that row
+   if (ModData%ID == Module_IceD) then
+      Str = trim(ModData%Abbr)//'1.Leg('//trim(Num2LStr(ModData%Ins))//')'
+      return
+   end if
 
    call FlexTopo_PortNames(ModData%ID, Names)
    do i = 1, size(Names)
@@ -1973,7 +2134,7 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
    case (Module_BD)
       select case (trim(PortName))
       case ('ROOT');      IsSrc = .false.; MotionDL = DatLoc(BD_u_RootMotion); LoadDL = DatLoc(BD_y_ReactionForce)
-      case ('BLADE');     IsSrc = .true.;  MotionDL = DatLoc(BD_y_BldMotion);  LoadDL = DatLoc(BD_u_DistrLoad)
+      case ('BEAM');      IsSrc = .true.;  MotionDL = DatLoc(BD_y_BldMotion);  LoadDL = DatLoc(BD_u_DistrLoad)
       case default;       Found = .false.
       end select
 
@@ -2008,11 +2169,11 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
 
    case (Module_SD)
       select case (trim(PortName))
-      case ('TP');         IsSrc = .false.; MotionDL = DatLoc(SD_u_TPMesh, Idx); LoadDL = DatLoc(SD_y_Y1Mesh, Idx)   ! transition piece
-      case ('NODES');      IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y3Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, full motion
-      case ('HYDRONODES'); IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y2Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, motion for hydrodynamics
-      case ('REF');        IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y0Mesh);      HasLoad = .false.                   ! rigid-body reference point
-      case default;        Found = .false.
+      case ('TP');          IsSrc = .false.; MotionDL = DatLoc(SD_u_TPMesh, Idx); LoadDL = DatLoc(SD_y_Y1Mesh, Idx)   ! transition piece
+      case ('STRUCTNODES'); IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y3Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, full motion
+      case ('HYDRONODES');  IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y2Mesh);      LoadDL = DatLoc(SD_u_LMesh)         ! all nodes, motion for hydrodynamics (HydroDyn only)
+      case ('RBREF');       IsSrc = .true.;  MotionDL = DatLoc(SD_y_Y0Mesh);      HasLoad = .false.                   ! rigid-body reference point
+      case default;         Found = .false.
       end select
 
    case (Module_RD)
@@ -2032,7 +2193,7 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
 
    case (Module_MD)
       select case (trim(PortName))
-      case ('COUPLED');   MotionDL = DatLoc(MD_u_CoupledKinematics, Idx); LoadDL = DatLoc(MD_y_CoupledLoads, Idx)
+      case ('PORT');      MotionDL = DatLoc(MD_u_CoupledKinematics, Idx); LoadDL = DatLoc(MD_y_CoupledLoads, Idx)
       case default;       Found = .false.
       end select
 
@@ -2056,13 +2217,13 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
 
    case (Module_IceD)
       select case (trim(PortName))
-      case ('POINT');     MotionDL = DatLoc(IceD_u_PointMesh);          LoadDL = DatLoc(IceD_y_PointMesh)
+      case ('LEG');       MotionDL = DatLoc(IceD_u_PointMesh);          LoadDL = DatLoc(IceD_y_PointMesh)     ! the instance is the leg, see FlexTopo_ParsePort
       case default;       Found = .false.
       end select
 
    case (Module_IceF)
       select case (trim(PortName))
-      case ('ICE');       MotionDL = DatLoc(IceFloe_u_iceMesh);         LoadDL = DatLoc(IceFloe_y_iceMesh)
+      case ('LEGS');      MotionDL = DatLoc(IceFloe_u_iceMesh);         LoadDL = DatLoc(IceFloe_y_iceMesh)
       case default;       Found = .false.
       end select
 
@@ -2075,7 +2236,7 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
    case (Module_ExtPtfm)
       select case (trim(PortName))
       case ('PLATFORM');     IsSrc = .false.; MotionDL = DatLoc(ExtPtfm_u_PtfmMesh); LoadDL = DatLoc(ExtPtfm_y_PtfmMesh)
-      case ('FLOATINGBODY'); IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_FBMesh);   LoadDL = DatLoc(ExtPtfm_u_FBMesh)
+      case ('HYDROBODY');    IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_FBMesh);   LoadDL = DatLoc(ExtPtfm_u_FBMesh)
       case ('CONNPOINTS');   IsSrc = .true.;  MotionDL = DatLoc(ExtPtfm_y_ConnMesh); LoadDL = DatLoc(ExtPtfm_u_ConnLDMesh)
       case default;          Found = .false.
       end select
@@ -2107,6 +2268,7 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
    character(3)               :: Arrow
    character(280)             :: ConnText
    character(80)              :: Hint
+   character(len(Conn))       :: Swapped(3)
 
    ErrStat = ErrID_None
    ErrMsg = ''
@@ -2120,20 +2282,31 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
          call FlexTopo_ResolvePort(Mods(iMod(i)), PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
          if (.not. Found) then
             call SetErrStat(ErrID_Fatal, 'Module '//trim(Mods(iMod(i))%Abbr)//' has no port "'//trim(PortName(i))// &
-                            '" (connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'")', ErrStat, ErrMsg, RoutineName)
+                            '" (connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'"). Its ports, with the side of the arrow '// &
+                            'each is written on: '//trim(FlexTopo_PortList(Mods(iMod(i))%ID)), ErrStat, ErrMsg, RoutineName)
             return
          end if
       end do
 
-      ! Check the direction of the connection
-      if (.not. IsSrc(1)) then
-         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(1, k))//'" receives motion and returns loads; it cannot be on the left of a connection', &
-                         ErrStat, ErrMsg, RoutineName)
+      ! Check the direction of the connection: the left port supplies motion, the right port receives it
+      if (.not. IsSrc(1) .and. IsSrc(2)) then
+         if (trim(Conn(3, k)) == 'BOTH') then
+            Swapped = Conn(:, k); Swapped(1) = Conn(2, k); Swapped(2) = Conn(1, k)
+            call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'" is written the wrong way round: the port that '// &
+                            'supplies motion is written on the left. Write "'//trim(FlexTopo_ConnText(Swapped))//'"', ErrStat, ErrMsg, RoutineName)
+         else
+            call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'" is written the wrong way round: port "'// &
+                            trim(Conn(2, k))//'" supplies motion and is written on the left, port "'//trim(Conn(1, k))//'" on the right', &
+                            ErrStat, ErrMsg, RoutineName)
+         end if
          return
-      end if
-      if (IsSrc(2)) then
-         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(2, k))//'" supplies motion and receives loads; it cannot be on the right of a connection', &
-                         ErrStat, ErrMsg, RoutineName)
+      else if (.not. IsSrc(1)) then
+         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'": both ports receive motion and return loads. '// &
+                         'The port on the left of a connection must be one that supplies motion', ErrStat, ErrMsg, RoutineName)
+         return
+      else if (IsSrc(2)) then
+         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'": both ports supply motion and receive loads. '// &
+                         'The port on the right of a connection must be one that receives motion', ErrStat, ErrMsg, RoutineName)
          return
       end if
       if (iMod(1) == iMod(2)) then

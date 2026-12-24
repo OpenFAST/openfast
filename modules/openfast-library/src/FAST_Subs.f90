@@ -3002,11 +3002,11 @@ CONTAINS
             Init%InData_MD%RootName = p_FAST%OutFileRoot
             ! MoorDyn takes its number of ports from its own input file, which is not known here. As a hint for its
             ! initialization, it is given the initial pose of the ports that the connection table drives, as far as these
-            ! are numbered without a gap: "MD1.Coupled(1)", "MD1.Coupled(2)", ... A port without a pose starts at its
+            ! are numbered without a gap: "MD1.Port(1)", "MD1.Port(2)", ... A port without a pose starts at its
             ! reference position, and FlexTopo_InitMotion then sets the states from the motion of the connected port.
             ii = 0
             do
-               call FlexTopo_ConnSrc('MD1.COUPLED('//trim(Num2LStr(ii + 1))//')', Src, Found)
+               call FlexTopo_ConnSrc('MD1.PORT('//trim(Num2LStr(ii + 1))//')', Src, Found)
                if (.not. Found) exit
                ii = ii + 1
             end do
@@ -3018,7 +3018,7 @@ CONTAINS
             allocate(Init%InData_MD%CplInitMotion(max(1,ii)), stat=ErrStat2); if (FailedAlloc("Init%InData_MD%CplInitMotion")) return
             Init%InData_MD%PtfmInit = 0.0_ReKi
             do kk = 1, ii
-               call FlexTopo_ConnSrc('MD1.COUPLED('//trim(Num2LStr(kk))//')', Src, Found)
+               call FlexTopo_ConnSrc('MD1.PORT('//trim(Num2LStr(kk))//')', Src, Found)
                ! Initial position of the platform from the instance that drives the coupled objects of this port
                call FlexTopo_SrcPose6(Src, Pose6); if (Failed()) return
                Init%InData_MD%PtfmInit(:,kk) = Pose6
@@ -3058,7 +3058,7 @@ CONTAINS
 
             ! The connection table says what each port couples to; here only the port numbers are checked. A model
             ! without coupled objects has one port with a placeholder node, which needs no connection.
-            call FlexTopo_CheckPorts('MD', 'COUPLED', MD%p%nTurbines, 'MoorDyn', 'in its input file (Port<N> attachments)', &
+            call FlexTopo_CheckPorts('MD', 'PORT', MD%p%nTurbines, 'MoorDyn', 'in its input file (Port<N> attachments)', &
                                      'Its coupled objects stay at their reference position.', ErrStat2, ErrMsg2, &
                                      Skip=(MD%p%nCpldBodies + MD%p%nCpldRods + MD%p%nCpldPoints == 0))
             if (Failed()) return
@@ -3131,6 +3131,11 @@ CONTAINS
                                  Init%OutData_IceD%Vars, .false., ErrStat2, ErrMsg2)
                if (Failed()) return
             END DO
+
+            ! One port for each leg, "IceD1.Leg(1)", "IceD1.Leg(2)", ...; the number of legs is set in the IceDyn input file
+            call FlexTopo_CheckPorts('ICED', 'LEG', p_FAST%numIceLegs, 'IceDyn', 'in its input file (NumLegs)', &
+                                     'The ice loads of that leg are not applied.', ErrStat2, ErrMsg2)
+            if (Failed()) return
 
          !-------------------------------------------------------------------------
          case default
