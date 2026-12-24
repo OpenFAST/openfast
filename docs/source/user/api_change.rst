@@ -9,6 +9,35 @@ The changes are tabulated according to the module input file, line number, and f
 The line number corresponds to the resulting line number after all changes are implemented.
 Thus, be sure to implement each in order so that subsequent line numbers are correct.
 
+OpenFAST v5.0.0 to OpenFAST v5.0.1
+----------------------------------
+
+The SubDyn member-node inertial load output channels (``MαNβFMxe``, ``MαNβFMye``,
+``MαNβFMze``, ``MαNβMMxe``, ``MαNβMMye``, and ``MαNβMMze``) were removed. SubDyn
+stops with a fatal error when the ``OutList`` contains a channel that is not
+available, so these channels must be removed from existing SubDyn input files.
+No other input file changes are required.
+
+MoorDyn can contain an optional ``WAVEKIN_RAMPT`` entry in the ``OPTIONS`` section,
+which sets the time over which the water kinematics are ramped up linearly at the start of the
+simulation (s) [default 0, no ramp] (freeform file, see the MoorDyn documentation for
+details `here <https://moordyn.readthedocs.io/en/latest/inputs.html#the-v2-input-file>`__).
+
+In the grid output table of the OLAF input file, the ``XStart``, ``YStart``, and ``ZStart``
+columns can each contain a quoted file name instead of a number. That axis then uses the
+coordinates listed in the file, which need not be equally spaced, and the ``End`` and ``n``
+columns for that axis are ignored (see :ref:`OLAF-Input-Files`, "Non-equidistant grid points").
+
+============================================= ==== ================== ====================================================================================================
+Removed in OpenFAST `v5.0.1`
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Module                                        Line Flag Name          Example Value
+============================================= ==== ================== ====================================================================================================
+SubDyn                                        na   OutList names      M1N1FMxe, M1N1FMye, M1N1FMze, M1N1MMxe, M1N1MMye, M1N1MMze [member-node inertial load output channels, all members and nodes]
+============================================= ==== ================== ====================================================================================================
+
+
+
 OpenFAST v4.2.x to OpenFAST  v5.0.0
 -----------------------------------
 
