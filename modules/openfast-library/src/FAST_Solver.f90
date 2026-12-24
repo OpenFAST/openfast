@@ -2182,13 +2182,16 @@ subroutine BuildJacobianTC(p, m, GlueModMaps, ThisTime, iState, Turbine, ErrStat
          m%Mod%Lin%J(p%iJX(1):p%iJX(2), p%iJX(1):p%iJX(2)) = m%J11
       end associate
 
-      ! Group (2,1)
-      if (p%iyT(1) > 0 .and. p%iUT(1) > 0) then
-         associate (dUTdyT => m%Mod%Lin%dUdy(p%iUT(1):p%iUT(2), p%iyT(1):p%iyT(2)), &
+      ! Group (2,1) - all inputs (tight coupling and Option 1) with respect to the states.
+      ! The Option 1 inputs depend on the states through the tight-coupling outputs
+      ! (e.g. HydroDyn and MoorDyn inputs from the ElastoDyn platform motion), so their
+      ! rows are filled the same way as the tight-coupling input rows.
+      if (p%iyT(1) > 0 .and. p%iJU(1) > 0) then
+         associate (dUdyT => m%Mod%Lin%dUdy(:, p%iyT(1):p%iyT(2)), &
                     dYTdx2 => m%Mod%Lin%dYdx(p%iyT(1):p%iyT(2), p%iX2(1):p%iX2(2)), &
                     dYTdx1 => m%Mod%Lin%dYdx(p%iyT(1):p%iyT(2), p%iX1(1):p%iX1(2)))
-            m%Mod%Lin%J(p%iJUT(1):p%iJUT(2), p%iJX(1):p%iJX(2)) = &
-               p%GammaPrime*matmul(dUTdyT, dYTdx2) + p%BetaPrime*matmul(dUTdyT, matmul(dYTdx1, m%Tan))
+            m%Mod%Lin%J(p%iJU(1):p%iJU(2), p%iJX(1):p%iJX(2)) = &
+               p%GammaPrime*matmul(dUdyT, dYTdx2) + p%BetaPrime*matmul(dUdyT, matmul(dYTdx1, m%Tan))
          end associate
       end if
 
