@@ -612,9 +612,12 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
       if (Failed()) return
    end do
 
-   ! Experimental flexible topology: write the mesh wiring of this model as a connection table
-   call FlexTopo_WriteWiring(trim(Turbine%p_FAST%OutFileRoot)//'.wiring.flex', Mappings, Mods, ErrStat2, ErrMsg2)
-   if (Failed()) return
+   ! Write the mesh wiring of this model as a connection table (<RootName>.wiring.flex), with the summary file only
+   ! (SumPrint), so that production runs do not each leave one behind
+   if (Turbine%p_FAST%SumPrint) then
+      call FlexTopo_WriteWiring(trim(Turbine%p_FAST%OutFileRoot)//'.wiring.flex', Mappings, Mods, ErrStat2, ErrMsg2)
+      if (Failed()) return
+   end if
 
    !----------------------------------------------------------------------------
    ! Initialize mappings used to apply damping
