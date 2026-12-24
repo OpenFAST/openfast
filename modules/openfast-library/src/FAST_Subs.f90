@@ -2815,8 +2815,8 @@ CONTAINS
             Init%InData_SD%g = p_FAST%Gravity
             Init%InData_SD%SDInputFile = FlexInst(iInst)%File
             Init%InData_SD%RootName = p_FAST%OutFileRoot
-            Init%InData_SD%InstTag = ''      ! output files <root>.SD.* with one instance, <root>.SD1.*, <root>.SD2.* with several
-            if (FlexTopo_Count(Module_SD) > 1) Init%InData_SD%InstTag = Num2LStr(iSD)
+            Init%InData_SD%InstNum = 0       ! output files <root>.SD.* with one instance, <root>.SD1.*, <root>.SD2.* with several
+            if (FlexTopo_Count(Module_SD) > 1) Init%InData_SD%InstNum = iSD
 
             ! Soil stiffness from SoilDyn, for the SubDyn instance that drives the Soil port
             Init%InData_SD%SlDNonLinear = .false.
