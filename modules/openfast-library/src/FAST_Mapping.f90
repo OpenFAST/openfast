@@ -613,7 +613,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    end do
 
    ! Experimental flexible topology: write the mesh wiring of this model as a connection table
-   call FlexTopo_WriteWiring(trim(Turbine%p_FAST%OutFileRoot)//'.wiring.flex', Mappings, Mods, Turbine, ErrStat2, ErrMsg2)
+   call FlexTopo_WriteWiring(trim(Turbine%p_FAST%OutFileRoot)//'.wiring.flex', Mappings, Mods, ErrStat2, ErrMsg2)
    if (Failed()) return
 
    !----------------------------------------------------------------------------
@@ -715,11 +715,13 @@ end subroutine
 !! Instances are numbered within their module type in the order of the rows, except ServoDyn, which takes the number of the
 !! ElastoDyn instance named in its options. Port names are stored with the instance name replaced by abbreviation and number.
 !!
-!! Each row of the connection table is one connection between two ports, written <source port> -> <destination port>.
-!! A port is written <instance name>.<port name>(<index>); the index defaults to 1. The source port supplies motion and
-!! receives loads; the destination port receives motion and returns loads. "->" creates the motion mapping in the
-!! direction of the arrow and, when both ports carry loads, the load mapping in the reverse direction; "~>" creates the
-!! load mapping only.
+!! Each row of the connection table is one connection between two ports, written <left port> <arrow> <right port>.
+!! A port is written <instance name>.<port name>(<index>); the index defaults to 1. The left port supplies motion and
+!! receives loads; the right port receives motion and returns loads. The arrow says what the connection transfers:
+!!    <->   motion from left to right and loads from right to left
+!!    ->    motion from left to right only
+!!    <-    loads from right to left only
+!! A row that cannot create what its arrow says (a port without loads, a mesh that does not exist in the model) is an error.
 subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMsg)
    integer(IntKi), intent(in)    :: UnIn, UnEc
    character(*), intent(in)      :: InputFile, PriPath
@@ -733,7 +735,7 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
    character(1024)            :: Line
    character(1024)            :: Words(3 + FlexInstMaxOpt)
    character(64)              :: TypeUC
-   logical                    :: LoadOnly
+   integer(IntKi)             :: nArrow
    logical                    :: Twice
 
    ErrStat = ErrID_None
@@ -884,27 +886,38 @@ subroutine FlexTopo_ReadFstTables(UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMs
       if (UnEc > 0) write (UnEc, '(A)') trim(Line)
       k = index(Line, '!')
       if (k > 0) Line(k:) = ''
-      k = index(Line, '~>')
-      LoadOnly = k > 0
-      if (.not. LoadOnly) k = index(Line, '->')
-      if (k == 0) then
-         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the connection table has no "->": '//trim(Line), &
+      ! The arrow: "<->" motion and loads, "->" motion only, "<-" loads only
+      if (index(Line, '<->') > 0) then
+         k = index(Line, '<->'); nArrow = 3
+         FlexTopo_Conn(3, i) = 'BOTH'
+      else if (index(Line, '->') > 0) then
+         k = index(Line, '->'); nArrow = 2
+         FlexTopo_Conn(3, i) = 'MOTION'
+      else if (index(Line, '<-') > 0) then
+         k = index(Line, '<-'); nArrow = 2
+         FlexTopo_Conn(3, i) = 'LOAD'
+      else
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the connection table has no arrow ("<->", "->" or "<-"): '//trim(Line), &
                          ErrStat, ErrMsg, RoutineName)
          return
       end if
       FlexTopo_Conn(1, i) = FlexTopo_Canon(adjustl(Line(:k - 1)))
-      FlexTopo_Conn(2, i) = FlexTopo_Canon(adjustl(Line(k + 2:)))
-      FlexTopo_Conn(3, i) = ''
-      if (LoadOnly) FlexTopo_Conn(3, i) = 'LOAD'
+      FlexTopo_Conn(2, i) = FlexTopo_Canon(adjustl(Line(k + nArrow:)))
    end do
 
-   ! A port on the left of an arrow can drive several ports; a port on the right is driven by one port only
+   ! A port on the left of an arrow can be on several rows. A port on the right receives motion from one port only
+   ! ("<->" or "->") and returns its loads to one port only ("<->" or "<-")
    do i = 2, nConn
       do j = 1, i - 1
-         if (FlexTopo_Norm(FlexTopo_Conn(2, i)) == FlexTopo_Norm(FlexTopo_Conn(2, j))) then
-            call SetErrStat(ErrID_Fatal, 'Rows '//trim(Num2LStr(j))//' and '//trim(Num2LStr(i))//' of the connection table have the same '// &
-                            'port on the right of the arrow ("'//trim(FlexTopo_Conn(2, i))//'"); a port can be driven by one port only', &
-                            ErrStat, ErrMsg, RoutineName)
+         if (FlexTopo_Norm(FlexTopo_Conn(2, i)) /= FlexTopo_Norm(FlexTopo_Conn(2, j))) cycle
+         if (FlexTopo_Conn(3, i) /= 'LOAD' .and. FlexTopo_Conn(3, j) /= 'LOAD') then
+            call SetErrStat(ErrID_Fatal, 'Rows '//trim(Num2LStr(j))//' and '//trim(Num2LStr(i))//' of the connection table both send motion to port "'// &
+                            trim(FlexTopo_Conn(2, i))//'"; a port can be driven by one port only', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+         if (FlexTopo_Conn(3, i) /= 'MOTION' .and. FlexTopo_Conn(3, j) /= 'MOTION') then
+            call SetErrStat(ErrID_Fatal, 'Rows '//trim(Num2LStr(j))//' and '//trim(Num2LStr(i))//' of the connection table both take the loads of port "'// &
+                            trim(FlexTopo_Conn(2, i))//'"; a port returns its loads to one port only', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end do
@@ -1067,7 +1080,18 @@ function FlexTopo_Canon(Spec) result(Out)
    Out = trim(FlexTopo_Abbr(FlexInst(i)%ModID))//trim(Num2LStr(FlexInst(i)%Ins))//trim(Spec(k:))
 end function
 
-!> Source port of the connection whose destination is the given port
+!> Text of a connection for messages: left port, arrow, right port
+function FlexTopo_ConnText(Conn) result(Text)
+   character(*), intent(in)   :: Conn(3)
+   character(280)             :: Text
+   select case (trim(Conn(3)))
+   case ('MOTION'); Text = trim(Conn(1))//' -> '//trim(Conn(2))
+   case ('LOAD');   Text = trim(Conn(1))//' <- '//trim(Conn(2))
+   case default;    Text = trim(Conn(1))//' <-> '//trim(Conn(2))
+   end select
+end function
+
+!> Left port of the connection that sends motion to the given port ("<->" or "->")
 subroutine FlexTopo_ConnSrc(Dst, Src, Found)
    character(*), intent(in)   :: Dst
    character(*), intent(out)  :: Src
@@ -1137,7 +1161,7 @@ subroutine FlexTopo_CheckPorts(Abbr, PortName, NPort, ModName, CountFrom, Unused
             if (ErrStat2 >= AbortErrLev) cycle     ! reported where the connection is made
             if (trim(AbbrConn) /= trim(Abbr) .or. trim(PortConn) /= trim(PortName)) cycle
             if (Idx < 1 .or. Idx > NPort) then
-               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_Conn(1, i))//' -> '//trim(FlexTopo_Conn(2, i))// &
+               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(FlexTopo_Conn(:, i)))// &
                                '": '//trim(ModName)//' has '//trim(Num2LStr(NPort))//' port(s) '//trim(CountFrom)//'.', ErrStat, ErrMsg, RoutineName)
                return
             end if
@@ -1766,15 +1790,11 @@ subroutine FlexTopo_PortNames(ModID, Names)
 end subroutine
 
 !> Text of a port for a connection table: its registered name if it has one, otherwise its mesh fields
-function FlexTopo_PortStr(ModData, Turbine, MotionDL, LoadDL, IsSrc, HasLoad) result(Str)
+function FlexTopo_PortStr(ModData, MotionDL, LoadDL, IsSrc, HasLoad) result(Str)
    type(ModDataType), intent(in) :: ModData
-   type(FAST_TurbineType), target :: Turbine
    type(DatLoc), intent(in)      :: MotionDL, LoadDL
-   logical, intent(in)           :: IsSrc, HasLoad
+   logical, intent(in)           :: IsSrc, HasLoad      !< HasLoad: the connection transfers loads ("<->" or "<-")
    character(128)                :: Str
-   type(MeshType), pointer       :: LoadMesh
-   integer(IntKi)                :: ErrStat2
-   character(ErrMsgLen)          :: ErrMsg2
 
    character(16), allocatable    :: Names(:)
    character(16)                 :: NameUC
@@ -1796,13 +1816,7 @@ function FlexTopo_PortStr(ModData, Turbine, MotionDL, LoadDL, IsSrc, HasLoad) re
          Use = rHasLoad
          if (Use) Use = SameDL(rL, LoadDL)
       else
-         ! In a motion-only connection the destination must have no load mesh, or a load mapping would be added
-         Use = IsSrc .or. .not. rHasLoad
-         if (.not. Use) then
-            ! ... unless that load mesh does not exist in this model, in which case no load mapping is created
-            call FAST_OutputMeshPointer(ModData, Turbine, rL, LoadMesh, ErrStat2, ErrMsg2)
-            if (ErrStat2 < AbortErrLev .and. associated(LoadMesh)) Use = .not. LoadMesh%committed
-         end if
+         Use = .true.      ! motion only ("->"): the loads of the port, if it has any, are not transferred
       end if
       if (.not. Use) cycle
       Str = trim(Str)//trim(Names(i))
@@ -1824,9 +1838,8 @@ end function
 !> Write the mesh wiring of the model as a connection table, in the form of the CONNECTIONS table of the free-form input file.
 !! A load mapping and the motion mapping between the same two pairs of meshes make one connection.
 !! ServoDyn is left out on purpose: it stays attached by the rules.
-subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, Turbine, ErrStat, ErrMsg)
+subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, ErrStat, ErrMsg)
    character(*), intent(in)               :: FileName
-   type(FAST_TurbineType), intent(inout)  :: Turbine
    type(MappingType), intent(in)          :: Mappings(:)
    type(ModDataType), intent(in)          :: Mods(:)
    integer(IntKi), intent(out)            :: ErrStat
@@ -1849,10 +1862,11 @@ subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, Turbine, ErrStat, ErrM
    nPair = 0; nMotion = 0; nLoad = 0; nRule = 0
    nSignal = count(Mappings%MapType == Map_Variable) + count(Mappings%MapType == Map_Custom)
 
-   write(Un, '(A)') '! Mesh wiring of this model as a connection table (written by OpenFAST, experimental flexible topology).'
+   write(Un, '(A)') '! Mesh connections of this model as a connection table (written by OpenFAST).'
    write(Un, '(A)') '! The CONNECTIONS table of a free-form primary input file takes lines of this form.'
-   write(Un, '(A)') '!   source -> destination   motion goes along the arrow, loads come back'
-   write(Un, '(A)') '!   source ~> destination   loads come back only'
+   write(Un, '(A)') '!   left <-> right   motion goes from left to right, loads come back'
+   write(Un, '(A)') '!   left ->  right   motion goes from left to right only'
+   write(Un, '(A)') '!   left <-  right   loads go from right to left only'
    write(Un, '(A)') '! A port is a registered name, or [motion field | load field] with the fields of the module input (u%) and output (y%).'
    write(Un, '(A)') ''
    write(Un, '(A)') '! --- Motion and loads'
@@ -1873,15 +1887,15 @@ subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, Turbine, ErrStat, ErrM
          jM = j
          exit
       end do
-      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Turbine, Mappings(i)%DstDispDL, Mappings(i)%DstDL, .true., .true.)
-      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Turbine, Mappings(i)%SrcDispDL, Mappings(i)%SrcDL, .false., .true.)
+      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Mappings(i)%DstDispDL, Mappings(i)%DstDL, .true., .true.)
+      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Mappings(i)%SrcDispDL, Mappings(i)%SrcDL, .false., .true.)
       if (jM > 0) then
          Used(jM) = .true.
          nPair = nPair + 1
-         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ->  '//trim(DstStr)
+         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' <-> '//trim(DstStr)
       else
          nLoad = nLoad + 1
-         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ~>  '//trim(DstStr)
+         write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' <-  '//trim(DstStr)
       end if
    end do
 
@@ -1895,8 +1909,8 @@ subroutine FlexTopo_WriteWiring(FileName, Mappings, Mods, Turbine, ErrStat, ErrM
          cycle
       end if
       nMotion = nMotion + 1
-      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Turbine, Mappings(i)%SrcDL, DatLoc(0), .true., .false.)
-      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Turbine, Mappings(i)%DstDL, DatLoc(0), .false., .false.)
+      SrcStr = FlexTopo_PortStr(Mods(Mappings(i)%iModSrc), Mappings(i)%SrcDL, DatLoc(0), .true., .false.)
+      DstStr = FlexTopo_PortStr(Mods(Mappings(i)%iModDst), Mappings(i)%DstDL, DatLoc(0), .false., .false.)
       write(Un, '(A)') SrcStr(1:max(48, len_trim(SrcStr)))//' ->  '//trim(DstStr)
    end do
 
@@ -2083,13 +2097,16 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
    character(*), parameter    :: RoutineName = 'FlexTopo_AddMappings'
    integer(IntKi)             :: ErrStat2
    character(ErrMsgLen)       :: ErrMsg2
-   integer(IntKi)             :: k, i, nBefore
+   integer(IntKi)             :: k, i, nBefore, nMap
    integer(IntKi)             :: iMod(2), Ins(2), Idx(2)
    character(128)             :: PortName(2)
-   logical                    :: LoadOnly
+   logical                    :: WantMotion, WantLoad
    logical                    :: IsSrc(2), HasLoad(2), Found
    type(DatLoc)               :: MotionDL(2), LoadDL(2)
    character(16)              :: Kind
+   character(3)               :: Arrow
+   character(280)             :: ConnText
+   character(80)              :: Hint
 
    ErrStat = ErrID_None
    ErrMsg = ''
@@ -2103,66 +2120,91 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
          call FlexTopo_ResolvePort(Mods(iMod(i)), PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
          if (.not. Found) then
             call SetErrStat(ErrID_Fatal, 'Module '//trim(Mods(iMod(i))%Abbr)//' has no port "'//trim(PortName(i))// &
-                            '" (connection "'//trim(Conn(1, k))//' -> '//trim(Conn(2, k))//'")', ErrStat, ErrMsg, RoutineName)
+                            '" (connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'")', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end do
 
       ! Check the direction of the connection
       if (.not. IsSrc(1)) then
-         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(1, k))//'" receives motion and cannot be the source of a connection', &
+         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(1, k))//'" receives motion and returns loads; it cannot be on the left of a connection', &
                          ErrStat, ErrMsg, RoutineName)
          return
       end if
       if (IsSrc(2)) then
-         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(2, k))//'" supplies motion and cannot be the destination of a connection', &
+         call SetErrStat(ErrID_Fatal, 'Port "'//trim(Conn(2, k))//'" supplies motion and receives loads; it cannot be on the right of a connection', &
                          ErrStat, ErrMsg, RoutineName)
          return
       end if
       if (iMod(1) == iMod(2)) then
-         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(Conn(1, k))//' -> '//trim(Conn(2, k))//'" joins a module to itself', &
+         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'" joins a module to itself', &
                          ErrStat, ErrMsg, RoutineName)
          return
       end if
 
       nBefore = size(Mappings)
-      LoadOnly = Conn(3, k) == 'LOAD'
-      if (LoadOnly .and. .not. (HasLoad(1) .and. HasLoad(2))) then
-         call SetErrStat(ErrID_Fatal, 'Connection "'//trim(Conn(1, k))//' ~> '//trim(Conn(2, k))//'": both ports need a load mesh', &
-                         ErrStat, ErrMsg, RoutineName)
-         return
-      end if
+      ! What the arrow asks for: "<->" motion and loads, "->" motion only, "<-" loads only
+      WantMotion = trim(Conn(3, k)) /= 'LOAD'
+      WantLoad = trim(Conn(3, k)) /= 'MOTION'
+      ConnText = FlexTopo_ConnText(Conn(:, k))
+      Hint = ''
+      if (WantMotion .and. WantLoad) Hint = '; write "->" for a connection that transfers motion only'
 
-      ! Motion mapping in the direction of the connection
-      if (.not. LoadOnly) then
+      ! Motion mapping from the left port to the right port
+      if (WantMotion) then
          call MapMotionMesh(Turbine, Mappings, &
                             SrcMod=Mods(iMod(1)), SrcDL=MotionDL(1), &
                             DstMod=Mods(iMod(2)), DstDL=MotionDL(2), &
                             ErrStat=ErrStat2, ErrMsg=ErrMsg2)
          if (Failed()) return
+         if (size(Mappings) == nBefore) then
+            call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": the motion mesh of one of the two ports does not exist in this model', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end if
       end if
 
-      ! Load mapping in the reverse direction
-      Kind = 'motion only'
-      if (HasLoad(1) .and. HasLoad(2)) then
+      ! Load mapping from the right port to the left port
+      if (WantLoad) then
+         do i = 1, 2
+            if (HasLoad(i)) cycle
+            call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": port "'//trim(Conn(i, k))//'" carries no loads'//trim(Hint), &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end do
+         nMap = size(Mappings)
          call MapLoadMesh(Turbine, Mappings, &
                           SrcMod=Mods(iMod(2)), SrcDL=LoadDL(2), SrcDispDL=MotionDL(2), &
                           DstMod=Mods(iMod(1)), DstDL=LoadDL(1), DstDispDL=MotionDL(1), &
                           ErrStat=ErrStat2, ErrMsg=ErrMsg2)
          if (Failed()) return
-         Kind = 'motion + loads'
+         if (size(Mappings) == nMap) then
+            call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": the load mesh of one of the two ports does not exist in this model'//trim(Hint), &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end if
       end if
 
-      ! Report what was created (a mapping is not created when one of its meshes does not exist)
-      select case (size(Mappings) - nBefore)
-      case (0); Kind = 'not created'
-      case (1); if (HasLoad(1) .and. HasLoad(2)) Kind = 'motion only'
+      ! Report what was created
+      select case (trim(Conn(3, k)))
+      case ('MOTION'); Arrow = '-> '; Kind = 'motion only'
+      case ('LOAD');   Arrow = '<- '; Kind = 'loads only'
+      case default;    Arrow = '<->'; Kind = 'motion + loads'
       end select
-      if (LoadOnly) then
-         Kind = 'loads only'
-         if (size(Mappings) == nBefore) Kind = 'not created'
+      call WrScr('   '//Conn(1, k)(1:46)//' '//Arrow//' '//Conn(2, k)(1:46)//' '//trim(Kind))
+
+      ! Motion only between two ports that both carry loads: warn when those loads exist in this model and no "<-" row
+      ! returns them (the warning is written here because the callers do not pass warnings of the mapping set-up on)
+      if (.not. WantLoad .and. HasLoad(1) .and. HasLoad(2)) then
+         Found = .false.
+         do i = 1, size(Conn, 2)
+            if (trim(Conn(3, i)) == 'LOAD' .and. Conn(1, i) == Conn(1, k) .and. Conn(2, i) == Conn(2, k)) Found = .true.
+         end do
+         if (.not. Found) then
+            if (LoadMeshesExist()) call WrScr('      Warning: this connection transfers motion only. The loads of "'//trim(Conn(2, k))// &
+                                               '" are not returned to "'//trim(Conn(1, k))//'"; write "<->" to return them.')
+         end if
       end if
-      call WrScr('   '//Conn(1, k)(1:46)//' -> '//Conn(2, k)(1:46)//' '//trim(Kind))
 
    end do
    call WrScr('')
@@ -2171,6 +2213,20 @@ contains
    logical function Failed()
       call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
       Failed = ErrStat >= AbortErrLev
+   end function
+   !> True if the meshes of the load mapping of the present connection (right port to left port) exist in this model
+   logical function LoadMeshesExist()
+      type(MeshType), pointer :: SrcMesh, SrcDispMesh, DstMesh, DstDispMesh
+      integer(IntKi)          :: ErrStat3
+      character(ErrMsgLen)    :: ErrMsg3
+      LoadMeshesExist = .false.
+      call FAST_OutputMeshPointer(Mods(iMod(2)), Turbine, LoadDL(2), SrcMesh, ErrStat3, ErrMsg3); if (ErrStat3 >= AbortErrLev) return
+      call FAST_InputMeshPointer(Mods(iMod(2)), Turbine, MotionDL(2), SrcDispMesh, INPUT_CURR, ErrStat3, ErrMsg3); if (ErrStat3 >= AbortErrLev) return
+      call FAST_InputMeshPointer(Mods(iMod(1)), Turbine, LoadDL(1), DstMesh, INPUT_CURR, ErrStat3, ErrMsg3); if (ErrStat3 >= AbortErrLev) return
+      call FAST_OutputMeshPointer(Mods(iMod(1)), Turbine, MotionDL(1), DstDispMesh, ErrStat3, ErrMsg3)
+      if (ErrStat3 >= AbortErrLev) call FAST_InputMeshPointer(Mods(iMod(1)), Turbine, MotionDL(1), DstDispMesh, INPUT_CURR, ErrStat3, ErrMsg3)
+      if (ErrStat3 >= AbortErrLev) return
+      LoadMeshesExist = SrcMesh%committed .and. DstMesh%committed .and. SrcDispMesh%committed .and. DstDispMesh%committed
    end function
 end subroutine
 
