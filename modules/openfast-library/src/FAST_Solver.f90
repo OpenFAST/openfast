@@ -2155,6 +2155,12 @@ subroutine BuildJacobianTC(p, m, GlueModMaps, ThisTime, iState, Turbine, ErrStat
    ! Assemble Jacobian
    !----------------------------------------------------------------------------
 
+   ! Zero the Jacobian before assembly. It was LU factored in place on the
+   ! previous build, and the blocks below do not cover every entry (e.g. the
+   ! state rows and Option 1 input columns), so any entry not written here
+   ! would otherwise keep a value from the previous factorization.
+   m%Mod%Lin%J = 0.0_R8Ki
+
    ! If states in Jacobian
    if (p%iJX(1) > 0) then
       do i = 1, size(m%Mod%Vars%x)
