@@ -54,6 +54,7 @@ dependencies = [
     "pandas>2.0",
     "ruamel_yaml>0.18",
     "deepdiff>8.0",
+    "pyyaml>6.0",
     ]
     
 [project.urls]

@@ -308,11 +308,11 @@ function(py_openfast_io_library_pytest TESTNAME LABEL)
   set(module "-m")
   set(pytest "pytest")
   set(pytestVerbose "--verbose")
-  set(py_test_file "${CMAKE_CURRENT_LIST_DIR}/../openfast_io/openfast_io/tests/test_of_io_pytest.py")
+  set(py_test_dir "${CMAKE_CURRENT_LIST_DIR}/../openfast_io/openfast_io/tests")
   set(executable "--executable=${CTEST_OPENFAST_EXECUTABLE}")
   set(source_dir "--source_dir=${CMAKE_CURRENT_LIST_DIR}/..")
   set(build_dir "--build_dir=${CTEST_BINARY_DIR}")
-  add_test(${TESTNAME} ${Python_EXECUTABLE} ${module} ${pytest} ${pytestVerbose} ${py_test_file} ${executable} ${source_dir} ${build_dir})
+  add_test(${TESTNAME} ${Python_EXECUTABLE} ${module} ${pytest} ${pytestVerbose} ${py_test_dir} ${executable} ${source_dir} ${build_dir})
   set_tests_properties(${TESTNAME} PROPERTIES TIMEOUT 5400 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "${LABEL}")
 endfunction(py_openfast_io_library_pytest)
 
@@ -587,6 +587,9 @@ py_md_regression("py_md_5MW_OC4Semi"                          "moordyn;python")
 
 #  OpenFAST IO Library regression tests
 py_openfast_io_library_pytest("openfast_io_library" "openfast_io;python")
+
+add_test(openfast_driver_stderr "${Python_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/lib/test_openfastDrivers.py" -v)
+set_tests_properties(openfast_driver_stderr PROPERTIES TIMEOUT 120 LABELS "python;driver")
 
 # AeroDisk regression tests
 adsk_regression("adsk_timeseries_shutdown"                    "aerodisk")

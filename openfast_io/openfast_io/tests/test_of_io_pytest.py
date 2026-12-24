@@ -262,15 +262,14 @@ def test_DLLs_exist(request):
     request (fixture): pytest request
     """
 
-    path_dict = getPaths(OF_PATH=osp.join(request.config.getoption("--build_dir")))
+    path_dict = getPaths(BUILD_DIR=osp.join(request.config.getoption("--build_dir")))
 
     # Check if the DISCON.dll file exists
     DISCON_DLL = osp.join(path_dict['discon_dir'], "DISCON.dll")
     if osp.exists(DISCON_DLL):
         assert True, f"DISCON.dll found at {DISCON_DLL}"
-    else: # stop the test if the DISCON.dll is not found
-        print(f"DISCON.dll not found at {DISCON_DLL}. Please build with ''' make regression_test_controllers ''' and try again.")
-        sys.exit(1)
+    else: # fail the test if the DISCON.dll is not found
+        pytest.fail(f"DISCON.dll not found at {DISCON_DLL}. Please build with ''' make regression_test_controllers ''' and try again.")
 
 def test_openfast_executable_exists(request):
     """

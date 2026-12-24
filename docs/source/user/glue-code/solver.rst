@@ -49,7 +49,8 @@ All solver parameters are set in the main OpenFAST input file
        Range [0, 1]; 1 = no numerical damping (second-order accurate), 0 =
        maximum damping (first-order accurate).  Typical value: **0.9**.
        Reducing ``RhoInf`` below 1 damps high-frequency numerical noise at the
-       cost of slightly reduced accuracy.
+       cost of slightly reduced accuracy and period elongation, especially
+       of the higher-frequency modes.
    * - ``MaxConvIter``
      - integer
      - Maximum number of Newton convergence iterations per time step before the
@@ -62,7 +63,9 @@ All solver parameters are set in the main OpenFAST input file
      - real
      - Convergence tolerance.  The iteration stops when the root-mean-square
        of the Newton update vector (its `L2`-norm divided by the square root
-       of the number of values) falls below this value.
+       of the number of values) falls below this value.  The state part of
+       the update vector contains acceleration increments (m/s², rad/s²), not
+       displacements, so ``ConvTol`` should be chosen on that scale.
        Typical value: ``1.0e-4``.  Tighter tolerances increase
        computational cost but may be needed for stiff problems.
    * - ``NumCrctn``
@@ -75,8 +78,9 @@ All solver parameters are set in the main OpenFAST input file
        requires.
    * - ``DT_UJac``
      - real
-     - Time interval (seconds) between Jacobian rebuilds when
-       ``ModCoupling=2``.
+     - Time interval (seconds) between scheduled Jacobian rebuilds.  Applies
+       for all values of ``ModCoupling``; with ``ModCoupling=3`` the Jacobian
+       is additionally rebuilt when convergence fails.
 
        * If ``DT_UJac < DT``: the Jacobian is rebuilt at a fraction of the
          convergence-iteration budget.
@@ -90,27 +94,34 @@ All solver parameters are set in the main OpenFAST input file
      - Conditioning scale factor applied to load rows and columns of the
        Jacobian.  Force and moment variables are divided by this factor before
        the linear solve and multiplied back afterwards, equalising the magnitude
-       of load entries relative to displacement/velocity entries.  Typical
-       value: **1.0e5** for offshore systems; may need adjustment for very
-       large or very small turbines.
+       of load entries relative to acceleration entries.  A good starting value
+       is the full-system mass (total mass of rotor + nacelle + tower +
+       substructure), e.g. **1.0e6** kg, which is used in most of the
+       regression tests; may need adjustment for very large or very small
+       turbines.
    * - ``CompElast``
      - integer
      - Select the structural dynamics module: ``1`` = ElastoDyn,
        ``2`` = BeamDyn (blades only, ElastoDyn still handles the tower/platform),
-       ``3`` = Simplified ElastoDyn.  The chosen modules become TC members when
-       ``ModCoupling ≥ 2``.
+       ``3`` = Simplified ElastoDyn.  ElastoDyn and BeamDyn become TC members
+       when ``ModCoupling ≥ 2``.  Simplified ElastoDyn is never a TC member;
+       it is an Option 1 module.
    * - ``CompSub``
      - integer
-     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm,
-       ``3`` = SlD (SoilDyn).  SubDyn joins the TC set when
-       ``ModCoupling ≥ 2``.
+     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm.
+       SubDyn and ExtPtfm join the TC set when ``ModCoupling ≥ 2``.
+   * - ``CompSoil``
+     - integer
+     - Soil-structure interaction module: ``0`` = none, ``1`` = SoilDyn.
+       SoilDyn requires SubDyn (``CompSub = 1``) and is an Option 2 module.
    * - ``CompHydro``
      - integer
      - ``0`` = none, ``1`` = HydroDyn.  HydroDyn is always Option 1.
    * - ``CompMooring``
      - integer
      - ``0`` = none, ``1`` = MAP++, ``2`` = FEAMooring, ``3`` = MoorDyn,
-       ``4`` = OrcaFlex.  Mooring modules are always Option 1.
+       ``4`` = OrcaFlex.  MoorDyn and OrcaFlex are Option 1; MAP++ and
+       FEAMooring are Option 2 (explicit loose coupling).
    * - ``CompAero``
      - integer
      - Aerodynamics module: ``0`` = none, ``1`` = AeroDisk, ``2`` = AeroDyn.
@@ -128,7 +139,7 @@ The tight-coupling solver integrates second-order ODEs of the form
 
 .. math::
 
-   \mathbf{M}\,\ddot{\mathbf{q}} + \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t) = 0
+   \mathbf{M}\,\ddot{\mathbf{q}} = \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t)
 
 using the **generalized-alpha method** (Chung & Hulbert, 1993).  Given the
 spectral radius ρ∞ specified by ``RhoInf``, the method parameters are:
@@ -196,102 +207,8 @@ At the initial time, after the initial input-output solve, the accelerations
 continuous state derivatives and the algorithmic accelerations are set to
 :math:`a_0 = \dot{v}_0`.
 
-Module ordering
----------------
-
-During ``FAST_SolverInit`` each module is categorised based on ``ModCoupling``
-and its own physics type, and assigned to one of the ordered index arrays
-in the ``Glue_TCParam`` structure:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 20 80
-
-   * - Array
-     - Modules (in order)
-   * - ``iModTC``
-     - ElastoDyn, BeamDyn, SubDyn (when ``ModCoupling ≥ 2``)
-   * - ``iModOpt1``
-     - ServoDyn (when StC active), SED, AD (MHK), ExtPtfm, HydroDyn, OrcaFlex,
-       MoorDyn; ED/BD/SD also appear here when ``ModCoupling = 1``
-   * - ``iModOpt2``
-     - ServoDyn, SED, ED, BD, SD, InflowWind, SeaState, AeroDyn (land),
-       AeroDisk, ExtLoads, MAP++, FEAMooring, IceDyn, IceFloe, SoilDyn
-   * - ``iModPost``
-     - ServoDyn, ExternalInflow
-   * - ``iModInit``
-     - SED, ED, BD, SD, InflowWind, ExtLoads (Step 0 initialisation only)
-
-Jacobian construction
----------------------
-
-Two separate Jacobians are assembled:
-
-1. **TC/Option-1 Jacobian** (``BuildJacobianTC``) — for the main time-stepping
-   convergence loop.
-2. **IO Jacobian** (``BuildJacobianIO``) — for the initial and linearization
-   input-output solve.
-
-Variable selection (``VF_Solve`` flag)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-During ``FAST_SolverInit → SetVarSolveFlags``, the ``VF_Solve`` flag is set on
-the variables that must appear in the Jacobian:
-
-* **Continuous states** of all TC modules (automatically).
-* **Motion mesh** inputs/outputs of TC-to-TC mappings (all fields).
-* **Motion mesh** input accelerations of TC-to-Option1 or
-  Option1-to-TC mappings.
-* **Load mesh** inputs and outputs involved in any TC/Option1 mapping.
-* **Load mesh** displacement outputs of the destination module when the mapping
-  carries moments (needed for moment-arm Jacobian terms).
-* **Variable-to-variable** mapped inputs/outputs of TC/Option1 modules.
-* Any variable with ``VF_NoLin`` is excluded from ``VF_Solve``.
-
-Jacobian structure (TC Jacobian)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The assembled TC Jacobian **J** has size ``NumJ × NumJ``, where:
-
-.. math::
-
-   N_J = \underbrace{N_Q}_{\text{TC states}} +
-         \underbrace{N_{U_T}}_{\text{TC inputs}} +
-         \underbrace{N_{U_1}}_{\text{Option-1 inputs}}
-
-The columns and rows are partitioned as:
-
-.. math::
-
-   \mathbf{J} = \begin{bmatrix}
-     J_{11} & J_{12} \\
-     J_{21} & J_{22}
-   \end{bmatrix}
-
-where
-
-* **J₁₁** (``NumQ × NumQ``) — derivative of the acceleration residual with
-  respect to TC displacement/velocity states (formed from the module
-  ``dXdx`` sub-Jacobians plus the generalized-alpha tangent).
-* **J₁₂** (``NumQ × NumU_T``) — derivative of the acceleration residual with
-  respect to TC inputs (from ``dXdu``).
-* **J₂₁** (``NumU_T × NumQ``) — derivative of the input residual with
-  respect to TC states (from ``dUdx = dUdy · dydx``).
-* **J₂₂** (``NumU × NumU``) — derivative of the input residual with
-  respect to inputs, including load conditioning rows/columns.
-
-The right-hand side (XB) contains the residuals:
-
-* **State residual** (rows ``iJX``): difference between the predicted
-  velocity derivative and the module-computed accelerations.
-* **Input residual** (rows ``iJU``): difference between the inputs computed
-  from mesh mappings (``FAST_InputSolve``) and the current iterate.
-
-The loads portion (rows ``iJL``) is pre-divided by ``UJacSclFact`` before the
-factorisation to improve conditioning.
-
 Jacobian update strategy
-~~~~~~~~~~~~~~~~~~~~~~~~
+------------------------
 
 ``ModCoupling = 2`` (fixed updates)
    The Jacobian is rebuilt if either of these counters reaches zero:
@@ -323,7 +240,7 @@ Jacobian update strategy
 .. _glue-repeated-time-step:
 
 Module time steps when a time step can be repeated
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--------------------------------------------------
 
 A correction pass (``NumCrctn > 0``) and a restart (``ModCoupling = 3``) both
 repeat a time step: the module states are reset to the start of the step and
@@ -343,35 +260,8 @@ Both conditions hold when these time steps are left at their default values
 and the modules use the glue-code time step.  ``DTAero`` and the ServoDyn
 ``DT`` may still be smaller than ``DT``.
 
-Per-module Jacobian contributions
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-The module-level Jacobian sub-matrices are computed by finite differencing
-inside ``BuildJacobianTC`` and ``BuildJacobianIO`` using the ``MV_Perturb`` /
-``MV_ComputeDiff`` / ``MV_ComputeCentralDiff`` utilities from ``ModVar``.  For
-each variable flagged ``VF_Solve``:
-
-1. Apply a positive perturbation of magnitude ``Var%Perturb`` to the working
-   state/input array.
-2. Call ``FAST_CalcOutput`` (or ``FAST_GetContStateDeriv``).
-3. Apply an equal negative perturbation.
-4. Call again.
-5. Compute the central difference: ``(y_plus - y_minus) / (2·Perturb)``.
-
-For orientation variables (``FieldOrientation``), perturbations are applied by
-quaternion composition rather than direct addition (``MV_Perturb``), and
-differences are extracted as rotation vectors (``MV_ComputeDiff``).
-
-Linear solve
-~~~~~~~~~~~~
-
-The LU factorisation of **J** is computed with ``LAPACK_getrf`` and the system
-is solved with ``LAPACK_getrs`` (packed in ``NWTC_LAPACK``).  The same
-factored matrix is reused across convergence iterations until the update
-strategy triggers a rebuild.
-
 Convergence check
-~~~~~~~~~~~~~~~~~
+-----------------
 
 After each Newton step the convergence error is the root-mean-square of the
 update vector:
@@ -380,12 +270,20 @@ update vector:
 
    e = \frac{\|\Delta \mathbf{z}\|_2}{\sqrt{N_J}}
 
-where :math:`\Delta \mathbf{z}` combines state and input updates (with the
-load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
+where :math:`\Delta \mathbf{z}` combines the state updates, which are
+acceleration increments :math:`\Delta\dot{v}` of the tight-coupling states,
+and the input updates (with the load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
 makes the error independent of the size of the model.  The loop
 exits if ``e < ConvTol`` (``ErrID_None``) or the iteration count reaches
 ``MaxConvIter`` (``ErrID_Fatal`` or ``ErrID_Warn`` depending on
 ``ModCoupling``).
+
+Implementation details
+----------------------
+
+How modules are ordered and categorised for the solve, how the Jacobian is
+constructed, and how the linear system is solved are described in
+:ref:`dev-glue-code-solver`.
 
 Output channels from the solver
 --------------------------------

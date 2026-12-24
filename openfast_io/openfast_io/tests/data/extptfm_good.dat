@@ -1,0 +1,34 @@
+---------------------- EXTPTFM INPUT FILE --------------------------------------
+Comment describing the model
+---------------------- SIMULATION CONTROL --------------------------------------
+False         Echo         - Echo input data to <RootName>.ech (flag)
+"default"     DT           - Communication interval for controllers (s) (or "default")
+3             IntMethod    - Integration Method {1:RK4; 2:AB4, 3:ABM4} (switch)
+---------------------- REDUCTION INPUTS ----------------------------------------
+0             RBMod        - Method for handling rigid-body motion (switch)
+"extptfm_se_minimal.dat"   Red_FileName    - Path of the file containing Guyan/Craig-Bampton inputs (-)
+-1            NActiveDOFList - Number of active CB mode listed in ActiveDOFList, use -1 for all modes (integer)
+              ActiveDOFList  - List of CB modes index that are active, [unused if NActiveDOFList<=0]
+0             NInitPosList   - Number of initial positions listed in InitPosList, using 0 implies all DOF initialized to 0  (integer)
+0,            InitPosList    - List of initial positions for the CB modes  [unused if NInitPosList<=0 or EquilStart=True]
+0             NInitVelList   - Number of initial positions listed in InitVelList, using 0 implies all DOF initialized to 0  (integer)
+0,            InitVelList    - List of initial velocities for the CB modes  [unused if NInitVelPosList<=0 or EquilStart=True]
+---------------------- CONNECTION INPUTS ---------------------------------------
+False         Connections     - Flag for connection points on the structure (flag)
+"not_used"    Conn_FileName   - Path of the file containing connection points (-)
+---------------------- USER FORCING INPUTS ---------------------------------------
+False         UserForcing     - Flag for user-prescribed modal forcing (flag)
+"not_used"    Force_FileName  - Path of the file containing user forcing time series (-)
+False         ConnForcing     - Flag for user-prescribed connection forcing (flag)
+"not_used"    FConn_FileName  - Path of the file containing user connection force time series (-)
+---------------------- OUTPUT --------------------------------------------------
+True          SumPrint     - Print summary data to <RootName>.sum (flag)
+1             OutFile      - Switch to determine where output will be placed: {1: in module output file only; 2: in glue code output file only; 3: both} (currently unused)
+True          TabDelim     - Use tab delimiters in text tabular output file? (flag) (currently unused)
+"G0"          OutFmt       - Format used for text tabular output (except time).  Resulting field should be 10 characters. (quoted string) (currently unused)
+0             TStart       - Time to begin tabular output (s) (currently unused)
+              OutList      - The next line(s) contains a list of output parameters.  See OutListParameters.xlsx for a listing of available output channels, (-)
+"IntrfFx"                  - Platform interface force  - Directed along the x-direction  (N)
+"IntrfFy"                  - Platform interface force  - Directed along the y-direction  (N)
+END of input file (the word "END" must appear in the first 3 columns of this last OutList line)
+---------------------------------------------------------------------------------------
