@@ -43,7 +43,7 @@ for path in Path(".").rglob("*.vfproj"):
 
         # Compiler tool settings
         compiler_tool["Preprocess"] = "preprocessYes"
-        compiler_tool["MultiProcessorCompilation"] = "true"
+        compiler_tool["MultiProcessorCompilation"] = "false"
         compiler_tool["UseMkl"] = "mklSequential"
         compiler_tool["WarnUnusedVariables"] = "false"
         if "Debug" in cfg["Name"]:
