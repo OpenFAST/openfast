@@ -90,11 +90,18 @@ SUBROUTINE FAST_InitializeAll_T( t_initial, TurbID, Turbine, ErrStat, ErrMsg, In
    call FAST_InitMappings(Turbine%m_Glue%Mappings, Turbine%m_Glue%ModData, Turbine, ErrStat, ErrMsg)
    if(ErrStat >= AbortErrLev) return
 
-   ! Free-form primary input file: pass the initial motion through the model along the connections
-   if (InputFormat == InputFormat_FreeForm) then
+   ! Initial motion, by the format of the primary input file
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      ! the modules take their initial motion from each other during their initialization
+   case (InputFormat_FreeForm)
+      ! pass the initial motion through the model along the connections
       call FlexTopo_InitMotion(t_initial, Turbine, ErrStat, ErrMsg)
       if(ErrStat >= AbortErrLev) return
-   end if
+   case default
+      call SetErrStat(ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, 'FAST_InitializeAll_T')
+      return
+   end select
    
    ! Initialize solver
    call FAST_SolverInit(Turbine%p_FAST, Turbine%p_Glue%TC, Turbine%m_Glue%TC, &
@@ -410,11 +417,16 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    ! Initialize ElastoDyn/SED (must be done first)
    !----------------------------------------------------------------------------
 
-   if (InputFormat == InputFormat_FreeForm) then
-      ! Experimental free-form input file: module instances in the order given by the connection table
+   select case (InputFormat)   ! module initialization by the format of the primary input file
+
+   case (InputFormat_FreeForm)
+      ! Free-form input file: module instances in the order given by the connection table
       call FlexTopo_InitModules()
       if (ErrStat >= AbortErrLev) return
-   else
+
+   case (InputFormat_Standard)
+      ! Standard input file: the modules selected by the module switches, in a fixed order. This branch runs down to
+      ! the "case default" of this select construct; its code keeps the indentation it had before.
 
    select case (p_FAST%CompElast)
 
@@ -1730,7 +1742,12 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       end do
       
    END IF
-   end if      ! free-form or legacy module initialization
+
+   case default
+      call SetErrStat(ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName)
+      return
+
+   end select  ! module initialization by the format of the primary input file
 
 
    !----------------------------------------------------------------------------
@@ -3676,11 +3693,14 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
 
    ! Rules on which modules can be used together. The Standard format assumes the wind-turbine topology. In the free-form
    ! format the connection table defines the topology, so only what a module or a feature itself needs is checked.
-   if (InputFormat == InputFormat_FreeForm) then
-      call FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
-   else
+   select case (InputFormat)
+   case (InputFormat_Standard)
       call ValidateModules_Standard(p, ErrStat, ErrMsg)
-   end if
+   case (InputFormat_FreeForm)
+      call FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
+   case default
+      call SetErrStat(ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName)
+   end select
 
    IF (p%MHK /= MHK_None .and. p%MHK /= MHK_FixedBottom .and. p%MHK /= MHK_Floating) CALL SetErrStat( ErrID_Fatal, 'MHK switch is invalid. Set MHK to 0, 1, or 2 in the FAST input file.', ErrStat, ErrMsg, RoutineName )
 
@@ -4771,7 +4791,8 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    CALL ReadCom( UnIn, InputFile, 'Section Header: Feature Switches and Flags', ErrStat2, ErrMsg2, UnEc )
    if (Failed()) return
 
-   IF (InputFormat /= InputFormat_FreeForm) THEN
+   SELECT CASE (InputFormat)
+   CASE (InputFormat_Standard)
       ! NRotors - Number of rotors in turbine
    CALL ReadVar( UnIn, InputFile, p%NRotors, "NRotors", "Number of rotors on turbine (-)", ErrStat2, ErrMsg2, UnEc)
    if (Failed()) return
@@ -4941,7 +4962,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
    case default
       p%CompSoil = Module_Unknown
    end select
-   ELSE
+   CASE (InputFormat_FreeForm)
          ! Free-form input file: no module switches; the module instances are read from the module table
       p%NRotors = 0
       p%CompElast = Module_None
@@ -4954,20 +4975,31 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
       p%CompMooring = Module_None
       p%CompIce = Module_None
       p%CompSoil = Module_None
-   END IF
+   CASE DEFAULT
+      CALL SetErrStat( ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName )
+      call cleanup()
+      RETURN
+   END SELECT
 
       ! MHK - MHK turbine type (switch) {0=Not an MHK turbine; 1=Fixed MHK turbine; 2=Floating MHK turbine}:
    CALL ReadVar( UnIn, InputFile, p%MHK, "MHK", "MHK turbine type (switch) {0=Not an MHK turbine; 1=Fixed MHK turbine; 2=Floating MHK turbine}", ErrStat2, ErrMsg2, UnEc)
          if (Failed()) return
 
-   IF (InputFormat /= InputFormat_FreeForm) THEN
+   SELECT CASE (InputFormat)
+   CASE (InputFormat_Standard)
       ! Allocate array of rotor mirror flags
    call AllocAry(p%MirrorRotor, p%NRotors, "p%MirrorRotor", ErrStat2, ErrMsg2); if (Failed()) return
 
       ! Read list of rotor mirror flags
    CALL ReadAry( UnIn, InputFile, p%MirrorRotor, p%NRotors, "MirrorRotor", "Flag to reverse rotor rotation direction [1 to NRotors] {F=Normal, T=Mirror}", ErrStat2, ErrMsg2, UnEc)
          if (Failed()) return
-   END IF
+   CASE (InputFormat_FreeForm)
+         ! Free-form input file: no MirrorRotor line; the flags are set with the module table below
+   CASE DEFAULT
+      CALL SetErrStat( ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName )
+      call cleanup()
+      RETURN
+   END SELECT
 
    !---------------------- ENVIRONMENTAL CONDITIONS --------------------------------
 
@@ -5013,7 +5045,8 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
 
    !---------------------- INPUT FILES ---------------------------------------------
 
-   IF (InputFormat /= InputFormat_FreeForm) THEN
+   SELECT CASE (InputFormat)
+   CASE (InputFormat_Standard)
       ! Allocate file path arrays that depend on number of rotors (at least one: the first set is always read,
       ! and with NRotors = 0 EDFile(1) holds the RigidDyn input file)
    call AllocAry(p%EDFile, max(1, p%NRotors), "p%EDFile", ErrStat2, ErrMsg2); if (Failed()) return
@@ -5106,7 +5139,7 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
       IF ( PathIsRelative( p%ServoFile(iRot) ) ) p%ServoFile(iRot) = TRIM(PriPath)//TRIM(p%ServoFile(iRot))
 
    end do
-   ELSE
+   CASE (InputFormat_FreeForm)
          ! Free-form input file: the module instances and the connection table
       CALL FlexTopo_ReadFstTables( UnIn, InputFile, PriPath, UnEc, ErrStat2, ErrMsg2 )
       if (Failed()) return
@@ -5181,7 +5214,11 @@ SUBROUTINE FAST_ReadPrimaryFile( InputFile, p, m_FAST, OverrideAbortErrLev, ErrS
       IF (FlexTopo_Count(Module_IceF) > 0) p%CompIce = Module_IceF
       IF (FlexTopo_Count(Module_IceD) > 0) p%CompIce = Module_IceD
       IF (FlexTopo_Count(Module_SlD) > 0) p%CompSoil = Module_SlD
-   END IF
+   CASE DEFAULT
+      CALL SetErrStat( ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName )
+      call cleanup()
+      RETURN
+   END SELECT
 
    !---------------------- OUTPUT --------------------------------------------------
 
@@ -5632,7 +5669,16 @@ SUBROUTINE FAST_ReadSteadyStateFile( InputFile, p, m_FAST, ErrStat, ErrMsg )
    p%CompSub = Module_NONE
    p%CompMooring = Module_NONE
    p%CompIce = Module_NONE
-   if (InputFormat == InputFormat_FreeForm) call FlexTopo_KeepTypes([Module_ED, Module_BD, Module_AD])
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      ! the module switches are set here and below
+   case (InputFormat_FreeForm)
+      call FlexTopo_KeepTypes([Module_ED, Module_BD, Module_AD])
+   case default
+      call SetErrStat(ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName)
+      call cleanup()
+      return
+   end select
    if ( p%CompAero /= Module_AD) then
       p%CompAero = Module_AD
       call WrScr('Warning: AeroDyn must be used for generating AeroMaps. Check that variable "AeroFile" is set properly in the OpenFAST input file.')

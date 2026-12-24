@@ -444,7 +444,15 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
    end if
 
    ! Experimental flexible topology: with the free-form input file, the connection table of the file wires the modules
-   FlexTopo_Active = InputFormat == InputFormat_FreeForm
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      FlexTopo_Active = .false.
+   case (InputFormat_FreeForm)
+      FlexTopo_Active = .true.
+   case default
+      call SetErrStat(ErrID_Fatal, 'Unknown InputFormat of the primary input file.', ErrStat, ErrMsg, RoutineName)
+      return
+   end select
    if (FlexTopo_Active) call FlexTopo_UseFstTable(Mods, Turbine%p_FAST%CompAeroMaps, FlexTopo_ConnUsed, FlexTopo_ModIDs)
 
    ! Loop through destination modules
@@ -1013,28 +1021,36 @@ integer(IntKi) function FlexTopo_Count(ModID) result(n)
    n = count(FlexInst(1:FlexInstNum)%ModID == ModID)
 end function
 
+! NOTE: the functions below state what each input format does. They cannot return an error, so for a format that is not
+! listed they return "none" (0 or false). Such a format does not get this far: the reader of the primary input file and
+! FAST_InitMappings stop with an error.
 !> Number of the SubDyn instance that a ServoDyn instance acts on (substructure structural control, cable control); 0 for none.
 !! Standard input format: the one SubDyn instance. Free-form input format: the instance named on the ServoDyn row.
 integer(IntKi) function FlexTopo_SrvDSubDyn(SrvDIns) result(InsSD)
    integer(IntKi), intent(in) :: SrvDIns
    integer(IntKi)             :: i
-   InsSD = 1
-   if (InputFormat /= InputFormat_FreeForm) return
    InsSD = 0
-   do i = 1, FlexInstNum
-      if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) InsSD = FlexInst(i)%InsSD
-   end do
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      InsSD = 1
+   case (InputFormat_FreeForm)
+      do i = 1, FlexInstNum
+         if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) InsSD = FlexInst(i)%InsSD
+      end do
+   end select
 end function
 
 !> True if the substructure structural control of a ServoDyn instance acts on the platform of its ElastoDyn instance.
 !! Standard input format: if SubDyn is not used. Free-form input format: if the ServoDyn row names no SubDyn instance.
 logical function FlexTopo_SrvDOnPlatform(CompSub, SrvDIns) result(OnPtfm)
    integer(IntKi), intent(in) :: CompSub, SrvDIns
-   if (InputFormat == InputFormat_FreeForm) then
-      OnPtfm = FlexTopo_SrvDSubDyn(SrvDIns) == 0
-   else
+   OnPtfm = .false.
+   select case (InputFormat)
+   case (InputFormat_Standard)
       OnPtfm = CompSub /= Module_SD
-   end if
+   case (InputFormat_FreeForm)
+      OnPtfm = FlexTopo_SrvDSubDyn(SrvDIns) == 0
+   end select
 end function
 
 !> True if a ServoDyn instance sends its cable commands to MoorDyn. Standard input format: always (the rules use the
@@ -1042,21 +1058,28 @@ end function
 logical function FlexTopo_SrvDMoorDyn(SrvDIns) result(Acts)
    integer(IntKi), intent(in) :: SrvDIns
    integer(IntKi)             :: i
-   Acts = .true.
-   if (InputFormat /= InputFormat_FreeForm) return
    Acts = .false.
-   do i = 1, FlexInstNum
-      if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) Acts = FlexInst(i)%InsMD > 0
-   end do
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      Acts = .true.
+   case (InputFormat_FreeForm)
+      do i = 1, FlexInstNum
+         if (FlexInst(i)%ModID == Module_SrvD .and. FlexInst(i)%Ins == SrvDIns) Acts = FlexInst(i)%InsMD > 0
+      end do
+   end select
 end function
 
 !> True if the extra-mode data (motion of the modes and forces on them) are exchanged between an ExtPtfm and a HydroDyn
 !! instance: always in the Standard input format; in the free-form input format only if a connection joins the two
 logical function FlexTopo_ExtPtfmHD(ExtPtfmIns, HDIns) result(Use)
    integer(IntKi), intent(in) :: ExtPtfmIns, HDIns
-   Use = .true.
-   if (InputFormat /= InputFormat_FreeForm) return
-   Use = FlexTopo_HasConn('EXTPTFM'//trim(Num2LStr(ExtPtfmIns))//'.', 'HD'//trim(Num2LStr(HDIns))//'.')
+   Use = .false.
+   select case (InputFormat)
+   case (InputFormat_Standard)
+      Use = .true.
+   case (InputFormat_FreeForm)
+      Use = FlexTopo_HasConn('EXTPTFM'//trim(Num2LStr(ExtPtfmIns))//'.', 'HD'//trim(Num2LStr(HDIns))//'.')
+   end select
 end function
 
 !> Number of HydroDyn instances that exchange extra-mode data with an ExtPtfm instance (HDIns = 0), or of ExtPtfm
@@ -1082,7 +1105,13 @@ end function
 logical function FlexTopo_SrvDCableSrc(ModSrc, Fmt) result(Use)
    type(ModDataType), intent(in) :: ModSrc
    integer(IntKi),    intent(in) :: Fmt      !< Format of the primary input file (p_FAST%InputFormat)
-   Use = ModSrc%iRotor == 1 .or. Fmt == InputFormat_FreeForm
+   Use = .false.
+   select case (Fmt)
+   case (InputFormat_Standard)
+      Use = ModSrc%iRotor == 1
+   case (InputFormat_FreeForm)
+      Use = .true.
+   end select
 end function
 
 !> Port name with the user's instance name replaced by the module abbreviation and instance number
