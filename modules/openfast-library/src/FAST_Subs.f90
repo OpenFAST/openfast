@@ -7963,46 +7963,49 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
       end do
    end if
 
-   ! BeamDyn
-   IF (p_FAST%CompElast == Module_BD .and. allocated(BD%Input) .and. allocated(BD%y)) THEN
+   ! BeamDyn: the meshes of each instance. A blade of a rotor has the rotor and blade number in its file names; any
+   ! other instance (a mast or a sail, possible in the free-form input format) has 'X' and the instance number
+   IF (allocated(BD%Input) .and. allocated(BD%y)) THEN
 
       ! BeamDyn inputs
-      k = 0
-      do iRot = 1, p_FAST%NRotors
-         do iBld = 1, p_FAST%RotNumBld(iRot)
+      do k = 1, p_FAST%NumBD                                         ! BeamDyn instance number
 
-            Suffix = '_R'//trim(Num2LStr(iRot))//"B"//Num2LStr(iBld)    ! Mesh suffix with rotor and blade number
-            k = k + 1                                                   ! BeamDyn instance number
-         
-            !call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%RootMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_RootMotion'//trim(Num2LStr(k)), &
-            !               y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
-            !call MeshWrVTK(p_FAST%TurbinePos, BD%Input(INPUT_CURR,k)%HubMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_HubMotion'//Suffix, &
-            !               y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
-            if (p_FAST%BD_OutputSibling) then
-               call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%DistrLoad, trim(p_FAST%VTK_OutFileRoot)//'.BD_Blade'//Suffix, &
-                              y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, BD%y(k)%BldMotion)
-            else
-               call MeshWrVTK(p_FAST%TurbinePos, BD%y(k)%BldMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_BldMotion'//Suffix, &
-                              y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
-            end if
-            ! if (allocated(MeshMapData%y_BD_BldMotion_4Loads)) then
-            !    do K=1,NumBl
-            !       call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%DistrLoad, trim(p_FAST%VTK_OutFileRoot)//'.BD_DistrLoad'//trim(Num2LStr(k)), &
-            !                      y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MeshMapData%y_BD_BldMotion_4Loads(k) )
-            !       ! skipping PointLoad
-            !    end do
-            ! else
+         if (p_FAST%BDRotMap(k) > 0) then
+            Suffix = '_R'//trim(Num2LStr(p_FAST%BDRotMap(k)))//"B"//Num2LStr(p_FAST%BDBldMap(k))    ! Mesh suffix with rotor and blade number
+         else
+            Suffix = '_X'//Num2LStr(k)                               ! Mesh suffix with instance number
+         end if
 
-            ! BeamDyn outputs
-            call MeshWrVTK(p_FAST%TurbinePos, BD%y(k)%ReactionForce, &
-                           trim(p_FAST%VTK_OutFileRoot)//'.BD_ReactionForce_RootMotion'//Suffix, &
-                           y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, BD%Input(1,k)%RootMotion)
-         end do
+         !call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%RootMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_RootMotion'//trim(Num2LStr(k)), &
+         !               y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
+         !call MeshWrVTK(p_FAST%TurbinePos, BD%Input(INPUT_CURR,k)%HubMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_HubMotion'//Suffix, &
+         !               y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
+         if (p_FAST%BD_OutputSibling) then
+            call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%DistrLoad, trim(p_FAST%VTK_OutFileRoot)//'.BD_Blade'//Suffix, &
+                           y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, BD%y(k)%BldMotion)
+         else
+            call MeshWrVTK(p_FAST%TurbinePos, BD%y(k)%BldMotion, trim(p_FAST%VTK_OutFileRoot)//'.BD_BldMotion'//Suffix, &
+                           y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
+         end if
+         ! if (allocated(MeshMapData%y_BD_BldMotion_4Loads)) then
+         !    do K=1,NumBl
+         !       call MeshWrVTK(p_FAST%TurbinePos, BD%Input(1,k)%DistrLoad, trim(p_FAST%VTK_OutFileRoot)//'.BD_DistrLoad'//trim(Num2LStr(k)), &
+         !                      y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MeshMapData%y_BD_BldMotion_4Loads(k) )
+         !       ! skipping PointLoad
+         !    end do
+         ! else
+
+         ! BeamDyn outputs
+         call MeshWrVTK(p_FAST%TurbinePos, BD%y(k)%ReactionForce, &
+                        trim(p_FAST%VTK_OutFileRoot)//'.BD_ReactionForce_RootMotion'//Suffix, &
+                        y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, BD%Input(1,k)%RootMotion)
       end do
+   END IF
 
-   ELSE if (p_FAST%CompElast == Module_ED .and. allocated(ED%Input)) then
-      ! ElastoDyn
+   ! ElastoDyn blades: only a rotor whose blades are in ElastoDyn (not BeamDyn instances) has these meshes
+   if (allocated(ED%Input) .and. allocated(ED%y)) then
       do iRot = 1, p_FAST%NRotors
+         if (.not. allocated(ED%y(iRot)%BladeLn2Mesh)) cycle
          do iBld = 1, p_FAST%RotNumBld(iRot)
 
             Suffix = '_R'//trim(Num2LStr(iRot))//"B"//Num2LStr(iBld)    ! Mesh suffix with rotor and blade number
@@ -8016,8 +8019,10 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
                            y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, ED%y(iRot)%BladeLn2Mesh(iBld))
          end do
       end do
-   ELSE if (p_FAST%CompElast == Module_SED .and. allocated(SED%Input)) then
-      ! Simplified-ElastoDyn
+   end if
+
+   ! Simplified-ElastoDyn
+   if (p_FAST%CompElast == Module_SED .and. allocated(SED%Input)) then
       call MeshWrVTK(p_FAST%TurbinePos, SED%y%PlatformPtMesh, trim(p_FAST%VTK_OutFileRoot)//'.SED_PlatformPtMesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
       call MeshWrVTK(p_FAST%TurbinePos, SED%y%TowerLn2Mesh,   trim(p_FAST%VTK_OutFileRoot)//'.SED_TowerLn2Mesh',   y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
       call MeshWrVTK(p_FAST%TurbinePos, SED%y%NacelleMotion,  trim(p_FAST%VTK_OutFileRoot)//'.SED_NacelleMotion',  y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
@@ -8080,8 +8085,8 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
 
       if (allocated(AD%Input(INPUT_CURR)%rotors) .and. allocated(AD%y%rotors)) then
 
-         ! Loop through rotors
-         do iRot = 1, p_FAST%NRotors
+         ! Loop through the rotors of AeroDyn (in the free-form input format their number can differ from p_FAST%NRotors)
+         do iRot = 1, size(AD%y%rotors)
 
             call MeshWrVTK(p_FAST%TurbinePos, AD%y%rotors(iRot)%TowerLoad, &
                            trim(p_FAST%VTK_OutFileRoot)//'.AD_Tower', &
@@ -8121,7 +8126,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
          ! Prefer the rotor with a committed GSLoad (GSAero on => drag vectors), else fall
          ! back to a committed GSMotion (influence-only, points).
          j = 0
-         do iRot = 1, p_FAST%NRotors
+         do iRot = 1, size(AD%y%rotors)
             if (AD%y%rotors(iRot)%GSLoad%Committed) then
                j = iRot
                exit
@@ -8133,7 +8138,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
                            y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
                            AD%Input(INPUT_CURR)%rotors(j)%GSMotion )
          else
-            do iRot = 1, p_FAST%NRotors
+            do iRot = 1, size(AD%y%rotors)
                if (AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion%Committed) then
                   call MeshWrVTK(p_FAST%TurbinePos, AD%Input(INPUT_CURR)%rotors(iRot)%GSMotion, &
                                  trim(p_FAST%VTK_OutFileRoot)//'.AD_GS', &
@@ -8308,32 +8313,48 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    INTEGER(IntKi)                          :: ErrStat2
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_BasicMeshes'
-   CHARACTER(10)                           :: HDTag
+   CHARACTER(10)                           :: HDTag, Suffix
+   LOGICAL                                 :: ADBlades            ! the blades are shown by the meshes of AeroDyn
 
 
-   ! Blades
-   IF ( p_FAST%CompAero == Module_AD .and. ALLOCATED(AD%Input) ) THEN  ! These meshes may have airfoil data associated with nodes...
+   ! Blades. With AeroDyn, the blades are shown by the meshes of AeroDyn; without it, by those of BeamDyn or ElastoDyn
+   ADBlades = p_FAST%CompAero == Module_AD .and. ALLOCATED(AD%Input)
+
+   ! AeroDyn: each of its rotors, with its own number of blades
+   IF ( ADBlades ) THEN  ! These meshes may have airfoil data associated with nodes...
       if (allocated(AD%Input(1)%rotors) .and. allocated(AD%y%rotors)) then
-         do iRot = 1, p_FAST%NRotors
-            do iBld = 1, p_FAST%RotNumBld(iRot)
+         do iRot = 1, size(AD%y%rotors)
+            if (.not. allocated(AD%Input(INPUT_CURR)%rotors(iRot)%BladeMotion)) cycle
+            do iBld = 1, size(AD%Input(INPUT_CURR)%rotors(iRot)%BladeMotion)
                call MeshWrVTK(p_FAST%TurbinePos, AD%Input(INPUT_CURR)%rotors(iRot)%BladeMotion(iBld), &
                               trim(p_FAST%VTK_OutFileRoot)//'.AD_Blade_R'//trim(num2lstr(iRot))//'B'//trim(num2lstr(iBld)), &
                               y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, Sib=AD%y%rotors(iRot)%BladeLoad(iBld) )
             end do
          end do
       end if
-   ELSE IF (p_FAST%CompElast == Module_BD .and. ALLOCATED(BD%y)) THEN
-      j = 0
-      do iRot = 1, p_FAST%NRotors
-         do iBld = 1, p_FAST%RotNumBld(iRot)
-            j = j + 1
-            call MeshWrVTK(p_FAST%TurbinePos, BD%y(j)%BldMotion, &
-                           trim(p_FAST%VTK_OutFileRoot)//'.BD_BldMotion_R'//trim(num2lstr(iRot))//"B"//trim(num2lstr(iBld)), &
-                           y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
-         end do
+   END IF
+
+   ! BeamDyn: each instance. A blade of a rotor is written without AeroDyn only, with its rotor and blade number in the
+   ! file name. Any other instance (a mast or a sail, possible in the free-form input format) is always written, with
+   ! 'X' and its instance number in the file name
+   IF ( ALLOCATED(BD%y) ) THEN
+      do k = 1, p_FAST%NumBD
+         if (p_FAST%BDRotMap(k) > 0) then
+            if (ADBlades) cycle
+            Suffix = '_R'//trim(num2lstr(p_FAST%BDRotMap(k)))//"B"//trim(num2lstr(p_FAST%BDBldMap(k)))
+         else
+            Suffix = '_X'//trim(num2lstr(k))
+         end if
+         call MeshWrVTK(p_FAST%TurbinePos, BD%y(k)%BldMotion, &
+                        trim(p_FAST%VTK_OutFileRoot)//'.BD_BldMotion'//trim(Suffix), &
+                        y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth)
       end do
-   ELSE IF ( p_FAST%CompElast == Module_ED ) THEN
+   END IF
+
+   ! ElastoDyn, without AeroDyn: only a rotor whose blades are in ElastoDyn (not BeamDyn instances) has these meshes
+   IF ( .not. ADBlades .and. ALLOCATED(ED%y) ) THEN
       do iRot = 1, p_FAST%NRotors
+         if (.not. allocated(ED%y(iRot)%BladeLn2Mesh)) cycle
          do iBld = 1, p_FAST%RotNumBld(iRot)
             call MeshWrVTK(p_FAST%TurbinePos, ED%y(iRot)%BladeLn2Mesh(iBld), &
                            trim(p_FAST%VTK_OutFileRoot)//'.ED_BladeLn2Mesh_motion_R'//trim(num2lstr(iRot))//'B'//trim(num2lstr(iBld)), &
