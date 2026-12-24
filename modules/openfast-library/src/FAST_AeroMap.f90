@@ -312,7 +312,7 @@ subroutine FAST_AeroMapDriver(AM, m, p_FAST, m_FAST, y_FAST, T, ErrStat, ErrMsg)
 
       call WrOutputLine(n_global, p_FAST, y_FAST, UnusedAry, UnusedAry, T%ED%y, UnusedAry, UnusedAry, &
                         T%AD%y, UnusedAry, T%SrvD%y, UnusedAry, T%HD%y, T%SD%y, T%ExtPtfm%y, UnusedAry, &
-                        UnusedAry, UnusedAry, UnusedAry, UnusedAry, T%IceD%y, T%SlD%y(1)%WriteOutput, T%BD%y, ErrStat2, ErrMsg2)
+                        UnusedAry, UnusedAry, UnusedAry, UnusedAry, T%IceD%y, T%SlD%y, T%BD%y, ErrStat2, ErrMsg2)
       if (Failed()) return
 
       !-------------------------------------------------------------------------

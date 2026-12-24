@@ -1934,7 +1934,7 @@ CONTAINS
    !! initial motion of its ports from the source port it is connected to. The module switches (Comp*) are not used.
    SUBROUTINE FlexTopo_InitModules()
       INTEGER(IntKi)            :: Order(FlexInstMax), nOrder, iOrd, iInst, iRow
-      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, nExtPtfm, iExtPtfm, r, b, jj, kk, ii, Ins, Idx, nBl
+      INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, nExtPtfm, iExtPtfm, nSlD, iSlD, jSlD, Ins2, r, b, jj, kk, ii, Ins, Idx, nBl
       LOGICAL                   :: Found, HasAt, HasRot
       REAL(ReKi)                :: AtPos(3)
       REAL(R8Ki)                :: AtRot(3,3), LinkLen
@@ -1948,16 +1948,17 @@ CONTAINS
       nSD = max(1, FlexTopo_Count(Module_SD))     ! the SubDyn data are always allocated, as in the Standard input format
       nHD = max(1, FlexTopo_Count(Module_HD))     ! likewise the HydroDyn data
       nExtPtfm = max(1, FlexTopo_Count(Module_ExtPtfm))     ! and the ExtPtfm data
+      nSlD = max(1, FlexTopo_Count(Module_SlD))     ! and the SoilDyn data
       p_FAST%NRotors = nED
       if (nED == 0) p_FAST%NRotors = min(1, FlexTopo_Count(Module_SED))
       p_FAST%NumBD = nBD
       IceDim = 1
       if (FlexTopo_Count(Module_IceD) > 0) IceDim = IceD_MaxLegs
 
-      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn, SubDyn, HydroDyn and ExtPtfm can have several instances
+      ! For now only ElastoDyn, BeamDyn, AeroDyn rotors, ServoDyn, SubDyn, HydroDyn, ExtPtfm and SoilDyn can have several instances
       do iRow = 1, FlexInstNum
          select case (FlexInst(iRow)%ModID)
-         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD, Module_HD, Module_ExtPtfm)
+         case (Module_ED, Module_BD, Module_AD, Module_SrvD, Module_SD, Module_HD, Module_ExtPtfm, Module_SlD)
          case default
             if (FlexInst(iRow)%Ins > 1) then
                call SetErrStat(ErrID_Fatal, 'Module instance "'//TRIM(FlexInst(iRow)%Name)//'": only one instance of this module type '// &
@@ -2010,16 +2011,16 @@ CONTAINS
          allocate(AD%z               (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("AD%z")) return
          allocate(AD%OtherSt         (StateAryUB           ), stat=ErrStat2); if (FailedAlloc("AD%OtherSt")) return
       end if
-      allocate(SlD%Input           (InputAryLB:InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("SlD%Input")) return
-      allocate(SlD%InputTimes      (InputAryUB, 1), stat=ErrStat2); if (FailedAlloc("SlD%InputTimes")) return
-      allocate(SlD%x               (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%x")) return
-      allocate(SlD%xd              (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%xd")) return
-      allocate(SlD%z               (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%z")) return
-      allocate(SlD%OtherSt         (1, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%OtherSt")) return
-      allocate(SlD%p               (1), stat=ErrStat2); if (FailedAlloc("SlD%p")) return
-      allocate(SlD%y               (1), stat=ErrStat2); if (FailedAlloc("SlD%y")) return
-      allocate(SlD%m               (1), stat=ErrStat2); if (FailedAlloc("SlD%m")) return
-      allocate(Init%OutData_SlD(1), stat=ErrStat2); if (FailedAlloc("Init%OutData_SlD")) return
+      allocate(SlD%Input           (InputAryLB:InputAryUB, nSlD), stat=ErrStat2); if (FailedAlloc("SlD%Input")) return
+      allocate(SlD%InputTimes      (InputAryUB, nSlD), stat=ErrStat2); if (FailedAlloc("SlD%InputTimes")) return
+      allocate(SlD%x               (nSlD, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%x")) return
+      allocate(SlD%xd              (nSlD, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%xd")) return
+      allocate(SlD%z               (nSlD, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%z")) return
+      allocate(SlD%OtherSt         (nSlD, StateAryUB), stat=ErrStat2); if (FailedAlloc("SlD%OtherSt")) return
+      allocate(SlD%p               (nSlD), stat=ErrStat2); if (FailedAlloc("SlD%p")) return
+      allocate(SlD%y               (nSlD), stat=ErrStat2); if (FailedAlloc("SlD%y")) return
+      allocate(SlD%m               (nSlD), stat=ErrStat2); if (FailedAlloc("SlD%m")) return
+      allocate(Init%OutData_SlD(nSlD), stat=ErrStat2); if (FailedAlloc("Init%OutData_SlD")) return
       allocate(SD%Input           (InputAryLB:InputAryUB, nSD), stat=ErrStat2); if (FailedAlloc("SD%Input")) return
       allocate(SD%InputTimes      (InputAryUB, nSD          ), stat=ErrStat2); if (FailedAlloc("SD%InputTimes")) return
       allocate(SD%x               (nSD, StateAryUB          ), stat=ErrStat2); if (FailedAlloc("SD%x")) return
@@ -2762,8 +2763,10 @@ CONTAINS
                call Cleanup(); return
             end if
 
+            iSlD = FlexInst(iInst)%Ins
+
             ! SoilDyn hands its stiffness to the SubDyn instance that drives its Soil port
-            call FlexTopo_ConnSrc('SLD1.SOIL', Src, Found)
+            call FlexTopo_ConnSrc('SLD'//TRIM(Num2LStr(iSlD))//'.SOIL', Src, Found)
             Abbr = ''
             if (Found) call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
             if (TRIM(Abbr) /= 'SD') then
@@ -2772,19 +2775,31 @@ CONTAINS
                call Cleanup(); return
             end if
 
+            ! A SubDyn instance takes the soil stiffness of one SoilDyn instance only
+            do jSlD = 1, iSlD - 1
+               call FlexTopo_ConnSrc('SLD'//TRIM(Num2LStr(jSlD))//'.SOIL', Src, Found)
+               if (.not. Found) cycle
+               call FlexTopo_ParseSpec(Src, Abbr, Ins2, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+               if (TRIM(Abbr) == 'SD' .and. Ins2 == Ins) then
+                  call SetErrStat(ErrID_Fatal, 'SoilDyn instances '//TRIM(Num2LStr(jSlD))//' and '//TRIM(Num2LStr(iSlD))//' are both connected to SubDyn instance '// &
+                                  TRIM(Num2LStr(Ins))//'; a SubDyn instance takes the soil stiffness of one SoilDyn instance only', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
+            end do
+
             Init%InData_SlD%InputFile = FlexInst(iInst)%File
             Init%InData_SlD%RootName = p_FAST%OutFileRoot
             Init%InData_SlD%WtrDpth = p_FAST%WtrDpth
 
             dt_module = p_FAST%DT
-            CALL SlD_Init(Init%InData_SlD, SlD%Input(1, 1), SlD%p(1), &
-                          SlD%x(1, STATE_CURR), SlD%xd(1, STATE_CURR), &
-                          SlD%z(1, STATE_CURR), SlD%OtherSt(1, STATE_CURR), &
-                          SlD%y(1), SlD%m(1), dt_module, Init%OutData_SlD(1), ErrStat2, ErrMsg2)
+            CALL SlD_Init(Init%InData_SlD, SlD%Input(1, iSlD), SlD%p(iSlD), &
+                          SlD%x(iSlD, STATE_CURR), SlD%xd(iSlD, STATE_CURR), &
+                          SlD%z(iSlD, STATE_CURR), SlD%OtherSt(iSlD, STATE_CURR), &
+                          SlD%y(iSlD), SlD%m(iSlD), dt_module, Init%OutData_SlD(iSlD), ErrStat2, ErrMsg2)
             if (Failed()) return
 
-            CALL MV_AddModule(m_Glue%ModData, Module_SlD, 'SlD', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_SlD(1)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
+            CALL MV_AddModule(m_Glue%ModData, Module_SlD, 'SlD', iSlD, dt_module, p_FAST%DT, &
+                              Init%OutData_SlD(iSlD)%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2)
             if (Failed()) return
 
          !-------------------------------------------------------------------------
@@ -2806,20 +2821,21 @@ CONTAINS
             ! Soil stiffness from SoilDyn, for the SubDyn instance that drives the Soil port
             Init%InData_SD%SlDNonLinear = .false.
             Found = .false.
-            if (FlexTopo_Count(Module_SlD) > 0) then
-               call FlexTopo_ConnSrc('SLD1.SOIL', Src, Found)
+            do jSlD = 1, FlexTopo_Count(Module_SlD)
+               call FlexTopo_ConnSrc('SLD'//TRIM(Num2LStr(jSlD))//'.SOIL', Src, Found)
                if (Found) then
                   call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
                   Found = TRIM(Abbr) == 'SD' .and. Ins == iSD
                end if
-            end if
+               if (Found) exit      ! jSlD is the SoilDyn instance of this SubDyn instance
+            end do
             if (Found) then
-               Init%InData_SD%SlDNonLinear = SlD%p(1)%UseREDWINinterface
-               if (allocated(SlD%p(1)%Stiffness)) then
-                  Init%InData_SD%SoilStiffness = SlD%p(1)%Stiffness
+               Init%InData_SD%SlDNonLinear = SlD%p(jSlD)%UseREDWINinterface
+               if (allocated(SlD%p(jSlD)%Stiffness)) then
+                  Init%InData_SD%SoilStiffness = SlD%p(jSlD)%Stiffness
                endif
-               if (SlD%Input(INPUT_CURR, 1)%SoilMesh%Initialized) then
-                  call MeshCopy(SrcMesh  = SlD%y(1)%SoilMesh, &
+               if (SlD%Input(INPUT_CURR, jSlD)%SoilMesh%Initialized) then
+                  call MeshCopy(SrcMesh  = SlD%y(jSlD)%SoilMesh, &
                                 DestMesh = Init%InData_SD%SoilMesh, &
                                 CtrlCode = MESH_COUSIN, &
                                 IOS      = COMPONENT_OUTPUT, &
@@ -4121,7 +4137,11 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    if (allocated(Init%OutData_Orca%WriteOutputHdr))      y_FAST%numOuts(Module_Orca)      = size(Init%OutData_Orca%WriteOutputHdr)
    if (allocated(Init%OutData_IceF%WriteOutputHdr))      y_FAST%numOuts(Module_IceF)      = size(Init%OutData_IceF%WriteOutputHdr)
    if (allocated(Init%OutData_IceD%WriteOutputHdr))      y_FAST%numOuts(Module_IceD)      = size(Init%OutData_IceD%WriteOutputHdr) * p_FAST%numIceLegs
-   IF (allocated(Init%OutData_SlD(1)%WriteOutputHdr))       y_FAST%numOuts(Module_SlD)       = size(Init%OutData_SlD(1)%WriteOutputHdr)
+   if (allocated(Init%OutData_SlD)) then
+      do i = 1, size(Init%OutData_SlD)
+         if (allocated(Init%OutData_SlD(i)%WriteOutputHdr))  y_FAST%numOuts(Module_SlD)       = y_FAST%numOuts(Module_SlD) + size(Init%OutData_SlD(i)%WriteOutputHdr)
+      end do
+   end if
 
    !......................................................
    ! Initialize the output channel names and units
@@ -4385,12 +4405,19 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       end do
    end if
 
-   ! SoilDyn
-   do i=1,y_FAST%numOuts(Module_SlD) 
-      y_FAST%ChannelNames(indxNext) = Init%OutData_SlD(1)%WriteOutputHdr(i)
-      y_FAST%ChannelUnits(indxNext) = Init%OutData_SlD(1)%WriteOutputUnt(i)
-      indxNext = indxNext + 1
-   end do
+   ! SoilDyn: with several instances the channel names of instance k start with "G<k>"
+   if (y_FAST%numOuts(Module_SlD) > 0) then
+      prefix = ''
+      do j = 1, size(Init%OutData_SlD)
+         if (.not. allocated(Init%OutData_SlD(j)%WriteOutputHdr)) cycle
+         if (size(Init%OutData_SlD) > 1) prefix = 'G'//Num2LStr(j)
+         do i = 1, size(Init%OutData_SlD(j)%WriteOutputHdr)
+            y_FAST%ChannelNames(indxNext) = trim(prefix)//Init%OutData_SlD(j)%WriteOutputHdr(i)
+            y_FAST%ChannelUnits(indxNext) = Init%OutData_SlD(j)%WriteOutputUnt(i)
+            indxNext = indxNext + 1
+         end do
+      end do
+   end if
 
    !......................................................
    ! Open the text output file and print the headers
@@ -7412,7 +7439,7 @@ SUBROUTINE WriteOutputToFile(n_t_global, t_global, p_FAST, y_FAST, ED, SED, RD, 
                            ED%y, SED%y%WriteOutput, RD%y%WriteOutput, AD%y, ADsk%y%WriteOutput, SrvD%y, SeaSt%y%WriteOutput, &
                            HD%y, SD%y, ExtPtfm%y, MAPp%y%WriteOutput, &
                            FEAM%y%WriteOutput, MD%y%WriteOutput, Orca%y%WriteOutput, IceF%y%WriteOutput, &
-                           IceD%y, SlD%y(1)%WriteOutput, BD%y, ErrStat, ErrMsg )
+                           IceD%y, SlD%y, BD%y, ErrStat, ErrMsg )
    ENDIF
 
       ! Write visualization data (and also note that we're ignoring any errors that occur doing so)
@@ -7427,7 +7454,7 @@ END SUBROUTINE WriteOutputToFile
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes the module output to the primary output file(s).
 SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm,&
-                        MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, ErrStat, ErrMsg)
+                        MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, y_SlD, y_BD, ErrStat, ErrMsg)
 
    IMPLICIT                        NONE
 
@@ -7455,7 +7482,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: OrcaOutput(:)                      !< OrcaFlex interface WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: IceFOutput(:)                      !< IceFloe WriteOutput values
    TYPE(IceD_OutputType),    INTENT(IN)    :: y_IceD(:)                          !< IceDyn outputs (WriteOutput values are subset)
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SlDOutput(:)                       !< SoilDyn WriteOutput values
+   TYPE(SlD_OutputType),     INTENT(IN)    :: y_SlD(:)                           !< SoilDyn output data
    TYPE(BD_OutputType),      INTENT(IN)    :: y_BD(:)                            !< BeamDyn outputs (WriteOutput values are subset)
 
    INTEGER(IntKi),           INTENT(OUT)   :: ErrStat                            !< Error status
@@ -7472,7 +7499,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
    ErrMsg  = ''
 
    CALL FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm, &
-                      MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
+                      MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, y_SlD, y_BD, OutputAry)
 
    IF (p_FAST%WrTxtOutFile) THEN
 
@@ -7548,7 +7575,7 @@ SUBROUTINE FillOutputAry_T(T, Outputs)
                       T%Orca%y%WriteOutput, &
                       T%IceF%y%WriteOutput, &
                       T%IceD%y, &
-                      T%SlD%y(1)%WriteOutput, &
+                      T%SlD%y, &
                       T%BD%y, &
                       Outputs)
 
@@ -7557,7 +7584,7 @@ END SUBROUTINE FillOutputAry_T
 !> This routine concatenates all of the WriteOutput values from the module Output into one array to be written to the FAST
 !! output file.
 SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutput, RDOutput, y_AD, ADskOutput, y_SrvD, SeaStOutput, y_HD, y_SD, y_ExtPtfm, &
-                        MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, SlDOutput, y_BD, OutputAry)
+                        MAPOutput, FEAMOutput, MDOutput, OrcaOutput, IceFOutput, y_IceD, y_SlD, y_BD, OutputAry)
 
    TYPE(FAST_ParameterType), INTENT(IN)    :: p_FAST                             !< Glue-code simulation parameters
    TYPE(FAST_OutputFileType),INTENT(IN)    :: y_FAST                             !< Glue-code simulation outputs
@@ -7580,7 +7607,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: OrcaOutput(:)                      !< OrcaFlex interface WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: IceFOutput(:)                      !< IceFloe WriteOutput values
    TYPE(IceD_OutputType),    INTENT(IN)    :: y_IceD(:)                          !< IceDyn outputs (WriteOutput values are subset)
-   REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SlDOutput (:)                      !< SoilDyn WriteOutput values
+   TYPE(SlD_OutputType),     INTENT(IN)    :: y_SlD(:)                           !< SoilDyn output data
    TYPE(BD_OutputType),      INTENT(IN)    :: y_BD(:)                            !< BeamDyn outputs (WriteOutput values are subset)
 
    REAL(ReKi),               INTENT(OUT)   :: OutputAry(:)                       !< single array of output
@@ -7740,9 +7767,12 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
       end if
 
       if (y_FAST%numOuts(Module_SlD) > 0) then
-         IndexLast = IndexNext + size(SlDOutput) - 1
-         OutputAry(IndexNext:IndexLast) = SlDOutput
-         IndexNext = IndexLast + 1
+         do i = 1, size(y_SlD)
+            if (.not. allocated(y_SlD(i)%WriteOutput)) cycle
+            IndexLast = IndexNext + size(y_SlD(i)%WriteOutput) - 1
+            OutputAry(IndexNext:IndexLast) = y_SlD(i)%WriteOutput
+            IndexNext = IndexLast + 1
+         end do
       end if
 
 END SUBROUTINE FillOutputAry
@@ -8176,8 +8206,13 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
 
    ! SoilDyn
    IF ( p_FAST%CompSoil == Module_SlD .and. allocated(SlD%Input)) THEN
-      call MeshWrVTK(p_FAST%TurbinePos, SlD%y(1)%SoilMesh, trim(p_FAST%VTK_OutFileRoot)//'.SlD_y_SoilMesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SlD%Input(1, 1)%SoilMesh )
-      ! call MeshWrVTK(p_FAST%TurbinePos, SlD%Input(1)%SoilMesh, trim(p_FAST%VTK_OutFileRoot)//'.SlD_u_SoilMesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SlD%y%SoilMesh )
+      DO k = 1, size(SlD%y)     ! with several instances the instance number follows "SlD" in the file names
+         if (.not. SlD%y(k)%SoilMesh%Committed) cycle
+         Suffix = 'SlD'
+         if (size(SlD%y) > 1) Suffix = 'SlD'//trim(num2lstr(k))
+         call MeshWrVTK(p_FAST%TurbinePos, SlD%y(k)%SoilMesh, trim(p_FAST%VTK_OutFileRoot)//'.'//trim(Suffix)//'_y_SoilMesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SlD%Input(1, k)%SoilMesh )
+         ! call MeshWrVTK(p_FAST%TurbinePos, SlD%Input(1)%SoilMesh, trim(p_FAST%VTK_OutFileRoot)//'.SlD_u_SoilMesh', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SlD%y%SoilMesh )
+      END DO
    END IF
 
 END SUBROUTINE WrVTK_AllMeshes
