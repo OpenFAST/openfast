@@ -623,6 +623,15 @@ CONTAINS
       ! Number of coupling meshes. In FAST.Farm array mode there is one per turbine. Otherwise there is one per port:
       ! objects with the attachment "Port<N>" are coupled through mesh N ("Coupled" and "Vessel" objects through mesh 1),
       ! so the input file sets the number of ports and a glue code can connect each port to a different module.
+      ! Ports are numbered from 1 without gaps and each has at least one coupled object, so the highest port number cannot
+      ! exceed the number of objects that can be coupled. This is checked here, before the arrays for each port are
+      ! allocated, so that a mistyped port number is reported as such.
+      if (.not. p%FarmMode .and. nPortsInFile > p%nBodies + p%nRods + p%nPoints) then
+         ErrMsg2 = ' The input file uses Port'//trim(Num2LStr(nPortsInFile))//', but it has only '// &
+                   trim(Num2LStr(p%nBodies + p%nRods + p%nPoints))//' bodies, rods and points in total. Ports must be numbered from 1 without gaps.'
+         CALL CheckError(ErrID_Fatal, ErrMsg2)
+         RETURN
+      end if
       if (.not. p%FarmMode) p%nTurbines = max(1, nPortsInFile)
 
       ! allocate some parameter arrays that are for each turbine or port (size 1 if regular OpenFAST use without numbered ports)

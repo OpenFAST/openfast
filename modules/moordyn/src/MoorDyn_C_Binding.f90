@@ -256,6 +256,15 @@ SUBROUTINE MD_C_Init(                                             &
    !-------------------------------------------------
    CALL MD_Init(InitInp, u(1), p, x(STATE_CURR), xd(STATE_CURR), z(STATE_CURR), other(STATE_CURR), y, m, dT_Global, InitOutData, ErrStat_F2, ErrMsg_F2); if (Failed()) return
 
+   ! This interface transfers motions and loads through one coupling mesh. An input file that attaches objects to several
+   ! numbered ports (Port<N>) needs a glue code that connects each port.
+   if (p%nTurbines > 1) then
+      ErrStat_F2 = ErrID_Fatal
+      ErrMsg_F2  = 'The MoorDyn input file uses '//trim(Num2LStr(p%nTurbines))//' ports (Port<N> attachments). '// &
+                   'The MoorDyn C interface supports port 1 only.'
+      if (Failed()) return
+   end if
+
    !-------------------------------------------------
    !  Set output channel information for driver code
    !-------------------------------------------------
