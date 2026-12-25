@@ -619,6 +619,7 @@ IMPLICIT NONE
     INTEGER(IntKi) , DIMENSION(1:8)  :: StrtTime = 0_IntKi      !< Start time of simulation (including initialization) [-]
     INTEGER(IntKi) , DIMENSION(1:8)  :: SimStrtTime = 0_IntKi      !< Start time of simulation (after initialization) [-]
     LOGICAL  :: FlexSuppressMesh = .false.      !< Free-form input format, while the mappings are created: true while the rule-based routines run for a pair of modules that the connection table wires, so that they create no mesh mapping [-]
+    LOGICAL  :: ModulesInitialized = .false.      !< True once every module instance has been initialized, so that all of their meshes exist [-]
     TYPE(FAST_ExternInputType)  :: ExternInput      !< external input values [-]
     TYPE(FAST_MiscLinType)  :: Lin      !< misc data for linearization analysis [-]
   END TYPE FAST_MiscVarType
@@ -10028,6 +10029,7 @@ subroutine FAST_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    DstMiscData%StrtTime = SrcMiscData%StrtTime
    DstMiscData%SimStrtTime = SrcMiscData%SimStrtTime
    DstMiscData%FlexSuppressMesh = SrcMiscData%FlexSuppressMesh
+   DstMiscData%ModulesInitialized = SrcMiscData%ModulesInitialized
    call FAST_CopyExternInputType(SrcMiscData%ExternInput, DstMiscData%ExternInput, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
@@ -10064,6 +10066,7 @@ subroutine FAST_PackMisc(RF, Indata)
    call RegPack(RF, InData%StrtTime)
    call RegPack(RF, InData%SimStrtTime)
    call RegPack(RF, InData%FlexSuppressMesh)
+   call RegPack(RF, InData%ModulesInitialized)
    call FAST_PackExternInputType(RF, InData%ExternInput) 
    call FAST_PackMiscLinType(RF, InData%Lin) 
    if (RegCheckErr(RF, RoutineName)) return
@@ -10082,6 +10085,7 @@ subroutine FAST_UnPackMisc(RF, OutData)
    call RegUnpack(RF, OutData%StrtTime); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SimStrtTime); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%FlexSuppressMesh); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ModulesInitialized); if (RegCheckErr(RF, RoutineName)) return
    call FAST_UnpackExternInputType(RF, OutData%ExternInput) ! ExternInput 
    call FAST_UnpackMiscLinType(RF, OutData%Lin) ! Lin 
 end subroutine

@@ -572,6 +572,7 @@ typedef	^	FAST_MiscVarType	ReKi	UsrTime2	-	-	-	"User CPU time for simulation (wi
 typedef	^	FAST_MiscVarType	INTEGER	StrtTime	{8}	-	-	"Start time of simulation (including initialization)"
 typedef	^	FAST_MiscVarType	INTEGER	SimStrtTime	{8}	-	-	"Start time of simulation (after initialization)"
 typedef	^	FAST_MiscVarType	LOGICAL	FlexSuppressMesh	-	.false.	-	"Free-form input format, while the mappings are created: true while the rule-based routines run for a pair of modules that the connection table wires, so that they create no mesh mapping"	-
+typedef	^	FAST_MiscVarType	LOGICAL	ModulesInitialized	-	.false.	-	"True once every module instance has been initialized, so that all of their meshes exist"	-
 #typedef	^	FAST_MiscVarType	IntKi	n_t_global	-	-	-	"simulation time step, loop counter for global (FAST) simulation"	(s)
 typedef	^	FAST_MiscVarType	FAST_ExternInputType	ExternInput	-	-	-	"external input values"	-
 typedef	^	FAST_MiscVarType	FAST_MiscLinType	Lin	-	-	-	"misc data for linearization analysis"	-

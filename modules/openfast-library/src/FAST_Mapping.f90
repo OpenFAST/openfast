@@ -793,6 +793,11 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
                          ' option words: '//trim(Line), ErrStat, ErrMsg, RoutineName)
          return
       end if
+      if (len_trim(Words(1)) > len(p%FlexInst(i)%Name)) then
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table: the name is longer than '// &
+                         trim(Num2LStr(len(p%FlexInst(i)%Name)))//' characters', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       p%FlexInst(i)%Name = Words(1)
       p%FlexInst(i)%InsSD = 0
       p%FlexInst(i)%InsMD = 0
@@ -879,8 +884,12 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
             return
          end if
          do k = 1, nVal
+            ! A complete number is required: a list-directed read alone also accepts "/" and reads nothing
             ios = 1
-            if (j + k <= p%FlexInst(i)%nOpt) read (p%FlexInst(i)%Opt(j + k), *, iostat=ios) Val
+            if (j + k <= p%FlexInst(i)%nOpt) then
+               if (verify(trim(p%FlexInst(i)%Opt(j + k)), '0123456789+-.eEdD') == 0) &
+                  read (p%FlexInst(i)%Opt(j + k), *, iostat=ios) Val
+            end if
             if (ios /= 0) then
                call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(p%FlexInst(i)%Name)//'": option "'//trim(p%FlexInst(i)%Opt(j))// &
                                '" must be followed by three numbers', ErrStat, ErrMsg, RoutineName)
@@ -1890,6 +1899,22 @@ end function
 
 
 
+!> False if a port that carries loads in general has no load mesh in this module instance. The port registry
+!! (FlexTopo_GetPort) describes a module type; this function holds what depends on the instance.
+!! ElastoDyn: the blade roots take loads only from BeamDyn blades. With the blades modeled by ElastoDyn, the load meshes
+!! of the blade roots are not allocated, and BladeRoot(k) supplies motion only (to AeroDyn, for example).
+logical function FlexTopo_PortLoadsExist(Turbine, ModData, PortName) result(Exist)
+   type(FAST_TurbineType), intent(in) :: Turbine
+   type(ModDataType), intent(in)      :: ModData
+   character(*), intent(in)           :: PortName      !< upper case
+   Exist = .true.
+   select case (ModData%ID)
+   case (Module_ED)
+      if (trim(PortName) == 'BLADEROOT') Exist = Turbine%ED%p(ModData%Ins)%BD4Blades
+   end select
+end function
+
+
 !> Meshes behind a port of a module: the port registry (FlexTopo_GetPort)
 subroutine FlexTopo_ResolvePort(ModData, PortName, Idx, IsSrc, HasLoad, MotionDL, LoadDL, Found)
    type(ModDataType), intent(in) :: ModData
@@ -2379,6 +2404,9 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
          call FlexTopo_ParsePort(Conn(i, k), Mods, iMod(i), Ins(i), PortName(i), Idx(i), ErrStat2, ErrMsg2)
          if (Failed()) return
          call FlexTopo_ResolvePort(Mods(iMod(i)), PortName(i), Idx(i), IsSrc(i), HasLoad(i), MotionDL(i), LoadDL(i), Found)
+         ! The load side of a port can be absent in this instance; the port is then treated as a motion-only port, so
+         ! that its load mesh is never looked up
+         if (Found .and. HasLoad(i)) HasLoad(i) = FlexTopo_PortLoadsExist(Turbine, Mods(iMod(i)), PortName(i))
          if (.not. Found) then
             call SetErrStat(ErrID_Fatal, 'Module '//trim(Mods(iMod(i))%Abbr)//' has no port "'//trim(PortName(i))// &
                             '" (connection "'//trim(FlexTopo_ConnText(Conn(:, k)))//'"). Its ports, with the side of the arrow '// &

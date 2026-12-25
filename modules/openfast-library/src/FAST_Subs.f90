@@ -1701,6 +1701,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
          ! Set cable controls inputs (if requested by other modules)  -- There is probably a nicer way to do this, but this will work for now.
          call SetSrvDCableControls(1, .true.)
+         if (ErrStat >= AbortErrLev) return
 
          ! Call module initialization routine
          dt_module = p_FAST%DT
@@ -1758,6 +1759,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       return
 
    end select  ! module initialization by the format of the primary input file
+
+   ! Every module instance has been initialized, so all of their meshes exist (used by the VTK output on an error exit)
+   m_FAST%ModulesInitialized = .true.
 
 
    !----------------------------------------------------------------------------
@@ -2943,8 +2947,8 @@ CONTAINS
                                ErrStat, ErrMsg, RoutineName)
                call Cleanup(); return
             end if
-            Init%InData_SD%nTP = nBl
-            call AllocAry(Init%InData_SD%TP_RefPoint, 3, nBl, "TP_RefPoint", ErrStat2, ErrMsg2); if (Failed()) return
+            ! Every transition piece up to the highest connected one must be connected. This is checked before anything is
+            ! sized by that number, so that a mistyped large number is reported as a missing connection.
             do kk = 1, nBl
                call FlexTopo_ConnSrc(p_FAST, TRIM(SDName)//'.TP('//TRIM(Num2LStr(kk))//')', Src, Found)
                if (.not. Found) then
@@ -2952,6 +2956,11 @@ CONTAINS
                                   TRIM(Num2LStr(kk))//')', ErrStat, ErrMsg, RoutineName)
                   call Cleanup(); return
                end if
+            end do
+            Init%InData_SD%nTP = nBl
+            call AllocAry(Init%InData_SD%TP_RefPoint, 3, nBl, "TP_RefPoint", ErrStat2, ErrMsg2); if (Failed()) return
+            do kk = 1, nBl
+               call FlexTopo_ConnSrc(p_FAST, TRIM(SDName)//'.TP('//TRIM(Num2LStr(kk))//')', Src, Found)
                call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
                Init%InData_SD%TP_RefPoint(:,kk) = Mesh%Position(:,1)
             end do
@@ -8317,7 +8326,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
             if (.not. MD%y%CoupledLoads(k)%Committed) cycle
             Suffix = ''
             if (size(MD%y%CoupledLoads) > 1) Suffix = '_Port'//Num2LStr(k)
-            call MeshWrVTK(p_FAST%TurbinePos, MD%y%CoupledLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFairlead'//trim(Suffix), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MD%Input(1)%CoupledKinematics(1) )
+            call MeshWrVTK(p_FAST%TurbinePos, MD%y%CoupledLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFairlead'//trim(Suffix), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MD%Input(1)%CoupledKinematics(k) )
          end do
          !call MeshWrVTK(p_FAST%TurbinePos, MD%Input(1)%CoupledKinematics, trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFair_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
       end if
@@ -8388,13 +8397,25 @@ END SUBROUTINE WrVTK_AllMeshes
 LOGICAL FUNCTION FAST_RotorHasAD(p_FAST, iRot) RESULT(HasAD)
    TYPE(FAST_ParameterType), INTENT(IN) :: p_FAST   !< Parameters for the glue code
    INTEGER(IntKi),           INTENT(IN) :: iRot     !< Rotor number
+   INTEGER(IntKi)                       :: i, iSrc, iDst
    HasAD = .false.
    if (p_FAST%CompAero /= Module_AD) return
    select case (p_FAST%InputFormat)
    case (InputFormat_Standard)
       HasAD = .true.
    case (InputFormat_FreeForm)
-      HasAD = FlexTopo_HasConn(p_FAST, 'ED'//TRIM(Num2LStr(iRot))//'.HUB', 'AD')
+      ! a connection from the Hub port of this ElastoDyn instance to the Hub port of an AeroDyn rotor
+      if (.not. allocated(p_FAST%FlexConn)) return
+      do i = 1, size(p_FAST%FlexConn)
+         iSrc = p_FAST%FlexConn(i)%SrcInst
+         iDst = p_FAST%FlexConn(i)%DstInst
+         if (p_FAST%FlexInst(iSrc)%ModID /= Module_ED .or. p_FAST%FlexInst(iSrc)%Ins /= iRot) cycle
+         if (p_FAST%FlexInst(iDst)%ModID /= Module_AD) cycle
+         if (TRIM(p_FAST%FlexConn(i)%SrcPort) /= 'HUB' .or. TRIM(p_FAST%FlexConn(i)%DstPort) /= 'HUB') cycle
+         if (TRIM(p_FAST%FlexConn(i)%Kind) == 'LOAD') cycle
+         HasAD = .true.
+         return
+      end do
    end select
 END FUNCTION FAST_RotorHasAD
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -9256,8 +9277,11 @@ SUBROUTINE ExitThisProgram_T( Turbine, ErrLevel_in, StopTheProgram, ErrLocMsg, S
    TDesc = Turbine%p_FAST%TDesc
 
    ! for debugging, let's output the meshes and all of their fields
+   ! (only if every module instance was initialized: after an error during the initialization of the modules, the meshes
+   ! of the instances that were not reached do not exist, and writing them would hide the error under a second failure)
    IF ((ErrorLevel >= AbortErrLev) .and. &
        (Turbine%p_FAST%WrVTK > VTK_None) .and. &
+       (Turbine%m_FAST%ModulesInitialized) .and. &
        (.not. Turbine%m_FAST%Lin%FoundSteady)) THEN
       Turbine%p_FAST%VTK_OutFileRoot = trim(Turbine%p_FAST%VTK_OutFileRoot)//'.DebugError'
       Turbine%p_FAST%VTK_fields = .true.
