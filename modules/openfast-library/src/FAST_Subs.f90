@@ -545,6 +545,8 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
          Init%InData_ED%InputFile      = p_FAST%EDFile(iRot)
       
          Init%InData_ED%RootName       = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_ED))
+         ! With several rotors, each ElastoDyn instance writes its own files (<RootName>.ED<rotor>.sum, ...)
+         if (p_FAST%NRotors > 1) Init%InData_ED%RootName = TRIM(Init%InData_ED%RootName)//TRIM(Num2LStr(iRot))
          Init%InData_ED%CompElast      = p_FAST%CompElast == Module_ED
          Init%InData_ED%Gravity        = p_FAST%Gravity
          Init%InData_ED%MHK            = p_FAST%MHK
@@ -1613,6 +1615,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
          Init%InData_SrvD%InputFile     = p_FAST%ServoFile(iRot)
          Init%InData_SrvD%RootName      = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_SrvD))
+         ! With several rotors, each ServoDyn instance writes its own files (<RootName>.SrvD<rotor>.sum, ...) and
+         ! hands its own root name to its controller
+         if (p_FAST%NRotors > 1) Init%InData_SrvD%RootName = TRIM(Init%InData_SrvD%RootName)//TRIM(Num2LStr(iRot))
          Init%InData_SrvD%TightED       = (p_FAST%ModCoupling == TightCouplingFixed) .or. (p_FAST%ModCoupling == TightCouplingAdaptive)
          Init%InData_SrvD%NumBl         = p_FAST%RotNumBld(iRot)
          Init%InData_SrvD%Gravity       = [0.0_ReKi, 0.0_ReKi, -p_FAST%Gravity]       ! "Gravitational acceleration vector" m/s^2
@@ -2176,6 +2181,8 @@ CONTAINS
             Init%InData_ED%RotSpeed = p_FAST%RotSpeedInit
             Init%InData_ED%InputFile = p_FAST%FlexInst(iInst)%File
             Init%InData_ED%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_ED))
+            ! With several rotors, each ElastoDyn instance writes its own files (<RootName>.ED<rotor>.sum, ...)
+            if (p_FAST%NRotors > 1) Init%InData_ED%RootName = TRIM(Init%InData_ED%RootName)//TRIM(Num2LStr(r))
             ! The blades are in ElastoDyn unless a BeamDyn instance is connected to a blade root of this instance
             Init%InData_ED%CompElast = .not. FlexTopo_HasConn(p_FAST, 'ED'//TRIM(Num2LStr(r))//'.BLADEROOT', 'BD')
             Init%InData_ED%Gravity = p_FAST%Gravity
@@ -2563,6 +2570,9 @@ CONTAINS
 
             Init%InData_SrvD%InputFile = p_FAST%FlexInst(iInst)%File
             Init%InData_SrvD%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_SrvD))
+            ! With several rotors, each ServoDyn instance writes its own files (<RootName>.SrvD<rotor>.sum, ...) and
+            ! hands its own root name to its controller
+            if (p_FAST%NRotors > 1) Init%InData_SrvD%RootName = TRIM(Init%InData_SrvD%RootName)//TRIM(Num2LStr(r))
             Init%InData_SrvD%TightED = (p_FAST%ModCoupling == TightCouplingFixed) .or. (p_FAST%ModCoupling == TightCouplingAdaptive)
             Init%InData_SrvD%NumBl = p_FAST%RotNumBld(r)
             Init%InData_SrvD%Gravity = [0.0_ReKi, 0.0_ReKi, -p_FAST%Gravity]
@@ -4081,7 +4091,13 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
       y_FAST%FileDescLines(2) = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_ED )  ))
    END IF
 
-   IF ( p_FAST%CompElast == Module_BD )  THEN
+   ! Free-form input format: RigidDyn can be used next to ElastoDyn, and BeamDyn without ElastoDyn
+   IF ( p_FAST%CompElast /= Module_RD .and. FlexTopo_Count(p_FAST, Module_RD) > 0 )  THEN
+      y_FAST%Module_Ver( Module_RD ) = Init%OutData_RD%Ver
+      y_FAST%FileDescLines(2) = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_RD )  ))
+   END IF
+
+   IF ( p_FAST%CompElast == Module_BD .or. FlexTopo_Count(p_FAST, Module_BD) > 0 )  THEN
       y_FAST%Module_Ver( Module_BD ) = Init%OutData_BD(1)%Ver ! call copy routine for this type if it every uses dynamic memory
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_BD )))
    END IF
@@ -8002,7 +8018,8 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    end if
 
    ! RigidDyn
-   if (p_FAST%CompElast == Module_RD .and. allocated(RD%Input)) then
+   ! (in the free-form input format RigidDyn can be used next to ElastoDyn)
+   if ((p_FAST%CompElast == Module_RD .or. FlexTopo_Count(p_FAST, Module_RD) > 0) .and. allocated(RD%Input)) then
       call MeshWrVTK(p_FAST%TurbinePos, RD%Input(INPUT_CURR)%BodyLoads, trim(p_FAST%VTK_OutFileRoot)//'.RD_Body', &
                      y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, RD%y%BodyMotion)
       do k = 1, size(RD%y%PortMotion)
@@ -8086,11 +8103,14 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    !  ServoDyn
    if (allocated(SrvD%Input)) then
       do iRot = 1, p_FAST%NRotors
+         ! With several rotors, the rotor number is in the file name
+         Suffix = ''
+         if (p_FAST%NRotors > 1) Suffix = '_R'//Num2LStr(iRot)
          if (allocated(SrvD%Input(INPUT_CURR,iRot)%NStCMotionMesh)) then
             do j = 1, size(SrvD%Input(INPUT_CURR,iRot)%NStCMotionMesh)
                if ( SrvD%Input(INPUT_CURR,iRot)%NStCMotionMesh(j)%Committed ) then
                   call MeshWrVTK(p_FAST%TurbinePos, SrvD%y(iRot)%NStCLoadMesh(j), &
-                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_NStC'//trim(num2lstr(j)), &
+                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_NStC'//trim(num2lstr(j))//trim(Suffix), &
                                  y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, SrvD%Input(INPUT_CURR,iRot)%NStCMotionMesh(j) )
                end if
             end do
@@ -8099,7 +8119,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
             do j = 1, size(SrvD%Input(INPUT_CURR,iRot)%TStCMotionMesh)
                if ( SrvD%Input(INPUT_CURR,iRot)%TStCMotionMesh(j)%Committed ) then
                   call MeshWrVTK(p_FAST%TurbinePos, SrvD%y(iRot)%TStCLoadMesh(j), &
-                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_TStC'//trim(num2lstr(j)), &
+                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_TStC'//trim(num2lstr(j))//trim(Suffix), &
                                  y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
                                  SrvD%Input(INPUT_CURR,iRot)%TStCMotionMesh(j) )
                end if
@@ -8109,7 +8129,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
             do j = 1, size(SrvD%Input(INPUT_CURR,iRot)%BStCMotionMesh,2)
                DO iBld = 1, size(SrvD%Input(INPUT_CURR,iRot)%BStCMotionMesh,1)
                   call MeshWrVTK(p_FAST%TurbinePos, SrvD%y(iRot)%BStCLoadMesh(iBld,j), &
-                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_BStC'//trim(num2lstr(j))//'B'//trim(num2lstr(iBld)), &
+                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_BStC'//trim(num2lstr(j))//'B'//trim(num2lstr(iBld))//trim(Suffix), &
                                  y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
                                  SrvD%Input(INPUT_CURR,iRot)%BStCMotionMesh(iBld,j) )
                end do
@@ -8119,7 +8139,7 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
             do j = 1, size(SrvD%Input(INPUT_CURR,iRot)%SStCMotionMesh)
                if ( SrvD%Input(INPUT_CURR,iRot)%SStCMotionMesh(j)%Committed ) then
                   call MeshWrVTK(p_FAST%TurbinePos, SrvD%y(iRot)%SStCLoadMesh(j), &
-                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_SStC'//trim(num2lstr(j)), &
+                                 trim(p_FAST%VTK_OutFileRoot)//'.SrvD_SStC'//trim(num2lstr(j))//trim(Suffix), &
                                  y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
                                  SrvD%Input(INPUT_CURR,iRot)%SStCMotionMesh(j) )
                end if
@@ -8137,8 +8157,11 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
          ! Loop through the rotors of AeroDyn (in the free-form input format their number can differ from p_FAST%NRotors)
          do iRot = 1, size(AD%y%rotors)
 
+            ! With several rotors, the rotor number is in the name of the tower file
+            Suffix = ''
+            if (size(AD%y%rotors) > 1) Suffix = '_R'//Num2LStr(iRot)
             call MeshWrVTK(p_FAST%TurbinePos, AD%y%rotors(iRot)%TowerLoad, &
-                           trim(p_FAST%VTK_OutFileRoot)//'.AD_Tower', &
+                           trim(p_FAST%VTK_OutFileRoot)//'.AD_Tower'//trim(Suffix), &
                            y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, &
                            AD%Input(INPUT_CURR)%rotors(iRot)%TowerMotion )
 
@@ -8268,7 +8291,13 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    ! MoorDyn
    ELSEIF ( p_FAST%CompMooring == Module_MD ) THEN
       if (allocated(MD%Input) .and. allocated(MD%y%CoupledLoads)) then
-         call MeshWrVTK(p_FAST%TurbinePos, MD%y%CoupledLoads(1), trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFairlead', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MD%Input(1)%CoupledKinematics(1) )
+         ! One mesh for each port; with several ports, the port number is in the file name
+         do k = 1, size(MD%y%CoupledLoads)
+            if (.not. MD%y%CoupledLoads(k)%Committed) cycle
+            Suffix = ''
+            if (size(MD%y%CoupledLoads) > 1) Suffix = '_Port'//Num2LStr(k)
+            call MeshWrVTK(p_FAST%TurbinePos, MD%y%CoupledLoads(k), trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFairlead'//trim(Suffix), y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, MD%Input(1)%CoupledKinematics(1) )
+         end do
          !call MeshWrVTK(p_FAST%TurbinePos, MD%Input(1)%CoupledKinematics, trim(p_FAST%VTK_OutFileRoot)//'.MD_PtFair_motion', y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth )
       end if
       if (allocated(MD%y%VisLinesMesh)) then
@@ -8333,6 +8362,21 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
 
 END SUBROUTINE WrVTK_AllMeshes
 !----------------------------------------------------------------------------------------------------------------------------------
+!> True if AeroDyn has a rotor on a rotor of the model (an ElastoDyn instance), so that its blades are shown by AeroDyn meshes.
+!! Standard input format: AeroDyn has a rotor for each rotor. Free-form input format: an AeroDyn rotor is connected to the hub.
+LOGICAL FUNCTION FAST_RotorHasAD(p_FAST, iRot) RESULT(HasAD)
+   TYPE(FAST_ParameterType), INTENT(IN) :: p_FAST   !< Parameters for the glue code
+   INTEGER(IntKi),           INTENT(IN) :: iRot     !< Rotor number
+   HasAD = .false.
+   if (p_FAST%CompAero /= Module_AD) return
+   select case (p_FAST%InputFormat)
+   case (InputFormat_Standard)
+      HasAD = .true.
+   case (InputFormat_FreeForm)
+      HasAD = FlexTopo_HasConn(p_FAST, 'ED'//TRIM(Num2LStr(iRot))//'.HUB', 'AD')
+   end select
+END FUNCTION FAST_RotorHasAD
+!----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes a minimal subset of meshes (enough to visualize the turbine) to VTK-formatted files. It doesn't bother with
 !! returning an error code.
 SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
@@ -8366,7 +8410,8 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    LOGICAL                                 :: ADBlades            ! the blades are shown by the meshes of AeroDyn
 
 
-   ! Blades. With AeroDyn, the blades are shown by the meshes of AeroDyn; without it, by those of BeamDyn or ElastoDyn
+   ! Blades. The blades of a rotor that AeroDyn models are shown by the meshes of AeroDyn; those of any other rotor by the
+   ! meshes of BeamDyn or ElastoDyn
    ADBlades = p_FAST%CompAero == Module_AD .and. ALLOCATED(AD%Input)
 
    ! AeroDyn: each of its rotors, with its own number of blades
@@ -8389,7 +8434,7 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    IF ( ALLOCATED(BD%y) ) THEN
       do k = 1, p_FAST%NumBD
          if (p_FAST%BDRotMap(k) > 0) then
-            if (ADBlades) cycle
+            if (ADBlades .and. FAST_RotorHasAD(p_FAST, p_FAST%BDRotMap(k))) cycle
             Suffix = '_R'//trim(num2lstr(p_FAST%BDRotMap(k)))//"B"//trim(num2lstr(p_FAST%BDBldMap(k)))
          else
             Suffix = '_X'//trim(num2lstr(k))
@@ -8400,9 +8445,10 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
       end do
    END IF
 
-   ! ElastoDyn, without AeroDyn: only a rotor whose blades are in ElastoDyn (not BeamDyn instances) has these meshes
-   IF ( .not. ADBlades .and. ALLOCATED(ED%y) ) THEN
+   ! ElastoDyn, for a rotor without AeroDyn: only a rotor whose blades are in ElastoDyn (not BeamDyn instances) has these meshes
+   IF ( ALLOCATED(ED%y) ) THEN
       do iRot = 1, p_FAST%NRotors
+         if (ADBlades .and. FAST_RotorHasAD(p_FAST, iRot)) cycle
          if (.not. allocated(ED%y(iRot)%BladeLn2Mesh)) cycle
          do iBld = 1, p_FAST%RotNumBld(iRot)
             call MeshWrVTK(p_FAST%TurbinePos, ED%y(iRot)%BladeLn2Mesh(iBld), &
@@ -8444,7 +8490,7 @@ SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, 
    endif
 
    ! RigidDyn bodies (RefPos points)
-   if (p_FAST%CompElast == Module_RD .and. allocated(RD%Input)) then
+   if ((p_FAST%CompElast == Module_RD .or. FlexTopo_Count(p_FAST, Module_RD) > 0) .and. allocated(RD%Input)) then
       call MeshWrVTK(p_FAST%TurbinePos, RD%y%BodyMotion, trim(p_FAST%VTK_OutFileRoot)//'.RD_Body', &
                      y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, Sib=RD%Input(INPUT_CURR)%BodyLoads)
    end if
@@ -9485,6 +9531,9 @@ SUBROUTINE FAST_CreateCheckpoint_T(t_initial, n_t_global, NumTurbines, Turbine, 
       if (.not. Turbine%SrvD%p(iRot)%UseBladedInterface) cycle
       if (Turbine%SrvD%m(iRot)%dll_data%avrSWAP( 1) <= 0) cycle
 
+      ! With several rotors, each controller has its own checkpoint file
+      if (Turbine%p_FAST%NRotors > 1) DLLFileName = TRIM(CheckpointRoot)//'.dll'//TRIM(Num2LStr(iRot))//'.chkp'
+
          ! store value to be overwritten
       old_avrSwap1 = Turbine%SrvD%m(iRot)%dll_data%avrSWAP( 1)
       FileName     = Turbine%SrvD%m(iRot)%dll_data%DLL_InFile
@@ -9646,6 +9695,9 @@ SUBROUTINE FAST_RestoreFromCheckpoint_T(t_initial, n_t_global, NumTurbines, Turb
    do iRot = 1, Turbine%p_FAST%NRotors
       if (.not. Turbine%SrvD%p(iRot)%UseBladedInterface) cycle
       if (Turbine%SrvD%m(iRot)%dll_data%avrSWAP(1) <= 0) cycle ! this isn't allocated if UseBladedInterface is FALSE
+
+      ! With several rotors, each controller has its own checkpoint file
+      if (Turbine%p_FAST%NRotors > 1) DLLFileName = TRIM(CheckpointRoot)//'.dll'//TRIM(Num2LStr(iRot))//'.chkp'
 
          ! store value to be overwritten
       old_avrSwap1 = Turbine%SrvD%m(iRot)%dll_data%avrSWAP( 1)
