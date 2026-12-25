@@ -293,6 +293,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    p_FAST%CompAeroMaps = CompAeroMaps
 
+   m_FAST%ModulesInitialized = .false.                                  ! set once every module instance has been initialized
    y_FAST%UnSum = -1                                                    ! set the summary file unit to -1 to indicate it's not open
    y_FAST%UnOu  = -1                                                    ! set the text output file unit to -1 to indicate it's not open
    y_FAST%UnGra = -1                                                    ! set the binary graphics output file unit to -1 to indicate it's not open
@@ -8254,14 +8255,15 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
       ! FVW submodule of AD15
       if (allocated(AD%m%FVW_u)) then
          if (allocated(AD%m%FVW_u(INPUT_CURR)%WingsMesh)) then
-            DO K = 1, size(AD%m%FVW_u(INPUT_CURR)%WingsMesh)
-               call MeshWrVTK(p_FAST%TurbinePos, AD%m%FVW_u(INPUT_CURR)%WingsMesh(k), &
-                              trim(p_FAST%VTK_OutFileRoot)//'.FVW_WingsMesh'//trim(num2lstr(k)), &
-                              y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, AD%Input(1)%rotors(1)%BladeMotion(k))
-               ! call MeshWrVTK(p_FAST%TurbinePos, AD%Input(1)%BladeMotion(K), &
-               !                trim(p_FAST%OutFileRoot)//'.AD_BladeMotion'//trim(num2lstr(k)), &
-               !                y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2 )
-            END DO
+            ! The wings are numbered over the blades of all rotors; each wing is written with the blade it stands for
+            do iRot = 1, size(AD%Input(1)%rotors)
+               do iBld = 1, size(AD%Input(1)%rotors(iRot)%BladeMotion)
+                  k = AD%p%FVW%Bld2Wings(iRot, iBld)
+                  call MeshWrVTK(p_FAST%TurbinePos, AD%m%FVW_u(INPUT_CURR)%WingsMesh(k), &
+                                 trim(p_FAST%VTK_OutFileRoot)//'.FVW_WingsMesh'//trim(num2lstr(k)), &
+                                 y_FAST%VTK_count, p_FAST%VTK_fields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth, AD%Input(1)%rotors(iRot)%BladeMotion(iBld))
+               end do
+            end do
             ! Free wake
             call WrVTK_FVW(AD%p%FVW, AD%x(STATE_CURR)%FVW, AD%z(STATE_CURR)%FVW, AD%m%FVW, &
                            trim(p_FAST%VTK_OutFileRoot)//'.FVW', &
@@ -9716,7 +9718,13 @@ SUBROUTINE FAST_RestoreFromCheckpoint_T(t_initial, n_t_global, NumTurbines, Turb
       ! Unpack registry file into turbine data structure
    call FAST_UnpackTurbineType(RF, Turbine)
       call SetErrStat(RF%ErrStat, RF%ErrMsg, ErrStat, ErrMsg, RoutineName )
-      if (ErrStat >= AbortErrLev) return
+      if (ErrStat >= AbortErrLev) then
+         ! The data of the modules are incomplete. The flag and the module list read from the file say otherwise, so
+         ! clear both: the exit then neither writes the meshes nor ends modules whose data were not read.
+         Turbine%m_FAST%ModulesInitialized = .false.
+         if (allocated(Turbine%m_Glue%ModData)) deallocate(Turbine%m_Glue%ModData)
+         return
+      end if
 
       ! close file if necessary (do this after unpacking turbine data, so that TurbID is set)
    IF (Turbine%TurbID == NumTurbines .OR. .NOT. PRESENT(Unit)) THEN
