@@ -270,6 +270,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
    REAL(DbKi)                              :: dt_IceD             ! tmp dt variable to ensure IceDyn doesn't specify different dt values for different legs (IceDyn instances)
    REAL(DbKi)                              :: dt_BD               ! tmp dt variable to ensure BeamDyn doesn't specify different dt values for different instances
    INTEGER(IntKi)                          :: ErrStat2
+   INTEGER(IntKi)                          :: iSrvD1                                  ! first rotor that has a ServoDyn instance
    INTEGER(IntKi)                          :: IceDim              ! dimension we're pre-allocating for number of IceDyn legs/instances
    INTEGER(IntKi)                          :: i, j                ! generic loop counters
    INTEGER(IntKi)                          :: iRot                ! rotor index
@@ -363,6 +364,9 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    ! Allocate array to hold number of blades per rotor
    call AllocAry(p_FAST%RotNumBld, p_FAST%NRotors, "p_FAST%RotNumBld", ErrStat2, ErrMsg2); if (Failed()) return
+   ! Flag for each rotor: it has a ServoDyn instance
+   call AllocAry(p_FAST%RotSrvD, p_FAST%NRotors, "p_FAST%RotSrvD", ErrStat2, ErrMsg2); if (Failed()) return
+   p_FAST%RotSrvD = .false.
 
    !----------------------------------------------------------------------------
    ! Module data arrays
@@ -1700,6 +1704,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
                         SrvD%z(iRot, STATE_CURR), SrvD%OtherSt(iRot, STATE_CURR), &
                         SrvD%y(iRot), SrvD%m(iRot), dt_module, Init%OutData_SrvD(iRot), ErrStat2, ErrMsg2 )
          if (Failed()) return
+         p_FAST%RotSrvD(iRot) = .true.
 
          IF ( p_FAST%CompInflow == Module_IfW ) THEN ! assign the number of gates to ServD
             Init%InData_SrvD%SensorType    = IfW%p%lidar%SensorType
@@ -1782,32 +1787,33 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
    ! Initialize external inputs for first step
    if ( p_FAST%CompServo == MODULE_SrvD ) then
+      iSrvD1 = FAST_FirstSrvDRotor(p_FAST)   ! the external inputs start from those of the first rotor that has a ServoDyn instance
 
-      m_FAST%ExternInput%GenTrq     = SrvD%Input(INPUT_CURR,1)%ExternalGenTrq !0.0_ReKi
-      m_FAST%ExternInput%ElecPwr    = SrvD%Input(INPUT_CURR,1)%ExternalElecPwr
-      m_FAST%ExternInput%YawPosCom  = SrvD%Input(INPUT_CURR,1)%ExternalYawPosCom
-      m_FAST%ExternInput%YawRateCom = SrvD%Input(INPUT_CURR,1)%ExternalYawRateCom
-      m_FAST%ExternInput%HSSBrFrac  = SrvD%Input(INPUT_CURR,1)%ExternalHSSBrFrac
+      m_FAST%ExternInput%GenTrq     = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalGenTrq !0.0_ReKi
+      m_FAST%ExternInput%ElecPwr    = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalElecPwr
+      m_FAST%ExternInput%YawPosCom  = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalYawPosCom
+      m_FAST%ExternInput%YawRateCom = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalYawRateCom
+      m_FAST%ExternInput%HSSBrFrac  = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalHSSBrFrac
 
-      do i=1,SIZE(SrvD%Input(INPUT_CURR,1)%ExternalBlPitchCom)
-         m_FAST%ExternInput%BlPitchCom(i) = SrvD%Input(INPUT_CURR,1)%ExternalBlPitchCom(i)
+      do i=1,SIZE(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalBlPitchCom)
+         m_FAST%ExternInput%BlPitchCom(i) = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalBlPitchCom(i)
       end do
 
-      do i=1,SIZE(SrvD%Input(INPUT_CURR,1)%ExternalBlAirfoilCom)
-         m_FAST%ExternInput%BlAirfoilCom(i) = SrvD%Input(INPUT_CURR,1)%ExternalBlAirfoilCom(i)
+      do i=1,SIZE(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalBlAirfoilCom)
+         m_FAST%ExternInput%BlAirfoilCom(i) = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalBlAirfoilCom(i)
       end do
 
          ! Cable Controls (only 20 channels are passed to simulink, but may be less or more in SrvD)
-      if (allocated(SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaL)) then
-         do i=1,min(SIZE(m_FAST%ExternInput%CableDeltaL),SIZE(SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaL))
-            m_FAST%ExternInput%CableDeltaL(i) = SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaL(i)
+      if (allocated(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaL)) then
+         do i=1,min(SIZE(m_FAST%ExternInput%CableDeltaL),SIZE(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaL))
+            m_FAST%ExternInput%CableDeltaL(i) = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaL(i)
          end do
       else  ! Initialize to zero for consistency
          m_FAST%ExternInput%CableDeltaL = 0.0_Reki
       endif
-      if (allocated(SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaLdot)) then
-         do i=1,min(SIZE(m_FAST%ExternInput%CableDeltaLdot),SIZE(SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaLdot))
-            m_FAST%ExternInput%CableDeltaLdot(i) = SrvD%Input(INPUT_CURR,1)%ExternalCableDeltaLdot(i)
+      if (allocated(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaLdot)) then
+         do i=1,min(SIZE(m_FAST%ExternInput%CableDeltaLdot),SIZE(SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaLdot))
+            m_FAST%ExternInput%CableDeltaLdot(i) = SrvD%Input(INPUT_CURR,iSrvD1)%ExternalCableDeltaLdot(i)
          end do
       else  ! Initialize to zero for consistency
          m_FAST%ExternInput%CableDeltaLdot = 0.0_Reki
@@ -1852,6 +1858,7 @@ CONTAINS
       SDRqst = .false.
       if (iSD > 0) SDRqst = allocated(Init%OutData_SD(iSD)%CableCChanRqst)
       MDRqst = UseMD .and. allocated(Init%OutData_MD%CableCChanRqst)
+      if (allocated(Init%InData_SrvD%CableControlRequestor)) deallocate(Init%InData_SrvD%CableControlRequestor)   ! of the previous ServoDyn instance
       Init%InData_SrvD%NumCableControl = 0
       if (SDRqst) then
          Init%InData_SrvD%NumCableControl = max(Init%InData_SrvD%NumCableControl, size(Init%OutData_SD(iSD)%CableCChanRqst))
@@ -2228,6 +2235,14 @@ CONTAINS
             end if
             p_FAST%BDRotMap(jj) = r
             p_FAST%BDBldMap(jj) = b
+            do kk = 1, jj - 1
+               if (r > 0 .and. p_FAST%BDRotMap(kk) == r .and. p_FAST%BDBldMap(kk) == b) then
+                  call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(FlexInst(iInst)%Name)//'" is connected to blade root '// &
+                                  TRIM(Num2LStr(b))//' of ElastoDyn instance '//TRIM(Num2LStr(r))//', which already carries another '// &
+                                  'BeamDyn instance. A blade root can carry one BeamDyn blade.', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
+            end do
             if (r > 0) then
                Init%InData_BD%RootName = TRIM(p_FAST%OutFileRoot)//'.'//TRIM(y_FAST%Module_Abrev(Module_BD))&
                                          &//'.R'//TRIM(Num2LStr(r))//'.B'//TRIM(Num2LStr(b))
@@ -2415,6 +2430,12 @@ CONTAINS
                   call FlexTopo_ConnSrc('AD'//TRIM(Num2LStr(r))//'.BLADEROOT('//TRIM(Num2LStr(kk))//')', Src, Found)
                   if (Found) nBl = kk
                end do
+               if (nBl < 1 .or. nBl > 3) then
+                  call SetErrStat(ErrID_Fatal, 'AeroDyn rotor "'//TRIM(FlexInst(iRow)%Name)//'" must have one to three blades: '// &
+                                  'connect its ports BladeRoot(1) to BladeRoot(n), with n from 1 to 3 (the highest connected is '// &
+                                  TRIM(Num2LStr(nBl))//').', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
                Init%InData_AD%rotors(r)%NumBlades = nBl
                call AllocAry(Init%InData_AD%rotors(r)%BladeRootPosition, 3, nBl, 'BladeRootPosition', ErrStat2, ErrMsg2); if (Failed()) return
                call AllocAry(Init%InData_AD%rotors(r)%BladeRootOrientation, 3, 3, nBl, 'BladeRootOrientation', ErrStat2, ErrMsg2); if (Failed()) return
@@ -2441,8 +2462,17 @@ CONTAINS
                call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
                ADRotor(r) = 0
                if (TRIM(Abbr) == 'ED' .and. TRIM(PortName) == 'HUB') ADRotor(r) = Ins
-               if (TRIM(Abbr) == 'SED') ADRotor(r) = 1
-               if (ADRotor(r) > 0) Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(ADRotor(r))
+               if (ADRotor(r) > 0) then
+                  Init%InData_AD%rotors(r)%MirrorRotor = p_FAST%MirrorRotor(ADRotor(r))
+                  ! The airfoil commands of the controller are per blade of the ElastoDyn instance
+                  if (nBl /= p_FAST%RotNumBld(ADRotor(r))) then
+                     call SetErrStat(ErrID_Fatal, 'AeroDyn rotor "'//TRIM(FlexInst(iRow)%Name)//'" is on the hub of ElastoDyn instance '// &
+                                     TRIM(Num2LStr(ADRotor(r)))//', which has '//TRIM(Num2LStr(p_FAST%RotNumBld(ADRotor(r))))// &
+                                     ' blades, but '//TRIM(Num2LStr(nBl))//' of its BladeRoot ports are connected. The two '// &
+                                     'numbers must be equal.', ErrStat, ErrMsg, RoutineName)
+                     call Cleanup(); return
+                  end if
+               end if
 
                call FlexTopo_ADConnSrc(r, 'NACELLE', 'NACELLEMOTION', Src, Found)
                if (.not. Found) then
@@ -2594,6 +2624,7 @@ CONTAINS
             END IF
 
             call SetSrvDCableControls(FlexInst(iInst)%InsSD, FlexInst(iInst)%InsMD > 0)
+            if (ErrStat >= AbortErrLev) return
 
             dt_module = p_FAST%DT
             CALL SrvD_Init(Init%InData_SrvD, SrvD%Input(INPUT_CURR, r), SrvD%p(r), &
@@ -2601,6 +2632,7 @@ CONTAINS
                            SrvD%z(r, STATE_CURR), SrvD%OtherSt(r, STATE_CURR), &
                            SrvD%y(r), SrvD%m(r), dt_module, Init%OutData_SrvD(r), ErrStat2, ErrMsg2 )
             if (Failed()) return
+            p_FAST%RotSrvD(r) = .true.
 
             IF (FlexTopo_Count(Module_IfW) > 0) THEN
                Init%InData_SrvD%SensorType = IfW%p%lidar%SensorType
@@ -2729,29 +2761,33 @@ CONTAINS
          !-------------------------------------------------------------------------
          case (Module_ADsk)
 
+            ! AeroDisk is handled by instance number so that several instances can be allowed later; for now there is one
             Init%InData_ADsk%InputFile = FlexInst(iInst)%File
             Init%InData_ADsk%RootName = p_FAST%OutFileRoot
-            Init%InData_ADsk%MirrorRotor = p_FAST%MirrorRotor(1)
 
-            ! Hub pose and rotor radius from the instance that drives the hub
-            call FlexTopo_ConnSrc('ADSK1.HUB', Src, Found)
+            ! AeroDisk acts on the hub of an ElastoDyn instance: hub pose, rotor radius and mirror flag come from it
+            call FlexTopo_ConnSrc('ADSK'//TRIM(Num2LStr(FlexInst(iInst)%Ins))//'.HUB', Src, Found)
             if (.not. Found) then
                call SetErrStat(ErrID_Fatal, 'AeroDisk instance "'//TRIM(FlexInst(iInst)%Name)//'" has no connection into its Hub port', &
                                ErrStat, ErrMsg, RoutineName)
                call Cleanup(); return
             end if
+            call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+            if (TRIM(Abbr) /= 'ED' .or. TRIM(PortName) /= 'HUB') then
+               call SetErrStat(ErrID_Fatal, 'The Hub port of AeroDisk instance "'//TRIM(FlexInst(iInst)%Name)//'" must be connected to the '// &
+                               'Hub port of an ElastoDyn instance', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
+            if (ED%p(Ins)%BD4Blades) then
+               call SetErrStat(ErrID_Fatal, 'AeroDisk instance "'//TRIM(FlexInst(iInst)%Name)//'" cannot be used on an ElastoDyn instance '// &
+                               'whose blades are BeamDyn instances', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
             call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
             Init%InData_ADsk%HubPosition = Mesh%Position(:,1)
             Init%InData_ADsk%HubOrientation = Mesh%RefOrientation(:,:,1)
-            call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
-            if (TRIM(Abbr) == 'SED') then
-               Init%InData_ADsk%RotorRad = Init%OutData_SED%HubRad + Init%OutData_SED%BladeLength
-            else if (TRIM(Abbr) == 'ED') then
-               Init%InData_ADsk%RotorRad = Init%OutData_ED(Ins)%HubRad + Init%OutData_ED(Ins)%BladeLength
-            else
-               call SetErrStat(ErrID_Fatal, 'AeroDisk must be connected to an ElastoDyn or Simplified-ElastoDyn hub', ErrStat, ErrMsg, RoutineName)
-               call Cleanup(); return
-            end if
+            Init%InData_ADsk%RotorRad = Init%OutData_ED(Ins)%HubRad + Init%OutData_ED(Ins)%BladeLength
+            Init%InData_ADsk%MirrorRotor = p_FAST%MirrorRotor(Ins)
 
             Init%InData_ADsk%defAirDens = p_FAST%AirDens
             Init%InData_ADsk%Linearize = p_FAST%Linearize
@@ -2764,7 +2800,7 @@ CONTAINS
             if (Failed()) return
 
             call MV_AddModule(m_Glue%ModData, Module_ADsk, 'ADsk', 1, dt_module, p_FAST%DT, &
-                              Init%OutData_ADsk%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=1)
+                              Init%OutData_ADsk%Vars, p_FAST%Linearize, ErrStat2, ErrMsg2, iRotor=Ins)   ! the rotor of the ElastoDyn instance it is on
             if (Failed()) return
 
             AirDens = Init%OutData_ADsk%AirDens
@@ -3953,18 +3989,26 @@ SUBROUTINE FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
    INTEGER(IntKi),           INTENT(INOUT)         :: ErrStat           !< Error status
    CHARACTER(*),             INTENT(INOUT)         :: ErrMsg            !< Error message
 
-   LOGICAL                                         :: HasRotor          ! The model has an ElastoDyn or Simplified-ElastoDyn instance
    CHARACTER(*), PARAMETER                         :: RoutineName='FlexTopo_ValidateModules'
 
-   HasRotor = FlexTopo_Count(Module_ED) + FlexTopo_Count(Module_SED) > 0
-
-   ! Module types that the free-form format does not support
+   ! Module types and features that the free-form format does not support
    if (FlexTopo_Count(Module_FEAM) > 0) call SetErrStat(ErrID_Fatal, 'FEAMooring is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
    if (FlexTopo_Count(Module_Orca) > 0) call SetErrStat(ErrID_Fatal, 'OrcaFlex is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_SED)  > 0) call SetErrStat(ErrID_Fatal, 'Simplified-ElastoDyn is not supported by the free-form input format; use the Standard format.', ErrStat, ErrMsg, RoutineName)
+   if (p%CompAeroMaps)                  call SetErrStat(ErrID_Fatal, 'Aero maps are not supported by the free-form input format; use the Standard format.', ErrStat, ErrMsg, RoutineName)
+   if (p%FarmIntegration)               call SetErrStat(ErrID_Fatal, 'The free-form input format cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName)
+   if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
+                                        call SetErrStat(ErrID_Fatal, 'The old VTK format is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
 
    ! A model needs a structural module that defines its own motion
-   if (.not. HasRotor .and. FlexTopo_Count(Module_RD) == 0) &
-      call SetErrStat(ErrID_Fatal, 'The module table needs at least one ElastoDyn, Simplified-ElastoDyn or RigidDyn instance.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_ED) == 0 .and. FlexTopo_Count(Module_RD) == 0) &
+      call SetErrStat(ErrID_Fatal, 'The module table needs at least one ElastoDyn or RigidDyn instance.', ErrStat, ErrMsg, RoutineName)
+
+   ! One module type of each class; several instances of that type can be used where the module allows it
+   if (FlexTopo_Count(Module_SD)   > 0 .and. FlexTopo_Count(Module_ExtPtfm) > 0) call SetErrStat(ErrID_Fatal, 'SubDyn and ExtPtfm cannot be used in the same model.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_MAP)  > 0 .and. FlexTopo_Count(Module_MD)      > 0) call SetErrStat(ErrID_Fatal, 'MAP and MoorDyn cannot be used in the same model.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_IceF) > 0 .and. FlexTopo_Count(Module_IceD)    > 0) call SetErrStat(ErrID_Fatal, 'IceFloe and IceDyn cannot be used in the same model.', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_AD)   > 0 .and. FlexTopo_Count(Module_ADsk)    > 0) call SetErrStat(ErrID_Fatal, 'AeroDyn and AeroDisk cannot be used in the same model.', ErrStat, ErrMsg, RoutineName)
 
    ! Modules that take data from another module at initialization
    if (FlexTopo_Count(Module_SeaSt) == 0) then
@@ -3975,21 +4019,16 @@ SUBROUTINE FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
    if (FlexTopo_Count(Module_SlD) > 0 .and. FlexTopo_Count(Module_SD) == 0) &
       call SetErrStat(ErrID_Fatal, 'SoilDyn needs a SubDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
 
-   ! Features that use the rotor of an ElastoDyn or Simplified-ElastoDyn instance
-   if (.not. HasRotor) then
-      if (p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'An MHK turbine (MHK /= 0) needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
-      if (p%CalcSteady)      call SetErrStat(ErrID_Fatal, 'CalcSteady needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
-      if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
-                             call SetErrStat(ErrID_Fatal, 'The old VTK format needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+   ! Features that use the rotor of an ElastoDyn instance
+   if (FlexTopo_Count(Module_ED) == 0) then
+      if (p%MHK /= MHK_None)               call SetErrStat(ErrID_Fatal, 'An MHK turbine (MHK /= 0) needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (p%CalcSteady)                    call SetErrStat(ErrID_Fatal, 'CalcSteady needs an ElastoDyn instance in the module table.', ErrStat, ErrMsg, RoutineName)
+      if (FlexTopo_Count(Module_ADsk) > 0) call SetErrStat(ErrID_Fatal, 'AeroDisk needs an ElastoDyn instance in the module table: it acts on the hub of one.', ErrStat, ErrMsg, RoutineName)
    end if
 
    ! Limits of single modules
-   if (FlexTopo_Count(Module_SED)  > 0 .and. p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'Simplified-ElastoDyn cannot be used with an MHK turbine (MHK /= 0).', ErrStat, ErrMsg, RoutineName)
+   if (FlexTopo_Count(Module_ADsk) > 1)                         call SetErrStat(ErrID_Fatal, 'For now a model can have one AeroDisk instance.', ErrStat, ErrMsg, RoutineName)
    if (FlexTopo_Count(Module_ADsk) > 0 .and. p%MHK /= MHK_None) call SetErrStat(ErrID_Fatal, 'AeroDisk cannot be used with an MHK turbine (MHK /= 0).', ErrStat, ErrMsg, RoutineName)
-   if (FlexTopo_Count(Module_ADsk) > 0 .and. p%NRotors > 1)     call SetErrStat(ErrID_Fatal, 'AeroDisk cannot be used with more than one ElastoDyn instance.', ErrStat, ErrMsg, RoutineName)
-
-   ! FAST.Farm reads the hub and rotor-disk quantities of the Standard wind-turbine topology
-   if (p%FarmIntegration) call SetErrStat(ErrID_Fatal, 'The free-form input format cannot be used with FAST.Farm.', ErrStat, ErrMsg, RoutineName)
 
 END SUBROUTINE FlexTopo_ValidateModules
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -4057,7 +4096,7 @@ SUBROUTINE FAST_InitOutput( p_FAST, y_FAST, Init, ErrStat, ErrMsg )
    END IF
 
    IF ( p_FAST%CompServo == Module_SrvD ) THEN
-      y_FAST%Module_Ver( Module_SrvD ) = Init%OutData_SrvD(1)%Ver
+      y_FAST%Module_Ver( Module_SrvD ) = Init%OutData_SrvD(FAST_FirstSrvDRotor(p_FAST))%Ver
       y_FAST%FileDescLines(2)  = TRIM(y_FAST%FileDescLines(2) ) //'; '//TRIM(GetNVD(y_FAST%Module_Ver( Module_SrvD )))
    END IF
 
@@ -6912,7 +6951,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
 
    ! Get initial ServoDyn and IfW/Lidar inputs from Simulink
    IF (Turbine%p_FAST%CompServo == Module_SrvD) then
-      CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,1))
+      CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,FAST_FirstSrvDRotor(Turbine%p_FAST)))
    end if
 
    ! Perform initial solve
@@ -7283,6 +7322,7 @@ SUBROUTINE FAST_Prework_T(t_initial, n_t_global, Turbine, ErrStat, ErrMsg )
    ! the previous step before we extrapolate these inputs:
    if (Turbine%p_FAST%CompServo == Module_SrvD) then
       do i = 1, Turbine%p_FAST%NRotors
+         if (.not. Turbine%p_FAST%RotSrvD(i)) cycle   ! this rotor has no ServoDyn instance
          call SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,i))
       end do
    end if
@@ -10240,6 +10280,21 @@ SUBROUTINE SrvD_SetExternalInputs(p_FAST, m_FAST, u_SrvD)
    ! This is a placeholder for where StC controls would be passed if they are enabled from Simulink
 
 END SUBROUTINE SrvD_SetExternalInputs
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Number of the first rotor that has a ServoDyn instance (0: none). In the Standard format every rotor has one when ServoDyn
+!! is used; in the free-form format a controller can be on some of the rotors only.
+INTEGER(IntKi) FUNCTION FAST_FirstSrvDRotor(p_FAST) RESULT(iRot)
+   TYPE(FAST_ParameterType),  INTENT(IN)     :: p_FAST       !< Glue-code simulation parameters
+   INTEGER(IntKi)                            :: i
+   iRot = 0
+   if (.not. allocated(p_FAST%RotSrvD)) return
+   do i = 1, size(p_FAST%RotSrvD)
+      if (p_FAST%RotSrvD(i)) then
+         iRot = i
+         return
+      end if
+   end do
+END FUNCTION FAST_FirstSrvDRotor
 
 !----------------------------------------------------------------------------------------------------------------------------------
 END MODULE FAST_Subs

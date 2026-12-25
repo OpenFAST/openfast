@@ -469,7 +469,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
          do i = 1, Turbine%ED%p(Mods(iModDst)%Ins)%NumBl
             call MapCustom(MappingsTmp, Custom_ED_Blade_Damping, Mods(iModDst), Mods(iModDst), &
                            i=i, DstDL=DatLoc(ED_u_BladePtLoads, i) ,&
-                           Active=Turbine%p_FAST%CalcSteady .and. (Turbine%p_FAST%CompElast == Module_ED))
+                           Active=Turbine%p_FAST%CalcSteady .and. (.not. Turbine%ED%p(Mods(iModDst)%Ins)%BD4Blades))
          end do
 
          ! If FAST.Farm integration enabled and substructure is not modeled with SubDyn
@@ -490,7 +490,7 @@ subroutine FAST_InitMappings(Mappings, Mods, Turbine, ErrStat, ErrMsg)
 
          call MapCustom(MappingsTmp, Custom_BD_Blade_Damping, Mods(iModDst), Mods(iModDst), &
                         DstDL=DatLoc(BD_u_PointLoad), &
-                        Active=Turbine%p_FAST%CalcSteady)
+                        Active=Turbine%p_FAST%CalcSteady .and. (Mods(iModDst)%iRotor > 0))   ! a blade of a rotor
 
       case (Module_SD)
 
@@ -2810,8 +2810,8 @@ subroutine InitMappings_ED(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
    ! Flag is true of CompAero == Module_AD
    CompAeroAD = Turbine%p_FAST%CompAero == Module_AD
 
-   ! Flag is true of CompElast == Module_ED
-   CompElastED = Turbine%p_FAST%CompElast == Module_ED
+   ! Flag is true if the blades of this ElastoDyn instance are modelled by ElastoDyn (not by BeamDyn)
+   CompElastED = .not. Turbine%ED%p(DstMod%Ins)%BD4Blades
 
    ! Flag is true of CompSub == Module_SD
    CompSubSD = Turbine%p_FAST%CompSub == Module_SD
@@ -4187,13 +4187,13 @@ subroutine InitMappings_SrvD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                             ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
       end do
 
-      ! Blade Structural Controller (if ElastoDyn blades)
+      ! Blade Structural Controller (if this ElastoDyn instance models its blades)
       do j = 1, Turbine%SrvD%p(DstMod%Ins)%NumBStC
          do i = 1, Turbine%ED%p(SrcMod%Ins)%NumBl
             call MapMotionMesh(Turbine, Mappings, SrcMod=SrcMod, DstMod=DstMod, &
                                SrcDL=DatLoc(ED_y_BladeLn2Mesh, i), &             ! ED%y%BladeLn2Mesh(i)
                                DstDL=DatLoc(SrvD_u_BStCMotionMesh, i, j), &      ! SrvD%u%BStCMotionMesh(i, j)
-                               Active=(Turbine%p_FAST%CompElast == Module_ED), &
+                               Active=(.not. Turbine%ED%p(SrcMod%Ins)%BD4Blades), &
                                ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
          end do
       end do
@@ -5593,8 +5593,8 @@ subroutine Custom_InputSolve(Mapping, ModSrc, ModDst, iInput, T, ErrStat, ErrMsg
       RotDir = 1.0_ReKi
       if (T%p_FAST%MirrorRotor(ModSrc%iRotor)) RotDir = -1.0_ReKi
 
-      ! Blade root moment if not using BeamDyn
-      if (T%p_FAST%CompElast /= Module_BD) then
+      ! Blade root moment if this ElastoDyn instance models its blades (BeamDyn blades send theirs)
+      if (.not. T%ED%p(ModSrc%Ins)%BD4Blades) then
          T%SrvD%Input(iInput,ModDst%Ins)%RootMxc = RotDir*T%ED%y(ModSrc%Ins)%RootMxc ! fixed-size arrays: always size 3
          T%SrvD%Input(iInput,ModDst%Ins)%RootMyc = T%ED%y(ModSrc%Ins)%RootMyc ! fixed-size arrays: always size 3
       end if

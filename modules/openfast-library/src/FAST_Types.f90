@@ -141,6 +141,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: numIceLegs = 0_IntKi      !< number of suport-structure legs in contact with ice (IceDyn coupling) [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: RotNumBld      !< number of blades in each rotor [-]
     LOGICAL , DIMENSION(:), ALLOCATABLE  :: MirrorRotor      !< Array of flags indicating if rotor rotation should be mirrored (true=mirror) [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: RotSrvD      !< Array of flags indicating if a rotor has a ServoDyn instance [-]
     INTEGER(IntKi)  :: NumBD = 0_IntKi      !< number of BeamDyn instances [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BDRotMap      !< array mapping BeamDyn instance to rotor number [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BDBldMap      !< array mapping BeamDyn instance to blade number [-]
@@ -1155,6 +1156,18 @@ subroutine FAST_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstParamData%MirrorRotor = SrcParamData%MirrorRotor
    end if
+   if (allocated(SrcParamData%RotSrvD)) then
+      LB(1:1) = lbound(SrcParamData%RotSrvD)
+      UB(1:1) = ubound(SrcParamData%RotSrvD)
+      if (.not. allocated(DstParamData%RotSrvD)) then
+         allocate(DstParamData%RotSrvD(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%RotSrvD.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%RotSrvD = SrcParamData%RotSrvD
+   end if
    DstParamData%NumBD = SrcParamData%NumBD
    if (allocated(SrcParamData%BDRotMap)) then
       LB(1:1) = lbound(SrcParamData%BDRotMap)
@@ -1367,6 +1380,9 @@ subroutine FAST_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%MirrorRotor)) then
       deallocate(ParamData%MirrorRotor)
    end if
+   if (allocated(ParamData%RotSrvD)) then
+      deallocate(ParamData%RotSrvD)
+   end if
    if (allocated(ParamData%BDRotMap)) then
       deallocate(ParamData%BDRotMap)
    end if
@@ -1409,6 +1425,7 @@ subroutine FAST_PackParam(RF, Indata)
    call RegPack(RF, InData%numIceLegs)
    call RegPackAlloc(RF, InData%RotNumBld)
    call RegPackAlloc(RF, InData%MirrorRotor)
+   call RegPackAlloc(RF, InData%RotSrvD)
    call RegPack(RF, InData%NumBD)
    call RegPackAlloc(RF, InData%BDRotMap)
    call RegPackAlloc(RF, InData%BDBldMap)
@@ -1534,6 +1551,7 @@ subroutine FAST_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%numIceLegs); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%RotNumBld); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%MirrorRotor); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%RotSrvD); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBD); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BDRotMap); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BDBldMap); if (RegCheckErr(RF, RoutineName)) return
