@@ -556,7 +556,12 @@ rotors, the tower mesh of AeroDyn and the structural-control meshes of
 ServoDyn also carry the rotor number (``_R<r>``), and with several MoorDyn
 ports each port has its own fairlead mesh (``_Port<k>``).  In the basic meshes
 (``VTK_type = 2``), the blades of a rotor are shown by AeroDyn if an AeroDyn
-rotor is on its hub, and by ElastoDyn or BeamDyn otherwise.
+rotor is on its hub, and by ElastoDyn or BeamDyn otherwise.  With all meshes
+(``VTK_type = 3``), the tower, hub, nacelle, tail-fin, platform and blade-root
+meshes of ElastoDyn are written for every ElastoDyn instance.  The
+``Standard`` format writes them only when the blades are modeled by
+ElastoDyn, so a free-form model with BeamDyn blades writes more files than
+the same model in the ``Standard`` format.
 
 **HydroDyn instances** share the one SeaState instance and do not interact
 hydrodynamically.  The intended use is separate structures that are far enough

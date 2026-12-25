@@ -7984,11 +7984,22 @@ SUBROUTINE WrVTK_AllMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD
    CHARACTER(ErrMsgLen)                    :: ErrMSg2
    CHARACTER(*), PARAMETER                 :: RoutineName = 'WrVTK_AllMeshes'
    CHARACTER(10)                           :: Suffix, HDTag
+   LOGICAL                                 :: WrEDMeshes          ! true if the tower, hub, nacelle, tail-fin and platform meshes of ElastoDyn are written
 
    ! I'm first going to just put all of the meshes that get mapped together, then decide if we're going to print/plot them all
 
    !  ElastoDyn
-   if (p_FAST%CompElast == Module_ED .and. allocated(ED%Input) .and. allocated(ED%y)) then   ! not allocated if this is written after an error in the input files
+   ! Standard input format: these meshes are written only when the blades are in ElastoDyn, as before. Free-form input
+   ! format: they are written for every ElastoDyn instance, whatever models its blades and whatever else is in the model
+   ! (the model-wide CompElast names BeamDyn as soon as the model has a BeamDyn instance, a mast included).
+   WrEDMeshes = .false.
+   select case (p_FAST%InputFormat)
+   case (InputFormat_Standard)
+      WrEDMeshes = p_FAST%CompElast == Module_ED
+   case (InputFormat_FreeForm)
+      WrEDMeshes = .true.
+   end select
+   if (WrEDMeshes .and. allocated(ED%Input) .and. allocated(ED%y)) then   ! not allocated if this is written after an error in the input files
       
       ! %BladePtLoads used only when not BD (see below)
       do iRot = 1, p_FAST%NRotors
