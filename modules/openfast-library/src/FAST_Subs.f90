@@ -2202,6 +2202,16 @@ CONTAINS
                                      'named BladeRoot, one for each of its blades', '', ErrStat2, ErrMsg2, Quiet=.true.)
             if (Failed()) return
             if (ED%p(r)%BD4Blades) then
+               ! The blades of an ElastoDyn instance are all BeamDyn instances or all in ElastoDyn: with BeamDyn on one
+               ! blade root, ElastoDyn models none of the blades, so every blade root must carry a BeamDyn instance
+               do b = 1, Init%OutData_ED(r)%NumBl
+                  if (.not. FlexTopo_HasConn(p_FAST, 'ED'//TRIM(Num2LStr(r))//'.BLADEROOT('//TRIM(Num2LStr(b))//')', 'BD')) then
+                     call SetErrStat(ErrID_Fatal, 'ElastoDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'" has a BeamDyn instance on some '// &
+                                     'of its blade roots but none on BladeRoot('//TRIM(Num2LStr(b))//'). The blades of an ElastoDyn instance '// &
+                                     'are either all BeamDyn instances or all modeled by ElastoDyn.', ErrStat, ErrMsg, RoutineName)
+                     call Cleanup(); return
+                  end if
+               end do
                call FlexTopo_CheckPorts(p_FAST, Module_ED, r, 'BLADE', 0, 'ElastoDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'"', &
                                         'named Blade, because its blades are modeled by BeamDyn instances', '', ErrStat2, ErrMsg2, Quiet=.true.)
             else

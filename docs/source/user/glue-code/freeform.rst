@@ -752,6 +752,9 @@ module or a feature itself needs:
 - the model has at least one ElastoDyn or RigidDyn instance;
 - HydroDyn, IceFloe and IceDyn need SeaState, and SoilDyn needs SubDyn;
 - MHK models, ``CalcSteady`` and AeroDisk need an ElastoDyn instance;
+- the blades of an ElastoDyn instance are either all BeamDyn instances or all
+  modeled by ElastoDyn: with a BeamDyn instance on one ``BladeRoot(k)`` port,
+  every blade root of that instance must carry one;
 - a model uses one module type of each of these pairs, with as many instances
   of it as the type allows: SubDyn or ExtPtfm, MoorDyn or MAP, IceDyn or
   IceFloe, AeroDyn or AeroDisk;
