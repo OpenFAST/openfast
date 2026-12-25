@@ -113,8 +113,9 @@ then one row per module instance:
    * - Column
      - Meaning
    * - ``Name``
-     - Name of the instance, chosen by the user and unique in the table (upper
-       and lower case are not distinguished).  The connection table and the
+     - Name of the instance, chosen by the user, of at most 64 characters and
+       unique in the table (upper and lower case are not distinguished).  The
+       connection table and the
        ServoDyn options refer to instances by this name.
    * - ``Type``
      - Module type: ``ElastoDyn``, ``RigidDyn``, ``BeamDyn``, ``SubDyn``,
@@ -247,7 +248,8 @@ and is used with ``->``.
    * - ElastoDyn
      - ``BladeRoot(k)``
      - left
-     - Root of blade k
+     - Root of blade k.  It takes loads only when the blades of the instance
+       are BeamDyn instances; otherwise it is motion only
    * -
      - ``Blade(k)``
      - left
@@ -430,7 +432,7 @@ have no options.
 
 The options are checked when the file is read.  A word that is not an option
 of the row's module type is an error, and so is an ``at`` or ``rot`` that is
-not followed by three numbers.
+not followed by three numbers, each written out in full.
 
 .. _glue-code-freeform-signals:
 
