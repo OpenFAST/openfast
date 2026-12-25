@@ -117,6 +117,24 @@ typedef   ^   FAST_VTK_ModeShapeType   R8Ki     DampedFreq_Hz   {:}        -  - 
 typedef   ^   FAST_VTK_ModeShapeType   R8Ki     x_eig_magnitude {:}{:}{:}  -  -  "magnitude of eigenvector (dimension 1=state, dim 2= azimuth, dim 3 = mode)" -
 typedef   ^   FAST_VTK_ModeShapeType   R8Ki     x_eig_phase     {:}{:}{:}  -  -  "phase of eigenvector (dimension 1=state, dim 2= azimuth, dim 3 = mode)" -
 
+# ..... Free-form primary input file: rows of the module table and of the connection table ................................
+typedef	FAST	FAST_FlexInstType	CHARACTER(64)	Name	-	-	-	"Name of the module instance, given in the module table"	-
+typedef	^	FAST_FlexInstType	IntKi	ModID	-	0	-	"Module type (Module_xx)"	-
+typedef	^	FAST_FlexInstType	IntKi	Ins	-	0	-	"Instance number within the module type; a ServoDyn row has the number of the ElastoDyn instance it names"	-
+typedef	^	FAST_FlexInstType	IntKi	InsSD	-	0	-	"ServoDyn row: number of the SubDyn instance it names (0: none)"	-
+typedef	^	FAST_FlexInstType	IntKi	InsMD	-	0	-	"ServoDyn row: number of the MoorDyn instance it names (0: none)"	-
+typedef	^	FAST_FlexInstType	CHARACTER(1024)	File	-	-	-	"Input file of the module instance"	-
+typedef	^	FAST_FlexInstType	IntKi	nOpt	-	0	-	"Number of option words"	-
+typedef	^	FAST_FlexInstType	CHARACTER(128)	Opt	{12}	-	-	"Option words"	-
+typedef	^	FAST_FlexConnType	IntKi	SrcInst	-	0	-	"Left port: row of the module table"	-
+typedef	^	FAST_FlexConnType	CHARACTER(32)	SrcPort	-	-	-	"Left port: port name in upper case"	-
+typedef	^	FAST_FlexConnType	IntKi	SrcIdx	-	0	-	"Left port: port number (0 for a port that is not numbered)"	-
+typedef	^	FAST_FlexConnType	IntKi	DstInst	-	0	-	"Right port: row of the module table"	-
+typedef	^	FAST_FlexConnType	CHARACTER(32)	DstPort	-	-	-	"Right port: port name in upper case"	-
+typedef	^	FAST_FlexConnType	IntKi	DstIdx	-	0	-	"Right port: port number (0 for a port that is not numbered)"	-
+typedef	^	FAST_FlexConnType	CHARACTER(128)	Src	-	-	-	"Left port as text: module abbreviation, instance number, port name and port number"	-
+typedef	^	FAST_FlexConnType	CHARACTER(128)	Dst	-	-	-	"Right port as text: module abbreviation, instance number, port name and port number"	-
+typedef	^	FAST_FlexConnType	CHARACTER(8)	Kind	-	-	-	"What the connection transfers: BOTH (motion and loads), MOTION or LOAD"	-
 # ..... FAST_ParameterType data .......................................................................................................
 # Misc data for coupling:
 typedef	FAST	FAST_ParameterType	DbKi	DT	-	-	-	"Integration time step [global time]"	s
@@ -238,6 +256,8 @@ typedef  ^  FAST_ParameterType  IntKi    LinInterpOrder     -  -  -  "Interpolat
 # Parameters for steady-state calculations:
 typedef	^	FAST_ParameterType	LOGICAL	CompAeroMaps	-	-	-	"Flag to determine if we are calculating aero maps"	-
 typedef	^	FAST_ParameterType	IntKi	InputFormat	-	1	-	"Format of the primary input file (switch) {1=Standard: module switches and input files; 2=FreeForm: module and connection tables}; kept here so that it is known after a restart"	-
+typedef	^	FAST_ParameterType	FAST_FlexInstType	FlexInst	{:}	-	-	"Free-form input format: module table of the primary input file, in the order of its rows"	-
+typedef	^	FAST_ParameterType	FAST_FlexConnType	FlexConn	{:}	-	-	"Free-form input format: connection table of the primary input file, in the order of its rows"	-
 typedef	^	FAST_ParameterType	IntKi	N_UJac	-	-	-	"Number of iterations between re-calculating Jacobian"	"(-)"
 typedef	^	FAST_ParameterType	IntKi	NumBl_Lin	-	-	-	"number of blades in the jacobian"	-
 typedef	^	FAST_ParameterType	R8Ki	tolerSquared	-	-	-	"Convergence tolerance for nonlinear solve residual equation [>0] squared"	"(-)"
@@ -551,6 +571,7 @@ typedef	^	FAST_MiscVarType	ReKi	UsrTime1	-	-	-	"User CPU time for simulation ini
 typedef	^	FAST_MiscVarType	ReKi	UsrTime2	-	-	-	"User CPU time for simulation (without initialization)"	(s)
 typedef	^	FAST_MiscVarType	INTEGER	StrtTime	{8}	-	-	"Start time of simulation (including initialization)"
 typedef	^	FAST_MiscVarType	INTEGER	SimStrtTime	{8}	-	-	"Start time of simulation (after initialization)"
+typedef	^	FAST_MiscVarType	LOGICAL	FlexSuppressMesh	-	.false.	-	"Free-form input format, while the mappings are created: true while the rule-based routines run for a pair of modules that the connection table wires, so that they create no mesh mapping"	-
 #typedef	^	FAST_MiscVarType	IntKi	n_t_global	-	-	-	"simulation time step, loop counter for global (FAST) simulation"	(s)
 typedef	^	FAST_MiscVarType	FAST_ExternInputType	ExternInput	-	-	-	"external input values"	-
 typedef	^	FAST_MiscVarType	FAST_MiscLinType	Lin	-	-	-	"misc data for linearization analysis"	-

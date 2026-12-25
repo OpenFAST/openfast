@@ -130,6 +130,31 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:,:,:), ALLOCATABLE  :: x_eig_phase      !< phase of eigenvector (dimension 1=state, dim 2= azimuth, dim 3 = mode) [-]
   END TYPE FAST_VTK_ModeShapeType
 ! =======================
+! =========  FAST_FlexInstType  =======
+  TYPE, PUBLIC :: FAST_FlexInstType
+    CHARACTER(64)  :: Name      !< Name of the module instance, given in the module table [-]
+    INTEGER(IntKi)  :: ModID = 0      !< Module type (Module_xx) [-]
+    INTEGER(IntKi)  :: Ins = 0      !< Instance number within the module type; a ServoDyn row has the number of the ElastoDyn instance it names [-]
+    INTEGER(IntKi)  :: InsSD = 0      !< ServoDyn row: number of the SubDyn instance it names (0: none) [-]
+    INTEGER(IntKi)  :: InsMD = 0      !< ServoDyn row: number of the MoorDyn instance it names (0: none) [-]
+    CHARACTER(1024)  :: File      !< Input file of the module instance [-]
+    INTEGER(IntKi)  :: nOpt = 0      !< Number of option words [-]
+    CHARACTER(128) , DIMENSION(1:12)  :: Opt      !< Option words [-]
+  END TYPE FAST_FlexInstType
+! =======================
+! =========  FAST_FlexConnType  =======
+  TYPE, PUBLIC :: FAST_FlexConnType
+    INTEGER(IntKi)  :: SrcInst = 0      !< Left port: row of the module table [-]
+    CHARACTER(32)  :: SrcPort      !< Left port: port name in upper case [-]
+    INTEGER(IntKi)  :: SrcIdx = 0      !< Left port: port number (0 for a port that is not numbered) [-]
+    INTEGER(IntKi)  :: DstInst = 0      !< Right port: row of the module table [-]
+    CHARACTER(32)  :: DstPort      !< Right port: port name in upper case [-]
+    INTEGER(IntKi)  :: DstIdx = 0      !< Right port: port number (0 for a port that is not numbered) [-]
+    CHARACTER(128)  :: Src      !< Left port as text: module abbreviation, instance number, port name and port number [-]
+    CHARACTER(128)  :: Dst      !< Right port as text: module abbreviation, instance number, port name and port number [-]
+    CHARACTER(8)  :: Kind      !< What the connection transfers: BOTH (motion and loads), MOTION or LOAD [-]
+  END TYPE FAST_FlexConnType
+! =======================
 ! =========  FAST_ParameterType  =======
   TYPE, PUBLIC :: FAST_ParameterType
     REAL(DbKi)  :: DT = 0.0_R8Ki      !< Integration time step [global time] [s]
@@ -237,6 +262,8 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: LinInterpOrder = 0_IntKi      !< Interpolation order for CalcSteady solution [-]
     LOGICAL  :: CompAeroMaps = .false.      !< Flag to determine if we are calculating aero maps [-]
     INTEGER(IntKi)  :: InputFormat = 1      !< Format of the primary input file (switch) {1=Standard: module switches and input files; 2=FreeForm: module and connection tables}; kept here so that it is known after a restart [-]
+    TYPE(FAST_FlexInstType) , DIMENSION(:), ALLOCATABLE  :: FlexInst      !< Free-form input format: module table of the primary input file, in the order of its rows [-]
+    TYPE(FAST_FlexConnType) , DIMENSION(:), ALLOCATABLE  :: FlexConn      !< Free-form input format: connection table of the primary input file, in the order of its rows [-]
     INTEGER(IntKi)  :: N_UJac = 0_IntKi      !< Number of iterations between re-calculating Jacobian [(-)]
     INTEGER(IntKi)  :: NumBl_Lin = 0_IntKi      !< number of blades in the jacobian [-]
     REAL(R8Ki)  :: tolerSquared = 0.0_R8Ki      !< Convergence tolerance for nonlinear solve residual equation [>0] squared [(-)]
@@ -591,6 +618,7 @@ IMPLICIT NONE
     REAL(ReKi)  :: UsrTime2 = 0.0_ReKi      !< User CPU time for simulation (without initialization) [(s)]
     INTEGER(IntKi) , DIMENSION(1:8)  :: StrtTime = 0_IntKi      !< Start time of simulation (including initialization) [-]
     INTEGER(IntKi) , DIMENSION(1:8)  :: SimStrtTime = 0_IntKi      !< Start time of simulation (after initialization) [-]
+    LOGICAL  :: FlexSuppressMesh = .false.      !< Free-form input format, while the mappings are created: true while the rule-based routines run for a pair of modules that the connection table wires, so that they create no mesh mapping [-]
     TYPE(FAST_ExternInputType)  :: ExternInput      !< external input values [-]
     TYPE(FAST_MiscLinType)  :: Lin      !< misc data for linearization analysis [-]
   END TYPE FAST_MiscVarType
@@ -1113,12 +1141,134 @@ subroutine FAST_UnPackVTK_ModeShapeType(RF, OutData)
    call RegUnpackAlloc(RF, OutData%x_eig_phase); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
+subroutine FAST_CopyFlexInstType(SrcFlexInstTypeData, DstFlexInstTypeData, CtrlCode, ErrStat, ErrMsg)
+   type(FAST_FlexInstType), intent(in) :: SrcFlexInstTypeData
+   type(FAST_FlexInstType), intent(inout) :: DstFlexInstTypeData
+   integer(IntKi),  intent(in   ) :: CtrlCode
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   character(*), parameter        :: RoutineName = 'FAST_CopyFlexInstType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+   DstFlexInstTypeData%Name = SrcFlexInstTypeData%Name
+   DstFlexInstTypeData%ModID = SrcFlexInstTypeData%ModID
+   DstFlexInstTypeData%Ins = SrcFlexInstTypeData%Ins
+   DstFlexInstTypeData%InsSD = SrcFlexInstTypeData%InsSD
+   DstFlexInstTypeData%InsMD = SrcFlexInstTypeData%InsMD
+   DstFlexInstTypeData%File = SrcFlexInstTypeData%File
+   DstFlexInstTypeData%nOpt = SrcFlexInstTypeData%nOpt
+   DstFlexInstTypeData%Opt = SrcFlexInstTypeData%Opt
+end subroutine
+
+subroutine FAST_DestroyFlexInstType(FlexInstTypeData, ErrStat, ErrMsg)
+   type(FAST_FlexInstType), intent(inout) :: FlexInstTypeData
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   character(*), parameter        :: RoutineName = 'FAST_DestroyFlexInstType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+end subroutine
+
+subroutine FAST_PackFlexInstType(RF, Indata)
+   type(RegFile), intent(inout) :: RF
+   type(FAST_FlexInstType), intent(in) :: InData
+   character(*), parameter         :: RoutineName = 'FAST_PackFlexInstType'
+   if (RF%ErrStat >= AbortErrLev) return
+   call RegPack(RF, InData%Name)
+   call RegPack(RF, InData%ModID)
+   call RegPack(RF, InData%Ins)
+   call RegPack(RF, InData%InsSD)
+   call RegPack(RF, InData%InsMD)
+   call RegPack(RF, InData%File)
+   call RegPack(RF, InData%nOpt)
+   call RegPack(RF, InData%Opt)
+   if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
+subroutine FAST_UnPackFlexInstType(RF, OutData)
+   type(RegFile), intent(inout)    :: RF
+   type(FAST_FlexInstType), intent(inout) :: OutData
+   character(*), parameter            :: RoutineName = 'FAST_UnPackFlexInstType'
+   if (RF%ErrStat /= ErrID_None) return
+   call RegUnpack(RF, OutData%Name); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ModID); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Ins); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%InsSD); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%InsMD); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%File); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%nOpt); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Opt); if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
+subroutine FAST_CopyFlexConnType(SrcFlexConnTypeData, DstFlexConnTypeData, CtrlCode, ErrStat, ErrMsg)
+   type(FAST_FlexConnType), intent(in) :: SrcFlexConnTypeData
+   type(FAST_FlexConnType), intent(inout) :: DstFlexConnTypeData
+   integer(IntKi),  intent(in   ) :: CtrlCode
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   character(*), parameter        :: RoutineName = 'FAST_CopyFlexConnType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+   DstFlexConnTypeData%SrcInst = SrcFlexConnTypeData%SrcInst
+   DstFlexConnTypeData%SrcPort = SrcFlexConnTypeData%SrcPort
+   DstFlexConnTypeData%SrcIdx = SrcFlexConnTypeData%SrcIdx
+   DstFlexConnTypeData%DstInst = SrcFlexConnTypeData%DstInst
+   DstFlexConnTypeData%DstPort = SrcFlexConnTypeData%DstPort
+   DstFlexConnTypeData%DstIdx = SrcFlexConnTypeData%DstIdx
+   DstFlexConnTypeData%Src = SrcFlexConnTypeData%Src
+   DstFlexConnTypeData%Dst = SrcFlexConnTypeData%Dst
+   DstFlexConnTypeData%Kind = SrcFlexConnTypeData%Kind
+end subroutine
+
+subroutine FAST_DestroyFlexConnType(FlexConnTypeData, ErrStat, ErrMsg)
+   type(FAST_FlexConnType), intent(inout) :: FlexConnTypeData
+   integer(IntKi),  intent(  out) :: ErrStat
+   character(*),    intent(  out) :: ErrMsg
+   character(*), parameter        :: RoutineName = 'FAST_DestroyFlexConnType'
+   ErrStat = ErrID_None
+   ErrMsg  = ''
+end subroutine
+
+subroutine FAST_PackFlexConnType(RF, Indata)
+   type(RegFile), intent(inout) :: RF
+   type(FAST_FlexConnType), intent(in) :: InData
+   character(*), parameter         :: RoutineName = 'FAST_PackFlexConnType'
+   if (RF%ErrStat >= AbortErrLev) return
+   call RegPack(RF, InData%SrcInst)
+   call RegPack(RF, InData%SrcPort)
+   call RegPack(RF, InData%SrcIdx)
+   call RegPack(RF, InData%DstInst)
+   call RegPack(RF, InData%DstPort)
+   call RegPack(RF, InData%DstIdx)
+   call RegPack(RF, InData%Src)
+   call RegPack(RF, InData%Dst)
+   call RegPack(RF, InData%Kind)
+   if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
+subroutine FAST_UnPackFlexConnType(RF, OutData)
+   type(RegFile), intent(inout)    :: RF
+   type(FAST_FlexConnType), intent(inout) :: OutData
+   character(*), parameter            :: RoutineName = 'FAST_UnPackFlexConnType'
+   if (RF%ErrStat /= ErrID_None) return
+   call RegUnpack(RF, OutData%SrcInst); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%SrcPort); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%SrcIdx); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%DstInst); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%DstPort); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%DstIdx); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Src); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Dst); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Kind); if (RegCheckErr(RF, RoutineName)) return
+end subroutine
+
 subroutine FAST_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    type(FAST_ParameterType), intent(in) :: SrcParamData
    type(FAST_ParameterType), intent(inout) :: DstParamData
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
@@ -1320,6 +1470,38 @@ subroutine FAST_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%LinInterpOrder = SrcParamData%LinInterpOrder
    DstParamData%CompAeroMaps = SrcParamData%CompAeroMaps
    DstParamData%InputFormat = SrcParamData%InputFormat
+   if (allocated(SrcParamData%FlexInst)) then
+      LB(1:1) = lbound(SrcParamData%FlexInst)
+      UB(1:1) = ubound(SrcParamData%FlexInst)
+      if (.not. allocated(DstParamData%FlexInst)) then
+         allocate(DstParamData%FlexInst(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%FlexInst.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call FAST_CopyFlexInstType(SrcParamData%FlexInst(i1), DstParamData%FlexInst(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
+   if (allocated(SrcParamData%FlexConn)) then
+      LB(1:1) = lbound(SrcParamData%FlexConn)
+      UB(1:1) = ubound(SrcParamData%FlexConn)
+      if (.not. allocated(DstParamData%FlexConn)) then
+         allocate(DstParamData%FlexConn(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%FlexConn.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call FAST_CopyFlexConnType(SrcParamData%FlexConn(i1), DstParamData%FlexConn(i1), CtrlCode, ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
    DstParamData%N_UJac = SrcParamData%N_UJac
    DstParamData%NumBl_Lin = SrcParamData%NumBl_Lin
    DstParamData%tolerSquared = SrcParamData%tolerSquared
@@ -1369,6 +1551,8 @@ subroutine FAST_DestroyParam(ParamData, ErrStat, ErrMsg)
    type(FAST_ParameterType), intent(inout) :: ParamData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'FAST_DestroyParam'
@@ -1400,6 +1584,24 @@ subroutine FAST_DestroyParam(ParamData, ErrStat, ErrMsg)
    end if
    call FAST_DestroyVTK_SurfaceType(ParamData%VTK_surface, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(ParamData%FlexInst)) then
+      LB(1:1) = lbound(ParamData%FlexInst)
+      UB(1:1) = ubound(ParamData%FlexInst)
+      do i1 = LB(1), UB(1)
+         call FAST_DestroyFlexInstType(ParamData%FlexInst(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ParamData%FlexInst)
+   end if
+   if (allocated(ParamData%FlexConn)) then
+      LB(1:1) = lbound(ParamData%FlexConn)
+      UB(1:1) = ubound(ParamData%FlexConn)
+      do i1 = LB(1), UB(1)
+         call FAST_DestroyFlexConnType(ParamData%FlexConn(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(ParamData%FlexConn)
+   end if
    if (allocated(ParamData%RotSpeed)) then
       deallocate(ParamData%RotSpeed)
    end if
@@ -1415,6 +1617,8 @@ subroutine FAST_PackParam(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(FAST_ParameterType), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'FAST_PackParam'
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%DT)
    call RegPack(RF, InData%n_TMax_m1)
@@ -1521,6 +1725,24 @@ subroutine FAST_PackParam(RF, Indata)
    call RegPack(RF, InData%LinInterpOrder)
    call RegPack(RF, InData%CompAeroMaps)
    call RegPack(RF, InData%InputFormat)
+   call RegPack(RF, allocated(InData%FlexInst))
+   if (allocated(InData%FlexInst)) then
+      call RegPackBounds(RF, 1, lbound(InData%FlexInst), ubound(InData%FlexInst))
+      LB(1:1) = lbound(InData%FlexInst)
+      UB(1:1) = ubound(InData%FlexInst)
+      do i1 = LB(1), UB(1)
+         call FAST_PackFlexInstType(RF, InData%FlexInst(i1)) 
+      end do
+   end if
+   call RegPack(RF, allocated(InData%FlexConn))
+   if (allocated(InData%FlexConn)) then
+      call RegPackBounds(RF, 1, lbound(InData%FlexConn), ubound(InData%FlexConn))
+      LB(1:1) = lbound(InData%FlexConn)
+      UB(1:1) = ubound(InData%FlexConn)
+      do i1 = LB(1), UB(1)
+         call FAST_PackFlexConnType(RF, InData%FlexConn(i1)) 
+      end do
+   end if
    call RegPack(RF, InData%N_UJac)
    call RegPack(RF, InData%NumBl_Lin)
    call RegPack(RF, InData%tolerSquared)
@@ -1538,6 +1760,7 @@ subroutine FAST_UnPackParam(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(FAST_ParameterType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'FAST_UnPackParam'
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
@@ -1647,6 +1870,32 @@ subroutine FAST_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%LinInterpOrder); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%CompAeroMaps); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%InputFormat); if (RegCheckErr(RF, RoutineName)) return
+   if (allocated(OutData%FlexInst)) deallocate(OutData%FlexInst)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%FlexInst(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%FlexInst.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call FAST_UnpackFlexInstType(RF, OutData%FlexInst(i1)) ! FlexInst 
+      end do
+   end if
+   if (allocated(OutData%FlexConn)) deallocate(OutData%FlexConn)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%FlexConn(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%FlexConn.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call FAST_UnpackFlexConnType(RF, OutData%FlexConn(i1)) ! FlexConn 
+      end do
+   end if
    call RegUnpack(RF, OutData%N_UJac); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumBl_Lin); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%tolerSquared); if (RegCheckErr(RF, RoutineName)) return
@@ -9778,6 +10027,7 @@ subroutine FAST_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    DstMiscData%UsrTime2 = SrcMiscData%UsrTime2
    DstMiscData%StrtTime = SrcMiscData%StrtTime
    DstMiscData%SimStrtTime = SrcMiscData%SimStrtTime
+   DstMiscData%FlexSuppressMesh = SrcMiscData%FlexSuppressMesh
    call FAST_CopyExternInputType(SrcMiscData%ExternInput, DstMiscData%ExternInput, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
@@ -9813,6 +10063,7 @@ subroutine FAST_PackMisc(RF, Indata)
    call RegPack(RF, InData%UsrTime2)
    call RegPack(RF, InData%StrtTime)
    call RegPack(RF, InData%SimStrtTime)
+   call RegPack(RF, InData%FlexSuppressMesh)
    call FAST_PackExternInputType(RF, InData%ExternInput) 
    call FAST_PackMiscLinType(RF, InData%Lin) 
    if (RegCheckErr(RF, RoutineName)) return
@@ -9830,6 +10081,7 @@ subroutine FAST_UnPackMisc(RF, OutData)
    call RegUnpack(RF, OutData%UsrTime2); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%StrtTime); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%SimStrtTime); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%FlexSuppressMesh); if (RegCheckErr(RF, RoutineName)) return
    call FAST_UnpackExternInputType(RF, OutData%ExternInput) ! ExternInput 
    call FAST_UnpackMiscLinType(RF, OutData%Lin) ! Lin 
 end subroutine
