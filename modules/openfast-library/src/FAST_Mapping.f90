@@ -1014,6 +1014,23 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       end do
    end do
 
+   ! The data of the extra modes are exchanged between an ExtPtfm and a HydroDyn instance that a row connects, so the
+   ! pairing must be one-to-one. This is a rule on the table: it does not depend on whether either module has such modes.
+   do i = 2, nConn
+      if (p%FlexInst(p%FlexConn(i)%SrcInst)%ModID /= Module_ExtPtfm .or. p%FlexInst(p%FlexConn(i)%DstInst)%ModID /= Module_HD) cycle
+      do j = 1, i - 1
+         if (p%FlexInst(p%FlexConn(j)%SrcInst)%ModID /= Module_ExtPtfm .or. p%FlexInst(p%FlexConn(j)%DstInst)%ModID /= Module_HD) cycle
+         if ((p%FlexConn(i)%SrcInst == p%FlexConn(j)%SrcInst) .neqv. (p%FlexConn(i)%DstInst == p%FlexConn(j)%DstInst)) then
+            call SetErrStat(ErrID_Fatal, 'Rows '//trim(Num2LStr(j))//' and '//trim(Num2LStr(i))//' of the connection table connect "'// &
+                            trim(p%FlexInst(p%FlexConn(j)%SrcInst)%Name)//'" to "'//trim(p%FlexInst(p%FlexConn(j)%DstInst)%Name)//'" and "'// &
+                            trim(p%FlexInst(p%FlexConn(i)%SrcInst)%Name)//'" to "'//trim(p%FlexInst(p%FlexConn(i)%DstInst)%Name)// &
+                            '"; an ExtPtfm instance is connected to one HydroDyn instance only, and a HydroDyn instance to one '// &
+                            'ExtPtfm instance only', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end do
+   end do
+
    call WrScr('')
    call WrScr(' Free-form input file: '//trim(Num2LStr(n))//' module instances and '// &
               trim(Num2LStr(nConn))//' connections.')
@@ -1235,37 +1252,30 @@ logical function FlexTopo_SrvDMoorDyn(p, SrvDIns) result(Acts)
 end function
 
 
-!> True if the extra-mode data (motion of the modes and forces on them) are exchanged between an ExtPtfm and a HydroDyn
-!! instance: always in the Standard input format; in the free-form input format only if a connection joins the two
-logical function FlexTopo_ExtPtfmHD(p, ExtPtfmIns, HDIns) result(Use)
+!> True if extra-mode data are exchanged between an ExtPtfm and a HydroDyn instance: always in the Standard input format;
+!! in the free-form input format only if a connection joins the two. The data follow the mesh connection: the motion of
+!! the modes (Loads false) goes with a row that carries motion ("<->" or "->"), the forces on the modes (Loads true) with
+!! a row that carries loads ("<->" or "<-"). The reader has checked that the pairing is one-to-one.
+logical function FlexTopo_ExtPtfmHD(p, ExtPtfmIns, HDIns, Loads) result(Use)
    type(FAST_ParameterType), intent(in) :: p     !< glue-code parameters, which hold the module and connection tables
    integer(IntKi), intent(in) :: ExtPtfmIns, HDIns
+   logical, intent(in)        :: Loads           !< true for the forces on the modes, false for the motion of the modes
+   integer(IntKi)             :: i
    Use = .false.
    select case (p%InputFormat)
    case (InputFormat_Standard)
       Use = .true.
    case (InputFormat_FreeForm)
-      Use = FlexTopo_HasConn(p, 'EXTPTFM'//trim(Num2LStr(ExtPtfmIns))//'.', 'HD'//trim(Num2LStr(HDIns))//'.')
+      if (.not. allocated(p%FlexConn)) return
+      do i = 1, size(p%FlexConn)
+         if (p%FlexInst(p%FlexConn(i)%SrcInst)%ModID /= Module_ExtPtfm .or. p%FlexInst(p%FlexConn(i)%SrcInst)%Ins /= ExtPtfmIns) cycle
+         if (p%FlexInst(p%FlexConn(i)%DstInst)%ModID /= Module_HD .or. p%FlexInst(p%FlexConn(i)%DstInst)%Ins /= HDIns) cycle
+         if (Loads .and. trim(p%FlexConn(i)%Kind) == 'MOTION') cycle
+         if ((.not. Loads) .and. trim(p%FlexConn(i)%Kind) == 'LOAD') cycle
+         Use = .true.
+         return
+      end do
    end select
-end function
-
-
-!> Number of HydroDyn instances that exchange extra-mode data with an ExtPtfm instance (HDIns = 0), or of ExtPtfm
-!! instances that exchange them with a HydroDyn instance (ExtPtfmIns = 0)
-integer(IntKi) function FlexTopo_ExtPtfmHDNum(p, ExtPtfmIns, HDIns) result(Num)
-   type(FAST_ParameterType), intent(in) :: p     !< glue-code parameters, which hold the module and connection tables
-   integer(IntKi), intent(in) :: ExtPtfmIns, HDIns
-   integer(IntKi)             :: i
-   Num = 0
-   if (HDIns == 0) then
-      do i = 1, max(1, FlexTopo_Count(p, Module_HD))
-         if (FlexTopo_ExtPtfmHD(p, ExtPtfmIns, i)) Num = Num + 1
-      end do
-   else
-      do i = 1, max(1, FlexTopo_Count(p, Module_ExtPtfm))
-         if (FlexTopo_ExtPtfmHD(p, i, HDIns)) Num = Num + 1
-      end do
-   end if
 end function
 
 
@@ -3482,13 +3492,7 @@ subroutine InitMappings_ExtPtfm(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrM
                        ErrStat=ErrStat2, ErrMsg=ErrMsg2);  if (Failed()) return
 
       ! Forces on the modes of ExtPtfm from the HydroDyn instance it is connected to
-      if ( Turbine%ExtPtfm%p(DstMod%Ins)%nCB>0_IntKi .and. FlexTopo_ExtPtfmHD(Turbine%p_FAST, DstMod%Ins, SrcMod%Ins)) then
-         if (FlexTopo_ExtPtfmHDNum(Turbine%p_FAST, DstMod%Ins, 0) > 1) then
-            ErrStat2 = ErrID_Fatal
-            ErrMsg2 = 'ExtPtfm instance '//trim(Num2LStr(DstMod%Ins))//' is connected to more than one HydroDyn instance; '// &
-                      'the forces on its modes can come from one HydroDyn instance only'
-            if (Failed()) return
-         end if
+      if ( Turbine%ExtPtfm%p(DstMod%Ins)%nCB>0_IntKi .and. FlexTopo_ExtPtfmHD(Turbine%p_FAST, DstMod%Ins, SrcMod%Ins, Loads=.true.)) then
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(HydroDyn_y_FAddDOF), &
                           DstMod=DstMod, DstDL=DatLoc(ExtPtfm_u_Fm), &
@@ -3683,13 +3687,7 @@ subroutine InitMappings_HD(Mappings, SrcMod, DstMod, Turbine, ErrStat, ErrMsg)
                          ErrStat=ErrStat2, ErrMsg=ErrMsg2); if(Failed()) return
 
       ! Motion of the additional degrees of freedom of HydroDyn from the ExtPtfm instance it is connected to
-      if ( Turbine%HD%p(DstMod%Ins)%HasAddDOF .and. FlexTopo_ExtPtfmHD(Turbine%p_FAST, SrcMod%Ins, DstMod%Ins)) then
-         if (FlexTopo_ExtPtfmHDNum(Turbine%p_FAST, 0, DstMod%Ins) > 1) then
-            ErrStat2 = ErrID_Fatal
-            ErrMsg2 = 'HydroDyn instance '//trim(Num2LStr(DstMod%Ins))//' is connected to more than one ExtPtfm instance; '// &
-                      'the motion of its additional degrees of freedom can come from one ExtPtfm instance only'
-            if (Failed()) return
-         end if
+      if ( Turbine%HD%p(DstMod%Ins)%HasAddDOF .and. FlexTopo_ExtPtfmHD(Turbine%p_FAST, SrcMod%Ins, DstMod%Ins, Loads=.false.)) then
          call MapVariable(Mappings, &
                           SrcMod=SrcMod, SrcDL=DatLoc(ExtPtfm_y_qm), &
                           DstMod=DstMod, DstDL=DatLoc(HydroDyn_u_qAddDOF), &
