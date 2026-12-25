@@ -103,7 +103,7 @@ line counts as a row.
 Module table
 ------------
 
-``NumModules`` gives the number of rows (at most 64).  Two header lines follow,
+``NumModules`` gives the number of rows.  Two header lines follow,
 then one row per module instance:
 
 .. list-table::
@@ -117,16 +117,18 @@ then one row per module instance:
        and lower case are not distinguished).  The connection table and the
        ServoDyn options refer to instances by this name.
    * - ``Type``
-     - Module type: ``ElastoDyn``, ``SimpleElastoDyn``, ``RigidDyn``,
-       ``BeamDyn``, ``SubDyn``, ``ExtPtfm``, ``AeroDyn``, ``AeroDisk``,
-       ``InflowWind``, ``ServoDyn``, ``SeaState``, ``HydroDyn``, ``MoorDyn``,
-       ``MAP``, ``IceFloe``, ``IceDyn`` or ``SoilDyn``.
+     - Module type: ``ElastoDyn``, ``RigidDyn``, ``BeamDyn``, ``SubDyn``,
+       ``ExtPtfm``, ``AeroDyn``, ``AeroDisk``, ``InflowWind``, ``ServoDyn``,
+       ``SeaState``, ``HydroDyn``, ``MoorDyn``, ``MAP``, ``IceFloe``,
+       ``IceDyn`` or ``SoilDyn``.  Simplified-ElastoDyn, FEAMooring and
+       OrcaFlex are available in the ``Standard`` format only.
    * - ``InputFile``
-     - Input file of the instance, in quotes.  A relative path is relative to
-       the primary input file.
+     - Input file of the instance, in quotes; the path can contain blanks.  A
+       relative path is relative to the primary input file.
    * - ``Options``
      - Up to 12 words whose meaning depends on the module type; see
-       :ref:`glue-code-freeform-options`.
+       :ref:`glue-code-freeform-options`.  A word that is not an option of the
+       module type is an error.
 
 The instances of one type are numbered in the order of their rows.  That number
 is the one used in output channel names and file names when a type has several
@@ -134,9 +136,11 @@ instances (:ref:`glue-code-freeform-instances`).
 
 A convenient choice of names is the abbreviation of the module followed by the
 instance number, such as ``ED1``, ``BD2`` or ``SrvD1``.  The exported wiring
-table (:ref:`glue-code-freeform-wiring`) uses these names: ``ED``, ``SED``,
-``RD``, ``BD``, ``SD``, ``ExtPtfm``, ``AD``, ``ADsk``, ``IfW``, ``SrvD``,
-``SEA``, ``HD``, ``MD``, ``MAP``, ``IceF``, ``IceD`` and ``SlD``.
+table (:ref:`glue-code-freeform-wiring`) uses these names: ``ED``, ``RD``,
+``BD``, ``SD``, ``ExtPtfm``, ``AD``, ``ADsk``, ``IfW``, ``SrvD``, ``SEA``,
+``HD``, ``MD``, ``MAP``, ``IceF``, ``IceD`` and ``SlD``.  They are a
+convention only: a connection refers to an instance by the name given in the
+module table and by no other name.
 
 .. _glue-code-freeform-connections:
 
@@ -200,11 +204,21 @@ The port that supplies the motion is always written on the left.
   ``Standard`` format.  The user does not name a node.
 
 **Checks.**  The table is checked when the file is read, before any module
-starts: instance names, port names, port numbers, the side of each port and
-the one-row rule for the right-hand ports.  A row written the wrong way
-round is answered with the corrected row, and an unknown port name with the
-list of the module's ports and their sides.  A row that names a mesh the
-model does not have is an error.
+starts:
+
+- every instance name is a name of the module table;
+- every port is a port of that module type; an unknown port name is answered
+  with the list of the module's ports and their sides;
+- a numbered port is written with a whole number from 1, and any other port
+  without a number;
+- the one-row rule for the right-hand ports, whichever way the port numbers
+  are written (``TP(1)`` and ``TP(01)`` are the same port).
+
+Three more checks are made while the model is built.  A port number is
+compared with the number of ports that the instance has as soon as its module
+is initialized (:ref:`glue-code-freeform-instances`).  A row written the
+wrong way round is answered with the corrected row.  A row that names a mesh
+the model does not have is an error.
 
 **What is not checked.**  The checks concern the form of the table only.
 Whether the connections describe a physically meaningful model is left to the
@@ -254,14 +268,6 @@ and is used with ``->``.
      - ``Platform``
      - left
      - Platform reference point
-   * - Simplified-ElastoDyn
-     - ``Hub``
-     - left
-     - Hub reference point
-   * -
-     - ``BladeRoot(k)``, ``Nacelle``, ``Tower``
-     - left
-     - Blade roots, nacelle and tower; motion only
    * - RigidDyn
      - ``Port(k)``
      - left
@@ -362,11 +368,8 @@ InflowWind, SeaState and ServoDyn have no ports.  InflowWind and SeaState
 provide data to the other modules as in the ``Standard`` format, and ServoDyn
 is attached through its options.
 
-For advanced use, any mesh can be written by its internal field name in place
-of a port name, such as ``AD1.[u%HubMotion]``, or as a pair
-``[motion field | load field]``, such as ``SD1.[y%Y3Mesh | u%LMesh]``.  The
-checks of port names, numbers and sides do not apply to this form, so a mistake
-shows up only when the connection is made.
+Only the ports of this table can be connected.  A mesh that has no port name
+cannot be written in the connection table.
 
 .. _glue-code-freeform-options:
 
@@ -380,7 +383,7 @@ Options of the module rows
    * - Row type
      - Option
      - Meaning
-   * - ElastoDyn, Simplified-ElastoDyn
+   * - ElastoDyn
      - ``Mirror``
      - Mirrored rotor (:ref:`glue-code-mirror-rotor`); takes the place of this
        rotor's entry of ``MirrorRotor``.  The flag is set on this row only and
@@ -407,7 +410,7 @@ Options of the module rows
        section's own orientation, with no rotor plane; see
        :ref:`glue-code-freeform-lifting`
    * - ServoDyn
-     - Name of an ElastoDyn or Simplified-ElastoDyn row (required)
+     - Name of an ElastoDyn row (required)
      - The instance this controller is attached to.  Its blades and its AeroDyn
        rotor follow from the connections of that instance
    * - ServoDyn
@@ -424,6 +427,10 @@ A ServoDyn row has no assumed defaults: the controller acts only on the
 instances it names, every word under its options must be the name of such a
 row, and no instance can be named by two ServoDyn rows.  The other module types
 have no options.
+
+The options are checked when the file is read.  A word that is not an option
+of the row's module type is an error, and so is an ``at`` or ``rot`` that is
+not followed by three numbers.
 
 .. _glue-code-freeform-signals:
 
@@ -444,11 +451,14 @@ the tables point to:
 - **SoilDyn and SubDyn.**  SubDyn takes the soil stiffness from the SoilDyn
   instance whose ``Soil`` port it drives.
 - **ExtPtfm and HydroDyn** exchange the motion of, and the loads on, the extra
-  modes of the superelement with the instance they are connected to.
+  modes of the superelement with the instance they are connected to.  The
+  motion of the modes goes with a row that carries motion (``<->`` or ``->``)
+  and the loads on them with a row that carries loads (``<->`` or ``<-``).
 - **InflowWind and SeaState** serve every module that uses wind or waves.
 
 The pairing of SoilDyn with SubDyn and of ExtPtfm with HydroDyn is one to one;
-a second partner is an error.
+a second partner is an error.  For ExtPtfm and HydroDyn this is checked when
+the table is read, whether or not the two modules have extra modes.
 
 .. _glue-code-freeform-instances:
 
@@ -475,7 +485,7 @@ structures needs one instance with several ports.
      - One instance with numbered ports
    * - IceDyn
      - One row; each leg is a numbered port
-   * - InflowWind, SeaState, MAP, IceFloe, AeroDisk, Simplified-ElastoDyn
+   * - InflowWind, SeaState, MAP, IceFloe, AeroDisk
      - One instance
 
 **Output channels and files.**  With several instances of SubDyn, HydroDyn,
@@ -485,6 +495,15 @@ HydroDyn, ``P<k>`` for ExtPtfm and ``G<k>`` for SoilDyn.  The output and
 summary files that these modules write themselves are numbered the same way,
 for example ``<RootName>.SD1.sum.yaml`` and ``<RootName>.SD2.sum.yaml``.  With
 one instance of a type, the names are those of the ``Standard`` format.
+
+**Files of ElastoDyn and ServoDyn.**  With several ElastoDyn instances, the
+files that each ElastoDyn and ServoDyn instance writes itself carry the number
+of its rotor, for example ``<RootName>.ED1.sum`` and ``<RootName>.SrvD2.sum``.
+A ServoDyn instance hands this root name to its controller, and a Bladed-style
+controller gets a checkpoint file of its own (``.dll<r>.chkp``), so that
+several controllers do not overwrite each other's files.  The same holds for
+multi-rotor models of the ``Standard`` format.  With one rotor the names are
+unchanged (``<RootName>.ED.sum``, ``<RootName>.SrvD.sum``, ``.dll.chkp``).
 
 **Output names of BeamDyn instances.**  How a BeamDyn instance is named in the
 output depends on what its ``Root`` port is connected to.
@@ -532,15 +551,22 @@ instances, three BeamDyn blades on each, and a mast on the last BeamDyn row:
 The exported wiring table refers to every BeamDyn instance by its row number
 (``BD1`` to ``BD7`` here).  The VTK mesh files are those of ``VTK_type`` 2
 and 3.  The VTK mesh files of AeroDyn carry the number of the AeroDyn rotor
-and are written for every rotor, with its own number of blades.
+and are written for every rotor, with its own number of blades.  With several
+rotors, the tower mesh of AeroDyn and the structural-control meshes of
+ServoDyn also carry the rotor number (``_R<r>``), and with several MoorDyn
+ports each port has its own fairlead mesh (``_Port<k>``).  In the basic meshes
+(``VTK_type = 2``), the blades of a rotor are shown by AeroDyn if an AeroDyn
+rotor is on its hub, and by ElastoDyn or BeamDyn otherwise.
 
 **HydroDyn instances** share the one SeaState instance and do not interact
 hydrodynamically.  The intended use is separate structures that are far enough
 apart.
 
-**MoorDyn ports.**  In the MoorDyn input file, the attachment ``Port<N>`` (or
-``Port<N>Pinned``) puts a coupled point, rod or body on port N.  ``Coupled``,
-``Vessel`` and their pinned forms mean port 1.  Each port is connected on a row
+**MoorDyn ports.**  In the MoorDyn input file, the attachment ``Port<N>`` puts
+a coupled point, rod or body on port N, and ``Port<N>Pinned`` a rod or body
+that is free to rotate about its attachment (MoorDyn has no pinned points).
+``Coupled``, ``Vessel`` and their pinned forms mean port 1.  The ports are
+numbered from 1 without gaps.  Each port is connected on a row
 of its own, so one mooring system can hold several structures that different
 modules drive:
 
@@ -558,9 +584,25 @@ matching port.
 
 **IceDyn legs.**  ``IceD1.Leg(k)`` is the k-th leg of the IceDyn input file.
 
-**Number of ports.**  For MoorDyn, RigidDyn and IceDyn the number of ports
-comes from the module's own input file.  A connection to a port the module
-does not have is an error, and a port without a connection gives a warning.
+**Number of ports.**  The number of ports of a numbered port comes from the
+module, not from the connection table:
+
+- MoorDyn, RigidDyn and IceDyn: from the module's own input file.  A port
+  without a connection gives a warning.
+- ElastoDyn: one ``BladeRoot(k)`` for each blade of the instance, and one
+  ``Blade(k)`` for each blade unless the blades are modelled by BeamDyn
+  instances, in which case the instance has no ``Blade`` port.
+- AeroDyn and SubDyn are the exception: the number of blades of an AeroDyn
+  rotor and the number of transition pieces of a SubDyn instance are the
+  highest ``BladeRoot(k)`` and ``TP(k)`` that the table connects, and every
+  number up to it must be connected.
+
+A connection to a port number that the instance does not have is an error.
+
+**AeroDisk** acts on the hub of a rotor: its ``Hub`` port is connected to the
+``Hub`` port of an ElastoDyn instance whose blades are modelled by ElastoDyn.
+It takes the ``Mirror`` flag and the rotor radius of that instance.  A model
+has AeroDyn or AeroDisk, not both.
 
 **AeroDyn rotors.**  AeroDyn is one instance, and each AeroDyn row is one of
 its rotors:
@@ -570,7 +612,7 @@ its rotors:
 - The k-th AeroDyn row is rotor k of AeroDyn: this is its number in the
   AeroDyn input file, in the output channels of AeroDyn and in its summary
   files.
-- A rotor belongs to the ElastoDyn (or Simplified-ElastoDyn) instance whose
+- A rotor belongs to the ElastoDyn instance whose
   hub its ``Hub`` port is connected to.  It takes the ``Mirror`` flag of that
   instance and the airfoil commands of the ServoDyn row that names that
   instance.  The AeroDyn rows can be in any order; the outputs are easier to
@@ -582,9 +624,9 @@ its rotors:
 - The number of rotors is the number of AeroDyn rows.  The number of blades
   of a rotor is the highest ``BladeRoot(k)`` of its row that has a
   connection, and every blade root up to that number must be connected.
-  Rotors can have different numbers of blades.  A row without any
-  ``BladeRoot`` connection is a rotor without blades; this has not been
-  tested.
+  A rotor has one to three blades, which is the range AeroDyn supports.
+  Rotors can have different numbers of blades, but a rotor on the hub of an
+  ElastoDyn instance must have as many blades as that instance.
 - The AeroDyn input file must describe that many rotors and blades, as in a
   multi-rotor model of the ``Standard`` format:
 
@@ -702,12 +744,15 @@ The rules of the ``Standard`` format on module combinations assume the topology
 of a wind or marine turbine and do not apply.  The free-form format checks only what a
 module or a feature itself needs:
 
-- the model has at least one ElastoDyn, Simplified-ElastoDyn or RigidDyn
-  instance;
+- the model has at least one ElastoDyn or RigidDyn instance;
 - HydroDyn, IceFloe and IceDyn need SeaState, and SoilDyn needs SubDyn;
-- MHK models, ``CalcSteady`` and the old VTK format need an ElastoDyn
-  instance;
-- FEAMooring and OrcaFlex are not supported.
+- MHK models, ``CalcSteady`` and AeroDisk need an ElastoDyn instance;
+- a model uses one module type of each of these pairs, with as many instances
+  of it as the type allows: SubDyn or ExtPtfm, MoorDyn or MAP, IceDyn or
+  IceFloe, AeroDyn or AeroDisk;
+- Simplified-ElastoDyn, FEAMooring, OrcaFlex, the calculation of aero maps
+  and the old VTK format (``VTK_type = 4``) are not supported; they remain
+  available in the ``Standard`` format.
 
 An instance that nothing is connected to is an independent part of the model.
 
@@ -731,15 +776,15 @@ Limitations
   - Any other port left without a connection is not reported, apart from the
     numbered ports of MoorDyn, RigidDyn and IceDyn.  That part of the model
     then receives no motion and returns no loads.
-  - An option that is not recognized is ignored without a message, except on a
-    ServoDyn row.
 
 - **Reference position.**  Only BeamDyn and AeroDyn rows have the ``at``
   option.  The reference points of SubDyn and ExtPtfm cannot be set in the
   module table.
-- **ElastoDyn summary files.**  All ElastoDyn instances write their summary
-  file under the same name, so each overwrites the file of the one before, as
-  in multi-rotor models of the ``Standard`` format.
+- **Wind signals of the controllers.**  InflowWind has one hub point and one
+  lidar.  With several rotors, every controller receives the same hub-height
+  wind and lidar signals, as in multi-rotor models of the ``Standard``
+  format.  The wind on the blades is not affected: AeroDyn samples the flow
+  at each blade node.
 - **VTK surface output of blades** (``VTK_type = 1``).  Blade surfaces are
   written for the rotors of the ElastoDyn instances only.  Their shapes are
   prepared from the blades of the first rotor and reused for every rotor, in

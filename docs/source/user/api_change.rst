@@ -14,7 +14,9 @@ OpenFAST v5.0.x to OpenFAST  v5.1.0
 
 Every main OpenFAST input file must state its format on a new line 3, ``InputFormat``. ``Standard`` is the existing file with its module switches and input-file names; a file without the line stops with an error. ``FreeForm`` is a new format in which the module instances and the mesh connections between them are listed in two tables; see :ref:`glue-code-freeform`. The line numbers of the main input file in the table below include this line.
 
-MoorDyn accepts the attachments ``Port<N>`` and ``Port<N>Pinned`` for coupled points, rods and bodies. They assign the object to coupling port N, which the ``FreeForm`` format of the main input file can connect to any structural module (:ref:`glue-code-freeform-instances`). ``Coupled``, ``Vessel`` and their pinned forms are unchanged and mean port 1, the only port the ``Standard`` format connects.
+MoorDyn accepts the attachment ``Port<N>`` for coupled points, rods and bodies, and ``Port<N>Pinned`` for pinned rods and bodies. They assign the object to coupling port N, which the ``FreeForm`` format of the main input file can connect to any structural module (:ref:`glue-code-freeform-instances`). ``Coupled``, ``Vessel`` and their pinned forms are unchanged and mean port 1, the only port the ``Standard`` format connects.
+
+In a model with several rotors (``NRotors > 1``), the files that each ElastoDyn and ServoDyn instance writes carry the rotor number, for example ``<RootName>.ED1.sum`` and ``<RootName>.SrvD2.sum``, the root name that ServoDyn hands to its controller carries it as well, and each Bladed-style controller has its own checkpoint file (``.dll<r>.chkp``). Before, the instances wrote to the same file names. Models with one rotor are unchanged.
 
 Under-relaxation is introduced for the tight-coupling iterative solver to improve numerical stability, requiring two new inputs in the main OpenFAST input file.
 
