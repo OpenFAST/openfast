@@ -150,6 +150,7 @@ typedef	^	FAST_ParameterType	logical	RotSrvD	:	-	-	"Array of flags indicating if
 typedef	^	FAST_ParameterType	IntKi	NumBD	-	-	-	"number of BeamDyn instances"	-
 typedef	^	FAST_ParameterType	IntKi	BDRotMap	:	-	-	"array mapping BeamDyn instance to rotor number"	-
 typedef	^	FAST_ParameterType	IntKi	BDBldMap	:	-	-	"array mapping BeamDyn instance to blade number"	-
+typedef	^	FAST_ParameterType	Logical	BDRootFixed	:	-	-	"true for a BeamDyn instance whose root has no connection and is held at its reference pose"	-
 typedef	^	FAST_ParameterType	LOGICAL	BD_OutputSibling	-	-	-	"flag to determine if BD input is sibling of output mesh"	-
 # Data for TC Solver:
 typedef	^	FAST_ParameterType	IntKi	ModCoupling	-	-	-	"Module coupling type {1=loose; 2=tight with fixed Jacobian updates (DT_UJac); 3=tight with automatic Jacobian updates}"	-

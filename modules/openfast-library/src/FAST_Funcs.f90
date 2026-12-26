@@ -228,6 +228,11 @@ subroutine FAST_ExtrapInterp(ModData, t_global_next, T, ErrStat, ErrMsg)
 
    case (Module_BD)
       call BD_Input_ExtrapInterp(T%BD%Input(1:, ModData%Ins), T%BD%InputTimes(:, ModData%Ins), T%BD%Input(INPUT_TEMP, ModData%Ins), t_global_next, ErrStat2, ErrMsg2); if (Failed()) return
+      ! A root without a connection is clamped: no module renews its motion, so the motion is kept as it is. Extrapolating
+      ! it again at every step would let the round-off in the root orientation accumulate over the run.
+      if (T%p_FAST%BDRootFixed(ModData%Ins)) then
+         call MeshCopy(T%BD%Input(INPUT_CURR, ModData%Ins)%RootMotion, T%BD%Input(INPUT_TEMP, ModData%Ins)%RootMotion, MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
+      end if
       do j = T%p_FAST%InterpOrder, 0, -1
          call BD_CopyInput(T%BD%Input(j, ModData%Ins), T%BD%Input(j + 1, ModData%Ins), MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
       end do

@@ -170,6 +170,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NumBD = 0_IntKi      !< number of BeamDyn instances [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BDRotMap      !< array mapping BeamDyn instance to rotor number [-]
     INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: BDBldMap      !< array mapping BeamDyn instance to blade number [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: BDRootFixed      !< true for a BeamDyn instance whose root has no connection and is held at its reference pose [-]
     LOGICAL  :: BD_OutputSibling = .false.      !< flag to determine if BD input is sibling of output mesh [-]
     INTEGER(IntKi)  :: ModCoupling = 0_IntKi      !< Module coupling type {1=loose; 2=tight with fixed Jacobian updates (DT_UJac); 3=tight with automatic Jacobian updates} [-]
     REAL(DbKi)  :: RhoInf = 0.0_R8Ki      !< Numerical damping parameter for tight coupling generalized-alpha integrator (-) [0.0 to 1.0] [-]
@@ -1344,6 +1345,18 @@ subroutine FAST_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstParamData%BDBldMap = SrcParamData%BDBldMap
    end if
+   if (allocated(SrcParamData%BDRootFixed)) then
+      LB(1:1) = lbound(SrcParamData%BDRootFixed)
+      UB(1:1) = ubound(SrcParamData%BDRootFixed)
+      if (.not. allocated(DstParamData%BDRootFixed)) then
+         allocate(DstParamData%BDRootFixed(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%BDRootFixed.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%BDRootFixed = SrcParamData%BDRootFixed
+   end if
    DstParamData%BD_OutputSibling = SrcParamData%BD_OutputSibling
    DstParamData%ModCoupling = SrcParamData%ModCoupling
    DstParamData%RhoInf = SrcParamData%RhoInf
@@ -1574,6 +1587,9 @@ subroutine FAST_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%BDBldMap)) then
       deallocate(ParamData%BDBldMap)
    end if
+   if (allocated(ParamData%BDRootFixed)) then
+      deallocate(ParamData%BDRootFixed)
+   end if
    if (allocated(ParamData%EDFile)) then
       deallocate(ParamData%EDFile)
    end if
@@ -1634,6 +1650,7 @@ subroutine FAST_PackParam(RF, Indata)
    call RegPack(RF, InData%NumBD)
    call RegPackAlloc(RF, InData%BDRotMap)
    call RegPackAlloc(RF, InData%BDBldMap)
+   call RegPackAlloc(RF, InData%BDRootFixed)
    call RegPack(RF, InData%BD_OutputSibling)
    call RegPack(RF, InData%ModCoupling)
    call RegPack(RF, InData%RhoInf)
@@ -1779,6 +1796,7 @@ subroutine FAST_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%NumBD); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BDRotMap); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%BDBldMap); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%BDRootFixed); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%BD_OutputSibling); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%ModCoupling); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%RhoInf); if (RegCheckErr(RF, RoutineName)) return

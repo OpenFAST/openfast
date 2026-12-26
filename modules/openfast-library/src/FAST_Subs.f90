@@ -603,6 +603,8 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
       ! Allocate array to map BeamDyn instance number to rotor number
       call AllocAry(p_FAST%BDRotMap, p_FAST%NumBD, "BDRotMap", ErrStat2, ErrMsg2); if (Failed()) return
       call AllocAry(p_FAST%BDBldMap, p_FAST%NumBD, "BDBldMap", ErrStat2, ErrMsg2); if (Failed()) return
+      call AllocAry(p_FAST%BDRootFixed, p_FAST%NumBD, "BDRootFixed", ErrStat2, ErrMsg2); if (Failed()) return
+      p_FAST%BDRootFixed = .false.   ! the root of every blade is connected to ElastoDyn
    else
       p_FAST%NumBD = 0
    end if
@@ -1970,7 +1972,7 @@ CONTAINS
       INTEGER(IntKi)            :: Order(size(p_FAST%FlexInst)), nOrder, iOrd, iInst, iRow
       INTEGER(IntKi)            :: nED, nBD, nAD, nSD, iSD, nHD, iHD, nExtPtfm, iExtPtfm, nSlD, iSlD, jSlD, Ins2, r, b, jj, kk, ii, Ins, Idx, nBl
       INTEGER(IntKi)            :: ADRotor(size(p_FAST%FlexInst))   ! rotor that each AeroDyn rotor belongs to (number of its ElastoDyn instance); 0 for none
-      LOGICAL                   :: Found, HasAt, HasRot
+      LOGICAL                   :: Found, HasAt, HasRot, HasRoot
       REAL(ReKi)                :: AtPos(3)
       REAL(R8Ki)                :: AtRot(3,3), LinkLen
       REAL(DbKi)                :: Pose6(6)
@@ -2161,8 +2163,10 @@ CONTAINS
       if (nBD > 0) then
          call AllocAry(p_FAST%BDRotMap, p_FAST%NumBD, "BDRotMap", ErrStat2, ErrMsg2); if (Failed()) return
          call AllocAry(p_FAST%BDBldMap, p_FAST%NumBD, "BDBldMap", ErrStat2, ErrMsg2); if (Failed()) return
+         call AllocAry(p_FAST%BDRootFixed, p_FAST%NumBD, "BDRootFixed", ErrStat2, ErrMsg2); if (Failed()) return
          p_FAST%BDRotMap = 0
          p_FAST%BDBldMap = 0
+         p_FAST%BDRootFixed = .false.
       end if
       p_FAST%BD_OutputSibling = .true.
       p_FAST%PlatformPosInit = 0.0_DbKi
@@ -2253,24 +2257,29 @@ CONTAINS
             Init%InData_BD%gravity = [0.0_ReKi, 0.0_ReKi, -p_FAST%Gravity]
             Init%InData_BD%InputFile = p_FAST%FlexInst(iInst)%File
 
-            ! The root is driven by the source port it is connected to
-            call FlexTopo_ConnSrc(p_FAST, 'BD'//TRIM(Num2LStr(jj))//'.ROOT', Src, Found)
-            if (.not. Found) then
-               call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'" has no connection into its Root port', &
-                               ErrStat, ErrMsg, RoutineName)
+            ! The root is driven by the source port it is connected to. Without a connection the root is clamped at the
+            ! reference position given under Options, and the beam is a cantilever.
+            call FlexTopo_ConnSrc(p_FAST, 'BD'//TRIM(Num2LStr(jj))//'.ROOT', Src, HasRoot)
+            if (.not. HasRoot .and. .not. FlexTopo_OptAt(p_FAST, iInst, AtPos)) then
+               call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'" has no connection into its Root port '// &
+                               'and no reference position. Connect the root, or clamp it by giving its position under Options in the '// &
+                               'module table ("at x y z").', ErrStat, ErrMsg, RoutineName)
                call Cleanup(); return
             end if
 
             ! A blade of a rotor if the source is an ElastoDyn blade root
-            call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
             r = 0
             b = 0
-            if (TRIM(Abbr) == 'ED' .and. TRIM(PortName) == 'BLADEROOT') then
-               r = Ins
-               b = Idx
+            if (HasRoot) then
+               call FlexTopo_ParseSpec(Src, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2); if (Failed()) return
+               if (TRIM(Abbr) == 'ED' .and. TRIM(PortName) == 'BLADEROOT') then
+                  r = Ins
+                  b = Idx
+               end if
             end if
             p_FAST%BDRotMap(jj) = r
             p_FAST%BDBldMap(jj) = b
+            p_FAST%BDRootFixed(jj) = .not. HasRoot   ! a root without a connection is clamped at its reference pose
             do kk = 1, jj - 1
                if (r > 0 .and. p_FAST%BDRotMap(kk) == r .and. p_FAST%BDBldMap(kk) == b) then
                   call SetErrStat(ErrID_Fatal, 'BeamDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'" is connected to blade root '// &
@@ -2301,8 +2310,10 @@ CONTAINS
                call Cleanup(); return
             end if
             nullify(Mesh)
-            if (FlexTopo_SrcReady(Src)) then
-               call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
+            if (HasRoot) then
+               if (FlexTopo_SrcReady(Src)) then
+                  call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
+               end if
             end if
             if (.not. HasAt) then
                if (.not. associated(Mesh)) then
@@ -2942,12 +2953,9 @@ CONTAINS
             Init%InData_SD%SubRotateZ = 0.0
 
             ! Reference position of each transition piece from the source port it is connected to
+            ! A SubDyn instance without a connected transition piece stands alone: fixed at its reaction joints without
+            ! interface joints, or floating on its own rigid-body motion. SubDyn compares the number with its input file.
             nBl = FlexTopo_MaxPortIdx(p_FAST, Module_SD, iSD, 'TP')
-            if (nBl == 0) then
-               call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'" has no connection into a TP port', &
-                               ErrStat, ErrMsg, RoutineName)
-               call Cleanup(); return
-            end if
             ! Every transition piece up to the highest connected one must be connected. This is checked before anything is
             ! sized by that number, so that a mistyped large number is reported as a missing connection.
             do kk = 1, nBl
@@ -4038,9 +4046,9 @@ SUBROUTINE FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
    if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
                                         call SetErrStat(ErrID_Fatal, 'The old VTK format is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
 
-   ! A model needs a structural module that defines its own motion
-   if (FlexTopo_Count(p, Module_ED) == 0 .and. FlexTopo_Count(p, Module_RD) == 0) &
-      call SetErrStat(ErrID_Fatal, 'The module table needs at least one ElastoDyn or RigidDyn instance.', ErrStat, ErrMsg, RoutineName)
+   ! No structural module is required: any module whose motion nothing drives is a starting point of the model, for example
+   ! a SubDyn instance without a connected transition piece or a BeamDyn instance with a clamped root. The connection table
+   ! and the checks of the initial motion (FlexTopo_InitOrder) decide whether the model can be built.
 
    ! One module type of each class; several instances of that type can be used where the module allows it
    if (FlexTopo_Count(p, Module_SD)   > 0 .and. FlexTopo_Count(p, Module_ExtPtfm) > 0) call SetErrStat(ErrID_Fatal, 'SubDyn and ExtPtfm cannot be used in the same model.', ErrStat, ErrMsg, RoutineName)
@@ -5978,13 +5986,14 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    end if
 
    ! determine number of blades
-   if (p_FAST%CompElast == Module_SED) then
+   select case (p_FAST%CompElast)
+   case (Module_SED)
       NumBl = InitOutData_SED%NumBl
-   else if (p_FAST%CompElast == Module_RD) then
-      NumBl = 0
-   else
+   case (Module_ED, Module_BD)
       NumBl = InitOutData_ED%NumBl
-   endif
+   case default   ! RigidDyn, or a free-form model without ElastoDyn: no rotor
+      NumBl = 0
+   end select
 
    ! initialize the vtk data
    p_FAST%VTK_Surface%NumSectors = 25
@@ -6036,8 +6045,8 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    ! We don't use the rest of this routine for stick-figure output
    if (p_FAST%VTK_Type /= VTK_Surf) return
 
-   ! Turbine surfaces (nacelle, tower, blades); RigidDyn has none
-   if (p_FAST%CompElast /= Module_RD) then
+   ! Turbine surfaces (nacelle, tower, blades); a model without ElastoDyn or Simplified-ElastoDyn has none
+   if (p_FAST%CompElast == Module_ED .or. p_FAST%CompElast == Module_BD .or. p_FAST%CompElast == Module_SED) then
    !........................................................................................................
 
       ! we're going to create a box using these dimensions
@@ -6178,7 +6187,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
       END DO
    END IF
 
-   end if ! CompElast /= Module_RD
+   end if ! turbine surfaces
 
    !.......................
    ! wave elevation
