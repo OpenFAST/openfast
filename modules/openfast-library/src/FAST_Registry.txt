@@ -100,7 +100,7 @@ typedef	^	FAST_VTK_SurfaceType	SiKi	WaveElevVisX	{:}	-	-	"X locations for WaveEl
 typedef	^	FAST_VTK_SurfaceType	SiKi	WaveElevVisY	{:}	-	-	"Y locations for WaveElev output (for visualization)."	"m,-"
 typedef	^	FAST_VTK_SurfaceType	SiKi	WaveElevVisGrid	{:}{:}{:}	-	-	"wave elevation at WaveElevVis{XY}; first dimension is time step; second/third dimensions are grid of elevations"	"m,-"
 typedef	^	FAST_VTK_SurfaceType	FAST_VTK_BLSurfaceType	BladeShape	{:}	-	-	"AirfoilCoords for each blade"	m
-typedef	^	FAST_VTK_SurfaceType	SiKi	MorisonVisRad	{:}	-	-	"radius of each Morison node"	m
+typedef	^	FAST_VTK_SurfaceType	SiKi	MorisonVisRad	{:}{:}	-	-	"radius of each Morison node (node, HydroDyn instance)"	m
 
 
 typedef   ^   FAST_VTK_ModeShapeType   CHARACTER(1024)  CheckpointRoot -   -  -  "name of the checkpoint file written by FAST when linearization data was produced"
@@ -117,6 +117,24 @@ typedef   ^   FAST_VTK_ModeShapeType   R8Ki     DampedFreq_Hz   {:}        -  - 
 typedef   ^   FAST_VTK_ModeShapeType   R8Ki     x_eig_magnitude {:}{:}{:}  -  -  "magnitude of eigenvector (dimension 1=state, dim 2= azimuth, dim 3 = mode)" -
 typedef   ^   FAST_VTK_ModeShapeType   R8Ki     x_eig_phase     {:}{:}{:}  -  -  "phase of eigenvector (dimension 1=state, dim 2= azimuth, dim 3 = mode)" -
 
+# ..... Free-form primary input file: rows of the module table and of the connection table ................................
+typedef	FAST	FAST_FlexInstType	CHARACTER(64)	Name	-	-	-	"Name of the module instance, given in the module table"	-
+typedef	^	FAST_FlexInstType	IntKi	ModID	-	0	-	"Module type (Module_xx)"	-
+typedef	^	FAST_FlexInstType	IntKi	Ins	-	0	-	"Instance number within the module type; a ServoDyn row has the number of the ElastoDyn instance it names"	-
+typedef	^	FAST_FlexInstType	IntKi	InsSD	-	0	-	"ServoDyn row: number of the SubDyn instance it names (0: none)"	-
+typedef	^	FAST_FlexInstType	IntKi	InsMD	-	0	-	"ServoDyn row: number of the MoorDyn instance it names (0: none)"	-
+typedef	^	FAST_FlexInstType	CHARACTER(1024)	File	-	-	-	"Input file of the module instance"	-
+typedef	^	FAST_FlexInstType	IntKi	nOpt	-	0	-	"Number of option words"	-
+typedef	^	FAST_FlexInstType	CHARACTER(128)	Opt	{12}	-	-	"Option words"	-
+typedef	^	FAST_FlexConnType	IntKi	SrcInst	-	0	-	"Left port: row of the module table"	-
+typedef	^	FAST_FlexConnType	CHARACTER(32)	SrcPort	-	-	-	"Left port: port name in upper case"	-
+typedef	^	FAST_FlexConnType	IntKi	SrcIdx	-	0	-	"Left port: port number (0 for a port that is not numbered)"	-
+typedef	^	FAST_FlexConnType	IntKi	DstInst	-	0	-	"Right port: row of the module table"	-
+typedef	^	FAST_FlexConnType	CHARACTER(32)	DstPort	-	-	-	"Right port: port name in upper case"	-
+typedef	^	FAST_FlexConnType	IntKi	DstIdx	-	0	-	"Right port: port number (0 for a port that is not numbered)"	-
+typedef	^	FAST_FlexConnType	CHARACTER(128)	Src	-	-	-	"Left port as text: module abbreviation, instance number, port name and port number"	-
+typedef	^	FAST_FlexConnType	CHARACTER(128)	Dst	-	-	-	"Right port as text: module abbreviation, instance number, port name and port number"	-
+typedef	^	FAST_FlexConnType	CHARACTER(8)	Kind	-	-	-	"What the connection transfers: BOTH (motion and loads), MOTION or LOAD"	-
 # ..... FAST_ParameterType data .......................................................................................................
 # Misc data for coupling:
 typedef	FAST	FAST_ParameterType	DbKi	DT	-	-	-	"Integration time step [global time]"	s
@@ -128,9 +146,11 @@ typedef	^	FAST_ParameterType	IntKi	KMax	-	-	-	"Maximum number of input-output-so
 typedef	^	FAST_ParameterType	IntKi	numIceLegs	-	-	-	"number of suport-structure legs in contact with ice (IceDyn coupling)"	-
 typedef	^	FAST_ParameterType	IntKi	RotNumBld	:	-	-	"number of blades in each rotor"	-
 typedef	^	FAST_ParameterType	logical	MirrorRotor	:	-	-	"Array of flags indicating if rotor rotation should be mirrored (true=mirror)"	-
+typedef	^	FAST_ParameterType	logical	RotSrvD	:	-	-	"Array of flags indicating if a rotor has a ServoDyn instance"	-
 typedef	^	FAST_ParameterType	IntKi	NumBD	-	-	-	"number of BeamDyn instances"	-
 typedef	^	FAST_ParameterType	IntKi	BDRotMap	:	-	-	"array mapping BeamDyn instance to rotor number"	-
 typedef	^	FAST_ParameterType	IntKi	BDBldMap	:	-	-	"array mapping BeamDyn instance to blade number"	-
+typedef	^	FAST_ParameterType	Logical	BDRootFixed	:	-	-	"true for a BeamDyn instance whose root has no connection and is held at its reference pose"	-
 typedef	^	FAST_ParameterType	LOGICAL	BD_OutputSibling	-	-	-	"flag to determine if BD input is sibling of output mesh"	-
 # Data for TC Solver:
 typedef	^	FAST_ParameterType	IntKi	ModCoupling	-	-	-	"Module coupling type {1=loose; 2=tight with fixed Jacobian updates (DT_UJac); 3=tight with automatic Jacobian updates}"	-
@@ -236,6 +256,9 @@ typedef  ^  FAST_ParameterType  IntKi    LinInterpOrder     -  -  -  "Interpolat
 
 # Parameters for steady-state calculations:
 typedef	^	FAST_ParameterType	LOGICAL	CompAeroMaps	-	-	-	"Flag to determine if we are calculating aero maps"	-
+typedef	^	FAST_ParameterType	IntKi	InputFormat	-	1	-	"Format of the primary input file (switch) {1=Standard: module switches and input files; 2=FreeForm: module and connection tables}; kept here so that it is known after a restart"	-
+typedef	^	FAST_ParameterType	FAST_FlexInstType	FlexInst	{:}	-	-	"Free-form input format: module table of the primary input file, in the order of its rows"	-
+typedef	^	FAST_ParameterType	FAST_FlexConnType	FlexConn	{:}	-	-	"Free-form input format: connection table of the primary input file, in the order of its rows"	-
 typedef	^	FAST_ParameterType	IntKi	N_UJac	-	-	-	"Number of iterations between re-calculating Jacobian"	"(-)"
 typedef	^	FAST_ParameterType	IntKi	NumBl_Lin	-	-	-	"number of blades in the jacobian"	-
 typedef	^	FAST_ParameterType	R8Ki	tolerSquared	-	-	-	"Convergence tolerance for nonlinear solve residual equation [>0] squared"	"(-)"
@@ -416,40 +439,40 @@ typedef	^	^	ExtInfw_ParameterType	p	-	-	-	"Parameters"
 typedef	^	^	ExtInfw_MiscVarType	m	-	-	-	"Parameters"
 
 # ..... SubDyn data .......................................................................................................
-typedef	FAST	SubDyn_Data	SD_ContinuousStateType	x	{:}	-	-	"Continuous states"
+typedef	FAST	SubDyn_Data	SD_ContinuousStateType	x	{:}{:}	-	-	"Continuous states"
 typedef	^	^	SD_ContinuousStateType	dxdt	-	-	-	"Continuous state derivatives"
-typedef	^	^	SD_DiscreteStateType	xd	{:}	-	-	"Discrete states"
-typedef	^	^	SD_ConstraintStateType	z	{:}	-	-	"Constraint states"
-typedef	^	^	SD_OtherStateType	OtherSt	{:}	-	-	"Other states"
-typedef	^	^	SD_ParameterType	p	-	-	-	"Parameters"
-typedef	^	^	SD_OutputType	y	-	-	-	"System outputs"
-typedef	^	^	SD_MiscVarType	m	-	-	-	"Misc/optimization variables"
-typedef	^	^	SD_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
-typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
+typedef	^	^	SD_DiscreteStateType	xd	{:}{:}	-	-	"Discrete states"
+typedef	^	^	SD_ConstraintStateType	z	{:}{:}	-	-	"Constraint states"
+typedef	^	^	SD_OtherStateType	OtherSt	{:}{:}	-	-	"Other states"
+typedef	^	^	SD_ParameterType	p	{:}	-	-	"Parameters"
+typedef	^	^	SD_OutputType	y	{:}	-	-	"System outputs"
+typedef	^	^	SD_MiscVarType	m	{:}	-	-	"Misc/optimization variables"
+typedef	^	^	SD_InputType	Input	{:}{:}	-	-	"Array of inputs associated with InputTimes"
+typedef	^	^	DbKi	InputTimes	{:}{:}	-	-	"Array of times associated with Input Array"
 
 # ..... SoilDyn data .......................................................................................................
-typedef	FAST	SoilDyn_Data	SlD_ContinuousStateType	x	{:}	-	-	"Continuous states"
+typedef	FAST	SoilDyn_Data	SlD_ContinuousStateType	x	{:}{:}	-	-	"Continuous states"
 typedef	^	^	SlD_ContinuousStateType	dxdt	-	-	-	"Continuous state derivatives"
-typedef	^	^	SlD_DiscreteStateType	xd	{:}	-	-	"Discrete states"
-typedef	^	^	SlD_ConstraintStateType	z	{:}	-	-	"Constraint states"
-typedef	^	^	SlD_OtherStateType	OtherSt	{:}	-	-	"Other states"
-typedef	^	^	SlD_ParameterType	p	-	-	-	"Parameters"
+typedef	^	^	SlD_DiscreteStateType	xd	{:}{:}	-	-	"Discrete states"
+typedef	^	^	SlD_ConstraintStateType	z	{:}{:}	-	-	"Constraint states"
+typedef	^	^	SlD_OtherStateType	OtherSt	{:}{:}	-	-	"Other states"
+typedef	^	^	SlD_ParameterType	p	{:}	-	-	"Parameters"
 typedef	^	^	SlD_InputType	u	-	-	-	"System inputs"
-typedef	^	^	SlD_OutputType	y	-	-	-	"System outputs"
-typedef	^	^	SlD_MiscVarType	m	-	-	-	"Misc/optimization variables"
-typedef	^	^	SlD_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
-typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
+typedef	^	^	SlD_OutputType	y	{:}	-	-	"System outputs"
+typedef	^	^	SlD_MiscVarType	m	{:}	-	-	"Misc/optimization variables"
+typedef	^	^	SlD_InputType	Input	{:}{:}	-	-	"Array of inputs associated with InputTimes"
+typedef	^	^	DbKi	InputTimes	{:}{:}	-	-	"Array of times associated with Input Array"
 
 # ..... ExtPtfm data .......................................................................................................
-typedef	FAST	ExtPtfm_Data	ExtPtfm_ContinuousStateType	x	{:}	-	-	"Continuous states"
-typedef	^	^	ExtPtfm_DiscreteStateType	xd	{:}	-	-	"Discrete states"
-typedef	^	^	ExtPtfm_ConstraintStateType	z	{:}	-	-	"Constraint states"
-typedef	^	^	ExtPtfm_OtherStateType	OtherSt	{:}	-	-	"Other states"
-typedef	^	^	ExtPtfm_ParameterType	p	-	-	-	"Parameters"
-typedef	^	^	ExtPtfm_OutputType	y	-	-	-	"System outputs"
-typedef	^	^	ExtPtfm_MiscVarType	m	-	-	-	"Misc/optimization variables"
-typedef	^	^	ExtPtfm_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
-typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
+typedef	FAST	ExtPtfm_Data	ExtPtfm_ContinuousStateType	x	{:}{:}	-	-	"Continuous states"
+typedef	^	^	ExtPtfm_DiscreteStateType	xd	{:}{:}	-	-	"Discrete states"
+typedef	^	^	ExtPtfm_ConstraintStateType	z	{:}{:}	-	-	"Constraint states"
+typedef	^	^	ExtPtfm_OtherStateType	OtherSt	{:}{:}	-	-	"Other states"
+typedef	^	^	ExtPtfm_ParameterType	p	{:}	-	-	"Parameters"
+typedef	^	^	ExtPtfm_OutputType	y	{:}	-	-	"System outputs"
+typedef	^	^	ExtPtfm_MiscVarType	m	{:}	-	-	"Misc/optimization variables"
+typedef	^	^	ExtPtfm_InputType	Input	{:}{:}	-	-	"Array of inputs associated with InputTimes"
+typedef	^	^	DbKi	InputTimes	{:}{:}	-	-	"Array of times associated with Input Array"
 
 # ..... SeaState data .......................................................................................................
 typedef	FAST	SeaState_Data	SeaSt_ContinuousStateType	x	{:}	-	-	"Continuous states"
@@ -463,16 +486,16 @@ typedef	^	^	SeaSt_InputType	Input	{:}	-	-	"Array of inputs associated with Input
 typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
 
 # ..... HydroDyn data .......................................................................................................
-typedef	FAST	HydroDyn_Data	HydroDyn_ContinuousStateType	x	{:}	-	-	"Continuous states"
+typedef	FAST	HydroDyn_Data	HydroDyn_ContinuousStateType	x	{:}{:}	-	-	"Continuous states"
 typedef	FAST	HydroDyn_Data	HydroDyn_ContinuousStateType	dxdt	-	-	-	"Continuous state derivatives"
-typedef	^	^	HydroDyn_DiscreteStateType	xd	{:}	-	-	"Discrete states"
-typedef	^	^	HydroDyn_ConstraintStateType	z	{:}	-	-	"Constraint states"
-typedef	^	^	HydroDyn_OtherStateType	OtherSt	{:}	-	-	"Other states"
-typedef	^	^	HydroDyn_ParameterType	p	-	-	-	"Parameters"
-typedef	^	^	HydroDyn_OutputType	y	-	-	-	"System outputs"
-typedef	^	^	HydroDyn_MiscVarType	m	-	-	-	"Misc/optimization variables"
-typedef	^	^	HydroDyn_InputType	Input	{:}	-	-	"Array of inputs associated with InputTimes"
-typedef	^	^	DbKi	InputTimes	{:}	-	-	"Array of times associated with Input Array"
+typedef	^	^	HydroDyn_DiscreteStateType	xd	{:}{:}	-	-	"Discrete states"
+typedef	^	^	HydroDyn_ConstraintStateType	z	{:}{:}	-	-	"Constraint states"
+typedef	^	^	HydroDyn_OtherStateType	OtherSt	{:}{:}	-	-	"Other states"
+typedef	^	^	HydroDyn_ParameterType	p	{:}	-	-	"Parameters"
+typedef	^	^	HydroDyn_OutputType	y	{:}	-	-	"System outputs"
+typedef	^	^	HydroDyn_MiscVarType	m	{:}	-	-	"Misc/optimization variables"
+typedef	^	^	HydroDyn_InputType	Input	{:}{:}	-	-	"Array of inputs associated with InputTimes"
+typedef	^	^	DbKi	InputTimes	{:}{:}	-	-	"Array of times associated with Input Array"
 
 # ..... IceFloe data .......................................................................................................
 typedef	FAST	IceFloe_Data	IceFloe_ContinuousStateType	x	{:}	-	-	"Continuous states"
@@ -549,6 +572,8 @@ typedef	^	FAST_MiscVarType	ReKi	UsrTime1	-	-	-	"User CPU time for simulation ini
 typedef	^	FAST_MiscVarType	ReKi	UsrTime2	-	-	-	"User CPU time for simulation (without initialization)"	(s)
 typedef	^	FAST_MiscVarType	INTEGER	StrtTime	{8}	-	-	"Start time of simulation (including initialization)"
 typedef	^	FAST_MiscVarType	INTEGER	SimStrtTime	{8}	-	-	"Start time of simulation (after initialization)"
+typedef	^	FAST_MiscVarType	LOGICAL	FlexSuppressMesh	-	.false.	-	"Free-form input format, while the mappings are created: true while the rule-based routines run for a pair of modules that the connection table wires, so that they create no mesh mapping"	-
+typedef	^	FAST_MiscVarType	LOGICAL	ModulesInitialized	-	.false.	-	"True once every module instance has been initialized, so that all of their meshes exist"	-
 #typedef	^	FAST_MiscVarType	IntKi	n_t_global	-	-	-	"simulation time step, loop counter for global (FAST) simulation"	(s)
 typedef	^	FAST_MiscVarType	FAST_ExternInputType	ExternInput	-	-	-	"external input values"	-
 typedef	^	FAST_MiscVarType	FAST_MiscLinType	Lin	-	-	-	"misc data for linearization analysis"	-
@@ -578,11 +603,11 @@ typedef   ^   FAST_InitData    ExtInfw_InitOutputType      OutData_ExtInfw     -
 typedef   ^   FAST_InitData    SeaSt_InitInputType          InData_SeaSt    -  -  -  "SeaSt Initialization input data"
 typedef   ^   FAST_InitData    SeaSt_InitOutputType        OutData_SeaSt    -  -  -  "SeaSt Initialization output data"
 typedef   ^   FAST_InitData    HydroDyn_InitInputType       InData_HD       -  -  -  "HD Initialization input data"
-typedef   ^   FAST_InitData    HydroDyn_InitOutputType     OutData_HD       -  -  -  "HD Initialization output data"
+typedef   ^   FAST_InitData    HydroDyn_InitOutputType     OutData_HD       :  -  -  "HD Initialization output data"
 typedef   ^   FAST_InitData    SD_InitInputType             InData_SD       -  -  -  "SD Initialization input data"
-typedef   ^   FAST_InitData    SD_InitOutputType           OutData_SD       -  -  -  "SD Initialization output data"
+typedef   ^   FAST_InitData    SD_InitOutputType           OutData_SD       :  -  -  "SD Initialization output data"
 typedef   ^   FAST_InitData    ExtPtfm_InitInputType        InData_ExtPtfm  -  -  -  "ExtPtfm Initialization input data"
-typedef   ^   FAST_InitData    ExtPtfm_InitOutputType      OutData_ExtPtfm  -  -  -  "ExtPtfm Initialization output data"
+typedef   ^   FAST_InitData    ExtPtfm_InitOutputType      OutData_ExtPtfm  :  -  -  "ExtPtfm Initialization output data"
 typedef   ^   FAST_InitData    MAP_InitInputType            InData_MAP      -  -  -  "MAP Initialization input data"
 typedef   ^   FAST_InitData    MAP_InitOutputType          OutData_MAP      -  -  -  "MAP Initialization output data"
 typedef   ^   FAST_InitData    FEAM_InitInputType           InData_FEAM     -  -  -  "FEAM Initialization input data"
@@ -596,7 +621,7 @@ typedef   ^   FAST_InitData    IceFloe_InitOutputType      OutData_IceF     -  -
 typedef   ^   FAST_InitData    IceD_InitInputType           InData_IceD     -  -  -  "IceD Initialization input data"
 typedef   ^   FAST_InitData    IceD_InitOutputType         OutData_IceD     -  -  -  "IceD Initialization output data (each instance will have the same output channels)"
 typedef   ^   FAST_InitData    SlD_InitInputType            InData_SlD      -  -  -  "SlD Initialization input data"
-typedef   ^   FAST_InitData    SlD_InitOutputType          OutData_SlD      -  -  -  "SlD Initialization output data"
+typedef   ^   FAST_InitData    SlD_InitOutputType          OutData_SlD      :  -  -  "SlD Initialization output data"
 
 
 # ..... FAST External Initialization Input data .......................................................................................................

@@ -67,7 +67,7 @@ IMPLICIT NONE
     LOGICAL  :: Linearize = .FALSE.      !< Flag that tells this module if the glue code wants to linearize. [-]
     LOGICAL  :: VisMeshes = .FALSE.      !< Glue code requesting visualization meshes [-]
     TYPE(SeaSt_WaveFieldType) , POINTER :: WaveField => NULL()      !< Pointer to SeaState wave field [-]
-    TYPE(MeshType)  :: CplInitMotion      !< Optional point mesh at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); when committed, it is mapped onto the coupled objects and replaces PtfmInit (not used in FAST.Farm farm-level mode) [-]
+    TYPE(MeshType) , DIMENSION(:), ALLOCATABLE  :: CplInitMotion      !< Optional point meshes, one per port, at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); a committed mesh is mapped onto the coupled objects of its port and replaces PtfmInit (not used in FAST.Farm farm-level mode) [-]
   END TYPE MD_InitInputType
 ! =======================
 ! =========  MD_LineProp  =======
@@ -477,6 +477,10 @@ IMPLICIT NONE
 ! =========  MD_ParameterType  =======
   TYPE, PUBLIC :: MD_ParameterType
     INTEGER(IntKi)  :: nLineTypes = 0      !< number of line types []
+    REAL(DbKi)  :: dtIC = 0.0_R8Ki      !< convergence check time step of the dynamic relaxation, as read [[s]]
+    REAL(DbKi)  :: TMaxIC = 0.0_R8Ki      !< maximum time of the dynamic relaxation [[s]]
+    REAL(ReKi)  :: CdScaleIC = 0.0_ReKi      !< factor on the drag coefficients during the dynamic relaxation [[-]]
+    REAL(ReKi)  :: threshIC = 0.0_ReKi      !< convergence tolerance of the dynamic relaxation [[-]]
     INTEGER(IntKi)  :: nRodTypes = 0      !< number of rod types []
     INTEGER(IntKi)  :: nPoints = 0      !< number of Point objects []
     INTEGER(IntKi)  :: nPointsExtra = 0      !< size of the Point arrays: number of Point objects including one for each line failure []
@@ -519,7 +523,8 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: Current = 0      !< Flag for whether or how to consider currents. (0: no currents, 1: old method, 2: hybrid method, 3: SeaState method) [-]
     INTEGER(IntKi)  :: WaterKin = 0      !< Flag for whether or how to consider water kinematics. (0: no kinematics, 1: old method, 2: hybrid method, 3: SeaState method) [-]
     TYPE(SeaSt_WaveFieldType) , POINTER :: WaveField => NULL()      !< Pointer to SeaState wave field [-]
-    INTEGER(IntKi)  :: nTurbines = 0_IntKi      !< Number of turbines if MoorDyn is performing an array-level simulation with FAST.Farm, otherwise 1 [-]
+    INTEGER(IntKi)  :: nTurbines = 0_IntKi      !< Number of coupling meshes: the number of turbines if MoorDyn is performing an array-level simulation with FAST.Farm, otherwise the number of ports (1 unless the input file uses Port<N> attachments) [-]
+    LOGICAL  :: FarmMode = .FALSE.      !< MoorDyn is performing an array-level simulation with FAST.Farm (InitInp%FarmSize > 0) [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: TurbineRefPos      !< reference position of turbines in farm, shape: 3, nTurbines [-]
     REAL(DbKi)  :: mu_kT = 0.0_R8Ki      !< transverse kinetic friction coefficient [(-)]
     REAL(DbKi)  :: mu_kA = 0.0_R8Ki      !< axial kinetic friction coefficient [(-)]
@@ -686,6 +691,7 @@ subroutine MD_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrSta
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
@@ -743,15 +749,30 @@ subroutine MD_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrSta
    DstInitInputData%Linearize = SrcInitInputData%Linearize
    DstInitInputData%VisMeshes = SrcInitInputData%VisMeshes
    DstInitInputData%WaveField => SrcInitInputData%WaveField
-   call MeshCopy(SrcInitInputData%CplInitMotion, DstInitInputData%CplInitMotion, CtrlCode, ErrStat2, ErrMsg2 )
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
+   if (allocated(SrcInitInputData%CplInitMotion)) then
+      LB(1:1) = lbound(SrcInitInputData%CplInitMotion)
+      UB(1:1) = ubound(SrcInitInputData%CplInitMotion)
+      if (.not. allocated(DstInitInputData%CplInitMotion)) then
+         allocate(DstInitInputData%CplInitMotion(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitInputData%CplInitMotion.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshCopy(SrcInitInputData%CplInitMotion(i1), DstInitInputData%CplInitMotion(i1), CtrlCode, ErrStat2, ErrMsg2 )
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+      end do
+   end if
 end subroutine
 
 subroutine MD_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
    type(MD_InitInputType), intent(inout) :: InitInputData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'MD_DestroyInitInput'
@@ -769,14 +790,23 @@ subroutine MD_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
       deallocate(InitInputData%OutList)
    end if
    nullify(InitInputData%WaveField)
-   call MeshDestroy( InitInputData%CplInitMotion, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitInputData%CplInitMotion)) then
+      LB(1:1) = lbound(InitInputData%CplInitMotion)
+      UB(1:1) = ubound(InitInputData%CplInitMotion)
+      do i1 = LB(1), UB(1)
+         call MeshDestroy( InitInputData%CplInitMotion(i1), ErrStat2, ErrMsg2)
+         call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      end do
+      deallocate(InitInputData%CplInitMotion)
+   end if
 end subroutine
 
 subroutine MD_PackInitInput(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(MD_InitInputType), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'MD_PackInitInput'
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    logical         :: PtrInIndex
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%g)
@@ -801,7 +831,15 @@ subroutine MD_PackInitInput(RF, Indata)
          call SeaSt_WaveField_PackSeaSt_WaveFieldType(RF, InData%WaveField) 
       end if
    end if
-   call MeshPack(RF, InData%CplInitMotion) 
+   call RegPack(RF, allocated(InData%CplInitMotion))
+   if (allocated(InData%CplInitMotion)) then
+      call RegPackBounds(RF, 1, lbound(InData%CplInitMotion), ubound(InData%CplInitMotion))
+      LB(1:1) = lbound(InData%CplInitMotion)
+      UB(1:1) = ubound(InData%CplInitMotion)
+      do i1 = LB(1), UB(1)
+         call MeshPack(RF, InData%CplInitMotion(i1)) 
+      end do
+   end if
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -809,6 +847,7 @@ subroutine MD_UnPackInitInput(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(MD_InitInputType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'MD_UnPackInitInput'
+   integer(B4Ki)   :: i1, i2
    integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
@@ -848,7 +887,19 @@ subroutine MD_UnPackInitInput(RF, OutData)
    else
       OutData%WaveField => null()
    end if
-   call MeshUnpack(RF, OutData%CplInitMotion) ! CplInitMotion 
+   if (allocated(OutData%CplInitMotion)) deallocate(OutData%CplInitMotion)
+   call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
+   if (IsAllocAssoc) then
+      call RegUnpackBounds(RF, 1, LB, UB); if (RegCheckErr(RF, RoutineName)) return
+      allocate(OutData%CplInitMotion(LB(1):UB(1)),stat=stat)
+      if (stat /= 0) then 
+         call SetErrStat(ErrID_Fatal, 'Error allocating OutData%CplInitMotion.', RF%ErrStat, RF%ErrMsg, RoutineName)
+         return
+      end if
+      do i1 = LB(1), UB(1)
+         call MeshUnpack(RF, OutData%CplInitMotion(i1)) ! CplInitMotion 
+      end do
+   end if
 end subroutine
 
 subroutine MD_CopyLineProp(SrcLinePropData, DstLinePropData, CtrlCode, ErrStat, ErrMsg)
@@ -3593,6 +3644,10 @@ subroutine MD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    ErrStat = ErrID_None
    ErrMsg  = ''
    DstParamData%nLineTypes = SrcParamData%nLineTypes
+   DstParamData%dtIC = SrcParamData%dtIC
+   DstParamData%TMaxIC = SrcParamData%TMaxIC
+   DstParamData%CdScaleIC = SrcParamData%CdScaleIC
+   DstParamData%threshIC = SrcParamData%threshIC
    DstParamData%nRodTypes = SrcParamData%nRodTypes
    DstParamData%nPoints = SrcParamData%nPoints
    DstParamData%nPointsExtra = SrcParamData%nPointsExtra
@@ -3684,6 +3739,7 @@ subroutine MD_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%WaterKin = SrcParamData%WaterKin
    DstParamData%WaveField => SrcParamData%WaveField
    DstParamData%nTurbines = SrcParamData%nTurbines
+   DstParamData%FarmMode = SrcParamData%FarmMode
    if (allocated(SrcParamData%TurbineRefPos)) then
       LB(1:2) = lbound(SrcParamData%TurbineRefPos)
       UB(1:2) = ubound(SrcParamData%TurbineRefPos)
@@ -3993,6 +4049,10 @@ subroutine MD_PackParam(RF, Indata)
    logical         :: PtrInIndex
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%nLineTypes)
+   call RegPack(RF, InData%dtIC)
+   call RegPack(RF, InData%TMaxIC)
+   call RegPack(RF, InData%CdScaleIC)
+   call RegPack(RF, InData%threshIC)
    call RegPack(RF, InData%nRodTypes)
    call RegPack(RF, InData%nPoints)
    call RegPack(RF, InData%nPointsExtra)
@@ -4050,6 +4110,7 @@ subroutine MD_PackParam(RF, Indata)
       end if
    end if
    call RegPack(RF, InData%nTurbines)
+   call RegPack(RF, InData%FarmMode)
    call RegPackAlloc(RF, InData%TurbineRefPos)
    call RegPack(RF, InData%mu_kT)
    call RegPack(RF, InData%mu_kA)
@@ -4105,6 +4166,10 @@ subroutine MD_UnPackParam(RF, OutData)
    type(c_ptr)     :: Ptr
    if (RF%ErrStat /= ErrID_None) return
    call RegUnpack(RF, OutData%nLineTypes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%dtIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%TMaxIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%CdScaleIC); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%threshIC); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nRodTypes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nPoints); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nPointsExtra); if (RegCheckErr(RF, RoutineName)) return
@@ -4177,6 +4242,7 @@ subroutine MD_UnPackParam(RF, OutData)
       OutData%WaveField => null()
    end if
    call RegUnpack(RF, OutData%nTurbines); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%FarmMode); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%TurbineRefPos); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%mu_kT); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%mu_kA); if (RegCheckErr(RF, RoutineName)) return

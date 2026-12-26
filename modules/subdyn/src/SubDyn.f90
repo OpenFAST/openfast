@@ -268,6 +268,8 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
       CALL GetRoot( InitInput%SDInputFile, Init%RootName )
    ELSE
       Init%RootName = TRIM(InitInput%RootName)//'.SD'
+      ! With several SubDyn instances the glue code numbers them: <root>.SD1.*, <root>.SD2.*, ...
+      IF (InitInput%InstNum > 0) Init%RootName = TRIM(Init%RootName)//TRIM(Num2LStr(InitInput%InstNum))
    END IF
 
    ! Parse the SubDyn inputs

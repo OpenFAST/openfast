@@ -49,7 +49,7 @@ typedef   ^           ^                CHARACTER(ChanLen)    OutList        {:} 
 typedef   ^           ^                Logical               Linearize      -   .FALSE. -  "Flag that tells this module if the glue code wants to linearize." -
 typedef   ^           ^                Logical               VisMeshes      -   .FALSE. -  "Glue code requesting visualization meshes" -
 typedef   ^           ^                SeaSt_WaveFieldType   *WaveField     -     -     -  "Pointer to SeaState wave field" -
-typedef   ^           ^                MeshType              CplInitMotion  -     -     -  "Optional point mesh at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); when committed, it is mapped onto the coupled objects and replaces PtfmInit (not used in FAST.Farm farm-level mode)" -
+typedef   ^           ^                MeshType              CplInitMotion {:}    -     -  "Optional point meshes, one per port, at the initial pose of the structure the coupled objects attach to (e.g., RigidDyn bodies); a committed mesh is mapped onto the coupled objects of its port and replaces PtfmInit (not used in FAST.Farm farm-level mode)" -
 
 # nvm # Farm-level simulation inputs - these are passed by FAST.Farm - the arrays are populated from the individual turbine-level MoorDyn instances
 # nvm typedef   ^       ^                    MeshType     FarmCoupledKinematics  {:}    -    -   "array of input kinematics meshes from each of the turbine-level MoorDyn instances"  "[m, m/s]"
@@ -438,6 +438,10 @@ typedef   ^       ^                    IntKi               FailStatus        {:}
 
 ## ============================== Parameters ============================================================================================================================================
 typedef   ^       ParameterType        IntKi               nLineTypes     -     0    -   "number of line types"                       ""
+typedef   ^       ^                    DbKi                dtIC           -     -    -   "convergence check time step of the dynamic relaxation, as read"   "[s]"
+typedef   ^       ^                    DbKi                TMaxIC         -     -    -   "maximum time of the dynamic relaxation"   "[s]"
+typedef   ^       ^                    ReKi                CdScaleIC      -     -    -   "factor on the drag coefficients during the dynamic relaxation"   "[-]"
+typedef   ^       ^                    ReKi                threshIC       -     -    -   "convergence tolerance of the dynamic relaxation"   "[-]"
 typedef   ^       ^                    IntKi               nRodTypes      -     0    -   "number of rod types"                        ""
 typedef   ^       ^                    IntKi               nPoints        -     0    -   "number of Point objects"               ""
 typedef   ^       ^                    IntKi               nPointsExtra   -     0    -   "size of the Point arrays: number of Point objects including one for each line failure"               ""
@@ -481,7 +485,8 @@ typedef   ^       ^                    IntKi               WaveKin        -     
 typedef   ^       ^                    IntKi               Current        -     0    -   "Flag for whether or how to consider currents. (0: no currents, 1: old method, 2: hybrid method, 3: SeaState method)"
 typedef   ^       ^                    IntKi               WaterKin       -     0    -   "Flag for whether or how to consider water kinematics. (0: no kinematics, 1: old method, 2: hybrid method, 3: SeaState method)"
 typedef   ^       ^                    SeaSt_WaveFieldType *WaveField     -     -    -   "Pointer to SeaState wave field" -
-typedef   ^       ^                    IntKi               nTurbines      -     -    -   "Number of turbines if MoorDyn is performing an array-level simulation with FAST.Farm, otherwise 1"
+typedef   ^       ^                    IntKi               nTurbines      -     -    -   "Number of coupling meshes: the number of turbines if MoorDyn is performing an array-level simulation with FAST.Farm, otherwise the number of ports (1 unless the input file uses Port<N> attachments)"
+typedef   ^       ^                    Logical             FarmMode       -  .FALSE.  -   "MoorDyn is performing an array-level simulation with FAST.Farm (InitInp%FarmSize > 0)"     -
 typedef   ^       ^                    ReKi                TurbineRefPos {:}{:} -    -   "reference position of turbines in farm, shape: 3, nTurbines"     -
 typedef   ^       ^                    DbKi                mu_kT          -     -    -   "transverse kinetic friction coefficient" "(-)"
 typedef   ^       ^                    DbKi                mu_kA          -     -    -   "axial kinetic friction coefficient" "(-)"
