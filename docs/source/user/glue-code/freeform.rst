@@ -395,7 +395,8 @@ Options of the module rows
    * - BeamDyn
      - ``at x y z`` (m)
      - Global reference position of the beam root.  The beam stands along
-       global Z unless ``rot`` is given
+       global Z unless ``rot`` is given.  A root with no connection into its
+       ``Root`` port is clamped at this position
    * - BeamDyn
      - ``rot roll pitch yaw`` (deg)
      - Reference orientation of the beam root: yaw about global Z, then pitch
@@ -602,7 +603,8 @@ module, not from the connection table:
 - AeroDyn and SubDyn are the exception: the number of blades of an AeroDyn
   rotor and the number of transition pieces of a SubDyn instance are the
   highest ``BladeRoot(k)`` and ``TP(k)`` that the table connects, and every
-  number up to it must be connected.
+  number up to it must be connected.  A SubDyn instance with no ``TP``
+  connection has no transition piece.
 
 A connection to a port number that the instance does not have is an error.
 
@@ -751,7 +753,6 @@ The rules of the ``Standard`` format on module combinations assume the topology
 of a wind or marine turbine and do not apply.  The free-form format checks only what a
 module or a feature itself needs:
 
-- the model has at least one ElastoDyn or RigidDyn instance;
 - HydroDyn, IceFloe and IceDyn need SeaState, and SoilDyn needs SubDyn;
 - MHK models, ``CalcSteady`` and AeroDisk need an ElastoDyn instance;
 - the blades of an ElastoDyn instance are either all BeamDyn instances or all
@@ -764,7 +765,23 @@ module or a feature itself needs:
   and the old VTK format (``VTK_type = 4``) are not supported; they remain
   available in the ``Standard`` format.
 
-An instance that nothing is connected to is an independent part of the model.
+No particular structural module is required.  Any instance whose motion no
+other instance drives is a starting point of the model:
+
+- an ElastoDyn or RigidDyn instance;
+- a SubDyn instance with no connection into a ``TP(k)`` port.  The structure
+  is held at its reaction joints, or, without reaction joints, floats on its
+  own rigid-body motion.  Its input file must agree with the table: no
+  interface joints for a structure held at its reaction joints, and for a
+  floating structure only the interface joint that is the reference point of
+  the rigid-body motion (``TPID`` = 0).  SubDyn stops with an error otherwise;
+- a BeamDyn instance with no connection into its ``Root`` port.  Its root is
+  clamped at the reference position of its row (``at``, with ``rot`` for an
+  orientation other than upright), which is required in this case.
+
+The meshes of such an instance drive other modules like those of any other
+instance.  An instance that nothing is connected to is an independent part of
+the model.
 
 .. _glue-code-freeform-limits:
 
@@ -779,10 +796,10 @@ Limitations
 - **Checks of the tables are partial.**
 
   - A connection that a module needs in order to initialize is required: the
-    ``Root`` of a BeamDyn instance, the ``Hub``, ``Nacelle`` and
-    ``BladeRoot(k)`` of an AeroDyn rotor, the ``Hub`` of AeroDisk, the
-    ``TP(k)`` of a SubDyn instance, the ``Platform`` of an ExtPtfm instance and
-    the ``Soil`` of a SoilDyn instance.
+    ``Hub``, ``Nacelle`` and ``BladeRoot(k)`` of an AeroDyn rotor, the ``Hub``
+    of AeroDisk, the ``Platform`` of an ExtPtfm instance and the ``Soil`` of a
+    SoilDyn instance.  The ``Root`` of a BeamDyn instance needs a connection
+    or a reference position (``at``).
   - Any other port left without a connection is not reported, apart from the
     numbered ports of MoorDyn, RigidDyn and IceDyn.  That part of the model
     then receives no motion and returns no loads.
