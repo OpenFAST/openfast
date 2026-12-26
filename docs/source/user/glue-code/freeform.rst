@@ -712,6 +712,74 @@ relative to a rotor plane that such a surface does not have.  Each section then
 sees the relative flow in its own orientation, which is the projection AeroDyn
 uses with OLAF.
 
+.. _glue-code-freeform-flags:
+
+Rotor membership, linearization flags and damping
+-------------------------------------------------
+
+Some properties of an instance depend on whether it is part of a rotor.  The
+tables decide part of this, and the rest stays with the module.
+
+**What the tables decide.**  An instance belongs to the rotor of an ElastoDyn
+instance when the tables tie it to that instance:
+
+- a BeamDyn instance whose ``Root`` is connected to a ``BladeRoot(k)`` port of
+  the instance;
+- an AeroDyn rotor or an AeroDisk instance whose ``Hub`` is connected to the
+  ``Hub`` port of the instance;
+- the ServoDyn row that names the instance.
+
+Every other instance belongs to no rotor.  Rotor membership passes on the
+``Mirror`` flag, pairs the controller signals
+(:ref:`glue-code-freeform-signals`) and selects the blades that receive the
+steady-state damping described below.
+
+The glue code also marks the meshes that have a connection.  The solver and
+the linearization take the inputs and outputs they couple from these marks,
+so a connection of the table is treated like a connection made by the rules
+of the ``Standard`` format, and nothing needs to be set by the user.
+
+**What stays with the module.**  The *Rotating Frame?* column of a
+linearization file, which the multi-blade coordinate transformation in
+post-processing relies on, is filled from a flag that each module sets on its
+own variables.  The glue code writes the flag as the module set it and does
+not derive it from the tables:
+
+- ElastoDyn, AeroDyn and ServoDyn mark their blade quantities as rotating,
+  whatever the instance or the rotor is connected to;
+- BeamDyn marks its states as rotating when ``RotStates`` is ``True`` in its
+  input file, and its output channels as rotating unless the channel is given
+  in the global frame.
+
+For a BeamDyn instance that is not a blade of a rotor, such as a mast or a
+clamped beam, set ``RotStates`` to ``False``.  Its output channels in the
+frames of the beam, and the blade quantities of an AeroDyn rotor used as a
+lifting surface, are still marked as rotating although they are not.  They
+should be left out of the multi-blade coordinate transformation.
+
+**Damping of a BeamDyn instance.**  Two kinds of damping can act on a beam,
+and neither depends on ElastoDyn being the module at its root:
+
+- *Structural damping*, set in the BeamDyn blade file, is internal to the
+  beam and works the same for any root connection, a clamped root included.
+  Stiffness-proportional damping (``damp_type = 1``) acts on the strain rates
+  of the beam, which a rigid-body motion of the root does not produce.  Modal
+  damping (``damp_type = 2``) uses the modes of the beam with its root held
+  and acts on the velocities of the nodes relative to the rigid-body motion
+  of the root.  The instance that drives the root must therefore supply a
+  root velocity, angular velocity included, that is consistent with the root
+  displacement it supplies.  The modes are computed once, when the module is
+  initialized, and are not computed again when the initial motion of the
+  root is set in the second initialization pass.
+- *Steady-state damping* (``Bld_Kdmp``, used with ``CalcSteady``) is added by
+  the glue code to help a rotor settle to a periodic operating point.  It is
+  applied to the BeamDyn instances that are blades of a rotor, after the
+  rotation of that rotor, taken from the hub of its ElastoDyn instance, is
+  removed from the node velocities.  A BeamDyn instance that is not a blade
+  of a rotor receives none, and ``Twr_Kdmp`` acts on the tower of ElastoDyn
+  only.  Such an instance settles through its own structural damping and the
+  damping of the loads on it.
+
 .. _glue-code-freeform-wiring:
 
 Exported wiring table
