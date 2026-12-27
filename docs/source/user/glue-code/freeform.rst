@@ -472,8 +472,12 @@ of the row's module type is an error, and so is an ``at``, ``at(k)`` or
 ``rot`` that is not followed by three numbers, each written out in full.  On a
 SubDyn row the position is always written with the number of the transition
 piece, each number once, and only for a transition piece that has a
-connection.  A row holds at most 64 option words and 4095 characters, which is
-room for 16 transition pieces.
+connection.  A SubDyn instance can have at most nine transition pieces that
+are connected to other modules, a limit set by its interface output channels;
+a row of the module table (at most 64 option words and 4095 characters) has
+room for the reference positions of all nine.  A longer row, in the module
+table or in the connection table, is an error, and so is an option word of
+more than 128 characters; nothing is cut off silently.
 
 .. _glue-code-freeform-signals:
 
@@ -731,8 +735,9 @@ Two things follow for the user:
   for example at the tip of the beam.
 - **No closed chain of motion.**  A chain of connections in which the motion
   comes back to the instance it started from has no starting point and is an
-  error; the message names the instances on the chain.  A mooring line between
-  two bodies is not such a chain, since both bodies drive MoorDyn.
+  error; the message names the instances on the chain, or one port on it.  A
+  mooring line between two bodies is not such a chain, since both bodies
+  drive MoorDyn.
 
 Initial conditions are set in the module input files as in the ``Standard``
 format.
@@ -903,6 +908,12 @@ The meshes of such an instance drive other modules like those of any other
 instance.  An instance that nothing is connected to is an independent part of
 the model.
 
+The model needs at least one instance of ElastoDyn, RigidDyn, BeamDyn,
+SubDyn, ExtPtfm, HydroDyn or MoorDyn.  These are the module types that the
+solver advances in time; the other module types supply data or loads to them
+and cannot be simulated on their own, so a model of SeaState or InflowWind
+alone is an error.
+
 .. _glue-code-freeform-limits:
 
 Limitations
@@ -937,8 +948,11 @@ Limitations
   prepared from the blades of the first rotor and reused for every rotor, in
   both input formats.  The surfaces are correct when the k-th AeroDyn row is
   the rotor of the k-th ElastoDyn instance and these rotors all have the same
-  blades.  A mast, or a sail listed after these rotors, does not disturb
-  them, but it has no surface of its own.  Otherwise, for example with a sail
+  blades.  Each blade is drawn from the module that models it, the BeamDyn
+  instance on its blade root or ElastoDyn.  A BeamDyn instance that is not a
+  blade, such as a mast, does not disturb the blades wherever its row stands
+  in the module table, and neither does a sail listed after these rotors;
+  neither has a surface of its own.  Otherwise, for example with a sail
   on the first AeroDyn row, the surfaces are wrong or the run can fail; use
   the mesh output (``VTK_type`` 2 or 3) for such a model.
 - **Controller links to SubDyn and MoorDyn** (substructure structural control
