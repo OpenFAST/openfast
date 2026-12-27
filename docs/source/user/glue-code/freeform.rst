@@ -282,7 +282,13 @@ and is used with ``->``.
    * -
      - ``Beam``
      - left
-     - The beam along its length
+     - The beam along its length, as a line; takes line loads, such as the
+       aerodynamic loads of an AeroDyn blade
+   * -
+     - ``PointLoad``
+     - left
+     - The finite-element nodes of the beam, as points; takes point loads,
+       such as the reaction of a SubDyn transition piece
    * - SubDyn
      - ``TP(k)``
      - right
@@ -372,6 +378,29 @@ is attached through its options.
 
 Only the ports of this table can be connected.  A mesh that has no port name
 cannot be written in the connection table.
+
+**The two left ports of BeamDyn.**  A BeamDyn instance takes loads in two
+ways, and each has its own port.  Both can be used on the same instance, for
+example AeroDyn on ``Beam`` and a SubDyn transition piece on ``PointLoad``.
+
+- ``Beam`` is a line along the beam and takes loads per unit length.  It is
+  for a right port whose loads are on a line, such as ``Blade(k)`` of AeroDyn.
+  A right port that returns point loads cannot be connected to ``Beam``; the
+  run stops with an error that names ``PointLoad``.
+- ``PointLoad`` is the set of finite-element nodes of the beam, as points.
+  Each point of the right port is tied rigidly to the nearest node: it
+  receives the motion of that node, and its load is applied at that node
+  together with the moment of the offset between the two.  Force and moment
+  are therefore passed on in full, and motion and loads use the same node.
+
+A point connected to ``PointLoad`` should lie on a node, or close to one,
+because the beam between the point and the node is treated as rigid.  The
+root and the tip are nodes, and so are the ends of every member of the
+BeamDyn input file; a beam of several members has a node at each member
+boundary (several members require Gaussian quadrature in BeamDyn).  The number
+of nodes is the order of the elements times the number of members, plus one.
+With many points on the right port, the loads are collected on the nearest
+nodes, so the beam needs enough nodes along the connected length.
 
 .. _glue-code-freeform-options:
 
@@ -688,15 +717,18 @@ Two things follow for the user:
 - **Reference position.**  The port that a BeamDyn root, an AeroDyn rotor or a
   SubDyn transition piece is connected to may not be able to supply a
   reference position in the first pass.  Examples are a BeamDyn root on a
-  structural node of SubDyn, and a SubDyn transition piece on the beam of a
-  BeamDyn instance that is not a rotor blade: the port has many nodes, and
-  that BeamDyn instance is initialized after SubDyn.  The run then stops with
+  structural node of SubDyn, and a SubDyn transition piece on the
+  ``PointLoad`` port of a BeamDyn instance that is not a rotor blade: the port
+  has many nodes, and that BeamDyn instance is initialized after SubDyn.  The run then stops with
   an error that asks for a reference position, which is given under the
   options of the row: ``at`` (and ``rot``) for BeamDyn and AeroDyn, ``at(k)``
   for transition piece ``k`` of SubDyn.  A given position always takes
   precedence over that of the connected port.  The two meshes of the
-  connection are still matched by nearest neighbor, so the given position
-  should lie on the connected port, for example at the tip of the beam.
+  connection are still matched by the mesh mapping: a point is tied to the
+  nearest point of a port made of points, and is projected onto the line of
+  a port made of line elements, where it takes the motion interpolated along
+  that line.  The given position should therefore lie on the connected port,
+  for example at the tip of the beam.
 - **No closed chain of motion.**  A chain of connections in which the motion
   comes back to the instance it started from has no starting point and is an
   error; the message names the instances on the chain.  A mooring line between
