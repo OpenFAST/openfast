@@ -2021,9 +2021,10 @@ subroutine FlexTopo_PortNames(ModID, Names)
       !    Platform:      y%PlatformPtMesh     | u%PlatformPtMesh
       Names = [character(16) :: 'BladeRoot', 'Blade', 'Hub', 'Nacelle', 'Tower', 'TailFin', 'Platform']
    case (Module_BD)
-      !    Root:  u%RootMotion | y%ReactionForce   (right)
-      !    Beam:  y%BldMotion  | u%DistrLoad       (left)
-      Names = [character(16) :: 'Root', 'Beam']
+      !    Root:       u%RootMotion  | y%ReactionForce   (right)
+      !    Beam:       y%BldMotion   | u%DistrLoad       (left; line loads)
+      !    PointLoad:  y%PointMotion | u%PointLoad       (left; point loads, at the finite-element nodes)
+      Names = [character(16) :: 'Root', 'Beam', 'PointLoad']
    case (Module_AD)
       ! All ports receive motion and return loads (right of the arrow). The meshes are those of the rotor,
       ! u%rotors(i)%... and y%rotors(i)%...
@@ -2329,8 +2330,9 @@ subroutine FlexTopo_GetPort(ModID, PortName, Idx, IsSrc, HasLoad, MotionDL, Load
 
    case (Module_BD)
       select case (trim(PortName))
-      case ('ROOT');      IsSrc = .false.; MotionDL = DatLoc(BD_u_RootMotion); LoadDL = DatLoc(BD_y_ReactionForce)
-      case ('BEAM');      IsSrc = .true.;  MotionDL = DatLoc(BD_y_BldMotion);  LoadDL = DatLoc(BD_u_DistrLoad)
+      case ('ROOT');      IsSrc = .false.; MotionDL = DatLoc(BD_u_RootMotion);  LoadDL = DatLoc(BD_y_ReactionForce)
+      case ('BEAM');      IsSrc = .true.;  MotionDL = DatLoc(BD_y_BldMotion);   LoadDL = DatLoc(BD_u_DistrLoad)
+      case ('POINTLOAD'); IsSrc = .true.;  MotionDL = DatLoc(BD_y_PointMotion); LoadDL = DatLoc(BD_u_PointLoad)
       case default;       Found = .false.
       end select
 
@@ -2545,6 +2547,17 @@ subroutine FlexTopo_AddMappings(Mappings, Mods, Turbine, Conn, ErrStat, ErrMsg)
                             ErrStat, ErrMsg, RoutineName)
             return
          end do
+         ! BeamDyn takes line loads on port "Beam" and point loads on port "PointLoad". Point loads sent to "Beam" would be
+         ! turned into line loads by the mesh mapping, which BeamDyn's quadrature does not integrate back to the same load
+         if (Mods(iMod(1))%ID == Module_BD .and. trim(PortName(1)) == 'BEAM') then
+            if (SrcLoadsArePoints()) then
+               call SetErrStat(ErrID_Fatal, 'Connection "'//trim(ConnText)//'": port "'//trim(Conn(2, k))//'" returns point loads, and '// &
+                               'port "Beam" of BeamDyn takes line loads only. Use port "PointLoad" of the same BeamDyn instance, '// &
+                               'which takes point loads at the finite-element nodes: "'//trim(Mods(iMod(1))%Abbr)// &
+                               trim(Num2LStr(Ins(1)))//'.PointLoad"', ErrStat, ErrMsg, RoutineName)
+               return
+            end if
+         end if
          nMap = size(Mappings)
          call MapLoadMesh(Turbine, Mappings, &
                           SrcMod=Mods(iMod(2)), SrcDL=LoadDL(2), SrcDispDL=MotionDL(2), &
@@ -2600,6 +2613,16 @@ contains
       if (ErrStat3 >= AbortErrLev) call FAST_InputMeshPointer(Mods(iMod(1)), Turbine, MotionDL(1), DstDispMesh, INPUT_CURR, ErrStat3, ErrMsg3)
       if (ErrStat3 >= AbortErrLev) return
       LoadMeshesExist = SrcMesh%committed .and. DstMesh%committed .and. SrcDispMesh%committed .and. DstDispMesh%committed
+   end function
+   !> True if the load mesh of the right port of the present connection is made of point elements
+   logical function SrcLoadsArePoints()
+      type(MeshType), pointer :: SrcMesh
+      integer(IntKi)          :: ErrStat3
+      character(ErrMsgLen)    :: ErrMsg3
+      SrcLoadsArePoints = .false.
+      call FAST_OutputMeshPointer(Mods(iMod(2)), Turbine, LoadDL(2), SrcMesh, ErrStat3, ErrMsg3); if (ErrStat3 >= AbortErrLev) return
+      if (.not. SrcMesh%committed) return
+      SrcLoadsArePoints = SrcMesh%ElemTable(ELEMENT_POINT)%nelem > 0
    end function
 end subroutine
 

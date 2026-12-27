@@ -225,6 +225,8 @@ SUBROUTINE BD_Init( InitInp, u, p, x, xd, z, OtherState, y, MiscVar, Interval, I
    ELSE
       y%BldMotion%TranslationAcc  = 0.0_BDKi
       y%BldMotion%RotationAcc     = 0.0_BDKi
+      y%PointMotion%TranslationAcc = 0.0_BDKi
+      y%PointMotion%RotationAcc    = 0.0_BDKi
    ENDIF
       
       !.................................
@@ -1286,6 +1288,25 @@ subroutine Init_y( p, OtherState, u, y, ErrStat, ErrMsg)
    END SELECT   
    y%BldMotion%RefNode = 1
 
+   !.................................
+   ! y%PointMotion (motion of the finite-element nodes; pairs with u%PointLoad, which has the same nodes)
+   !.................................
+   CALL MeshCopy( SrcMesh           = u%PointLoad      &
+                 , DestMesh         = y%PointMotion    &
+                 , CtrlCode         = MESH_SIBLING     &
+                 , IOS              = COMPONENT_OUTPUT &
+                 , TranslationDisp  = .TRUE.           &
+                 , Orientation      = .TRUE.           &
+                 , TranslationVel   = .TRUE.           &
+                 , RotationVel      = .TRUE.           &
+                 , TranslationAcc   = .TRUE.           &
+                 , RotationAcc      = .TRUE.           &
+                 , ErrStat          = ErrStat2         &
+                 , ErrMess          = ErrMsg2          )
+      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+      if (ErrStat>=AbortErrLev) RETURN
+   y%PointMotion%RefNode = 1
+
 
 
    !.................................
@@ -1375,7 +1396,7 @@ subroutine Init_u( InitInp, p, OtherState, u, ErrStat, ErrMsg )
    u%RootMotion%RotationAcc(:,:)       = 0.0_ReKi
 
    !.................................
-   ! u%PointLoad (currently not used in FAST; from BD driver only)
+   ! u%PointLoad (point loads at the finite-element nodes; y%PointMotion has the motion of the same nodes)
    !.................................
 
    CALL MeshCreate( BlankMesh       = u%PointLoad      &
@@ -5663,6 +5684,8 @@ SUBROUTINE BD_InitStatesFromInput( u, p, x, OtherState, y, m, Force, Changed, Er
    ELSE
       y%BldMotion%TranslationAcc  = 0.0_BDKi
       y%BldMotion%RotationAcc     = 0.0_BDKi
+      y%PointMotion%TranslationAcc = 0.0_BDKi
+      y%PointMotion%RotationAcc    = 0.0_BDKi
    ENDIF
 
    call Cleanup()
@@ -6401,6 +6424,8 @@ subroutine BD_InitVars(u, p, x, y, m, InitOut, Linearize, ErrStat, ErrMsg)
                       Mesh=y%BldMotion)
    call MV_AddMeshVar(InitOut%Vars%y, 'Blade motion', [FieldTransAcc, FieldAngularAcc], DatLoc(BD_y_BldMotion), &
                       Mesh=y%BldMotion)
+   call MV_AddMeshVar(InitOut%Vars%y, 'Point motion', MotionFields, DatLoc(BD_y_PointMotion), &
+                      Mesh=y%PointMotion)
 
    do i = 1, p%NumOuts
       call MV_AddVar(InitOut%Vars%y, p%OutParam(i)%Name, FieldScalar, &
