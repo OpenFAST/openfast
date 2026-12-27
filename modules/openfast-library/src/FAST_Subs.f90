@@ -6002,7 +6002,7 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    REAL(SiKi)                              :: BladeLength, HubRad
    REAL(ReKi)                              :: VTKRotDir
    INTEGER(IntKi)                          :: topNode, baseNode
-   INTEGER(IntKi)                          :: NumBl, k, Indx, nRad
+   INTEGER(IntKi)                          :: NumBl, k, Indx, nRad, iBD
    LOGICAL                                 :: UseADtwr
    TYPE(MeshType), POINTER                 :: TowerMotionMesh
    CHARACTER(1024)                         :: vtkroot
@@ -6209,14 +6209,18 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
          END DO
       END IF
 
-   ELSE IF ( p_FAST%CompElast == Module_BD ) THEN
+   ELSE IF ( FAST_BDOfBlade(p_FAST, 1, 1) > 0 ) THEN
+      ! The blades of the first rotor are BeamDyn instances. A BeamDyn instance that is not a blade of a rotor (a mast, a
+      ! clamped beam) has no blade surface, and the model-wide switch CompElast does not tell the two apart.
       call WrScr('Using generic blade surfaces for BeamDyn (rectangular airfoil, constant chord). ') ! TODO make this an option
       rootNode = 1
       DO K=1,NumBl
-         tipNode  = BD%y(k)%BldMotion%NNodes
-         cylNode  = min(3,BD%y(k)%BldMotion%NNodes)
+         iBD = FAST_BDOfBlade(p_FAST, 1, K)
+         if (iBD == 0) cycle
+         tipNode  = BD%y(iBD)%BldMotion%NNodes
+         cylNode  = min(3,BD%y(iBD)%BldMotion%NNodes)
 
-         call SetVTKDefaultBladeParams(BD%y(k)%BldMotion, p_FAST%VTK_Surface%BladeShape(K), tipNode, rootNode, cylNode, 4, VTKRotDir, ErrStat2, ErrMsg2)
+         call SetVTKDefaultBladeParams(BD%y(iBD)%BldMotion, p_FAST%VTK_Surface%BladeShape(K), tipNode, rootNode, cylNode, 4, VTKRotDir, ErrStat2, ErrMsg2)
             CALL SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,RoutineName)
             IF (ErrStat >= AbortErrLev) RETURN
       END DO
@@ -8480,6 +8484,23 @@ LOGICAL FUNCTION FAST_RotorHasAD(p_FAST, iRot) RESULT(HasAD)
    end select
 END FUNCTION FAST_RotorHasAD
 !----------------------------------------------------------------------------------------------------------------------------------
+!> BeamDyn instance that models blade iBld of rotor iRot (an ElastoDyn instance); zero if that blade is not a BeamDyn instance.
+!! A BeamDyn instance that is not a blade of a rotor (free-form input format: a mast, a clamped beam) belongs to no rotor.
+INTEGER(IntKi) FUNCTION FAST_BDOfBlade(p_FAST, iRot, iBld) RESULT(iBD)
+   TYPE(FAST_ParameterType), INTENT(IN) :: p_FAST   !< Parameters for the glue code
+   INTEGER(IntKi),           INTENT(IN) :: iRot     !< Rotor number
+   INTEGER(IntKi),           INTENT(IN) :: iBld     !< Blade number in the rotor
+   INTEGER(IntKi)                       :: k
+   iBD = 0
+   if (.not. allocated(p_FAST%BDRotMap) .or. .not. allocated(p_FAST%BDBldMap)) return
+   do k = 1, min(size(p_FAST%BDRotMap), size(p_FAST%BDBldMap))
+      if (p_FAST%BDRotMap(k) == iRot .and. p_FAST%BDBldMap(k) == iBld) then
+         iBD = k
+         return
+      end if
+   end do
+END FUNCTION FAST_BDOfBlade
+!----------------------------------------------------------------------------------------------------------------------------------
 !> This routine writes a minimal subset of meshes (enough to visualize the turbine) to VTK-formatted files. It doesn't bother with
 !! returning an error code.
 SUBROUTINE WrVTK_BasicMeshes(p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, ExtInfw, HD, SD, SrvD, MAPp, FEAM, MD, Orca, IceF, IceD, SlD)
@@ -8727,20 +8748,28 @@ SUBROUTINE WrVTK_Surfaces(t_global, p_FAST, y_FAST, ED, SED, RD, BD, AD, IfW, Ex
             end do
          end do
       end if
-   ELSE IF ( p_FAST%CompElast == Module_BD .and. allocated(BD%y)) THEN
-      iBD = 0
+   ELSE IF ( (p_FAST%CompElast == Module_BD .or. p_FAST%CompElast == Module_ED) .and. allocated(ED%y) ) THEN
+      ! Each blade is written from the module that models it: the BeamDyn instance on that blade root, or ElastoDyn. The
+      ! model-wide switch CompElast does not say which, since BeamDyn instances need not be blades (a mast, a clamped beam)
+      ! and the rotors of a model can differ. The blade shapes are prepared from the first rotor only, so a blade whose
+      ! mesh does not have the node count of its shape is left out.
       do iRot = 1, p_FAST%NRotors
          do iBld = 1, p_FAST%RotNumBld(iRot)
-            iBD = iBD + 1
-            call MeshWrVTK_Ln2Surface (p_FAST%TurbinePos, BD%y(iBD)%BldMotion, trim(p_FAST%VTK_OutFileRoot)//'.Blade_R'//trim(num2lstr(iRot))//'B'//trim(num2lstr(iBld))//'Surface', &
-                                       y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth , verts=p_FAST%VTK_Surface%BladeShape(iBD)%AirfoilCoords )
-         end do
-      end do
-   ELSE IF ( p_FAST%CompElast == Module_ED ) THEN
-      do iRot = 1, p_FAST%NRotors
-         do iBld = 1, p_FAST%RotNumBld(iRot)
-            call MeshWrVTK_Ln2Surface (p_FAST%TurbinePos, ED%y(iRot)%BladeLn2Mesh(iBld), trim(p_FAST%VTK_OutFileRoot)//'.ED'//trim(Num2LStr(iRot))//'Blade'//trim(num2lstr(iBld))//'Surface', &
-                                       y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth , verts=p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords )
+            if (iBld > size(p_FAST%VTK_Surface%BladeShape)) cycle
+            if (.not. allocated(p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords)) cycle
+            iBD = FAST_BDOfBlade(p_FAST, iRot, iBld)
+            if (iBD > 0) then
+               if (.not. allocated(BD%y)) cycle
+               if (size(p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords, 3) /= BD%y(iBD)%BldMotion%NNodes) cycle
+               call MeshWrVTK_Ln2Surface (p_FAST%TurbinePos, BD%y(iBD)%BldMotion, trim(p_FAST%VTK_OutFileRoot)//'.Blade_R'//trim(num2lstr(iRot))//'B'//trim(num2lstr(iBld))//'Surface', &
+                                          y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth , verts=p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords )
+            else
+               if (.not. allocated(ED%y(iRot)%BladeLn2Mesh)) cycle
+               if (iBld > size(ED%y(iRot)%BladeLn2Mesh)) cycle
+               if (size(p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords, 3) /= ED%y(iRot)%BladeLn2Mesh(iBld)%NNodes) cycle
+               call MeshWrVTK_Ln2Surface (p_FAST%TurbinePos, ED%y(iRot)%BladeLn2Mesh(iBld), trim(p_FAST%VTK_OutFileRoot)//'.ED'//trim(Num2LStr(iRot))//'Blade'//trim(num2lstr(iBld))//'Surface', &
+                                          y_FAST%VTK_count, OutputFields, ErrStat2, ErrMsg2, p_FAST%VTK_tWidth , verts=p_FAST%VTK_Surface%BladeShape(iBld)%AirfoilCoords )
+            end if
          end do
       end do
    ! ELSE IF ( p_FAST%CompElast == Module_SED ) THEN   ! No surface info from SED
