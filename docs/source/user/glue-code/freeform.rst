@@ -412,6 +412,13 @@ Options of the module rows
      - The angle of attack of each blade section is taken from the flow in the
        section's own orientation, with no rotor plane; see
        :ref:`glue-code-freeform-lifting`
+   * - SubDyn
+     - ``at(k) x y z`` (m)
+     - Global reference position of transition piece ``k``, the point to which
+       SubDyn links the interface joints of that transition piece.  It takes
+       precedence over the position of the port connected to ``TP(k)`` and is
+       required when that port cannot supply one; see
+       :ref:`glue-code-freeform-init`
    * - ServoDyn
      - Name of an ElastoDyn row (required)
      - The instance this controller is attached to.  Its blades and its AeroDyn
@@ -432,8 +439,12 @@ row, and no instance can be named by two ServoDyn rows.  The other module types
 have no options.
 
 The options are checked when the file is read.  A word that is not an option
-of the row's module type is an error, and so is an ``at`` or ``rot`` that is
-not followed by three numbers, each written out in full.
+of the row's module type is an error, and so is an ``at``, ``at(k)`` or
+``rot`` that is not followed by three numbers, each written out in full.  On a
+SubDyn row the position is always written with the number of the transition
+piece, each number once, and only for a transition piece that has a
+connection.  A row holds at most 64 option words and 4095 characters, which is
+room for 16 transition pieces.
 
 .. _glue-code-freeform-signals:
 
@@ -662,8 +673,10 @@ A free-form model is initialized in two passes:
 
 1. **Data and reference geometry.**  The modules are initialized in a fixed
    order by module type.  A module that takes its reference position from
-   another module, such as the root of a BeamDyn beam or the hub and blade
-   roots of an AeroDyn rotor, reads it from the port it is connected to.
+   another module, such as the root of a BeamDyn beam, a transition piece of
+   SubDyn or the hub and blade roots of an AeroDyn rotor, reads it from the
+   port it is connected to, unless the position is given under the options of
+   its row.
 2. **Initial motion.**  The initial motion is passed through the model along
    the connections, from the instances that nothing drives to those that drive
    nothing, and the states that depend on it are set: the initial line shapes
@@ -672,11 +685,18 @@ A free-form model is initialized in two passes:
 
 Two things follow for the user:
 
-- **Reference position.**  The port that a BeamDyn root or an AeroDyn rotor is
-  connected to may not be able to supply a reference position in the first
-  pass, for example a structural node of SubDyn.  The run then stops with an
-  error that asks for a reference position, which is given with ``at`` (and
-  ``rot``) under the options of the row.
+- **Reference position.**  The port that a BeamDyn root, an AeroDyn rotor or a
+  SubDyn transition piece is connected to may not be able to supply a
+  reference position in the first pass.  Examples are a BeamDyn root on a
+  structural node of SubDyn, and a SubDyn transition piece on the beam of a
+  BeamDyn instance that is not a rotor blade: the port has many nodes, and
+  that BeamDyn instance is initialized after SubDyn.  The run then stops with
+  an error that asks for a reference position, which is given under the
+  options of the row: ``at`` (and ``rot``) for BeamDyn and AeroDyn, ``at(k)``
+  for transition piece ``k`` of SubDyn.  A given position always takes
+  precedence over that of the connected port.  The two meshes of the
+  connection are still matched by nearest neighbor, so the given position
+  should lie on the connected port, for example at the tip of the beam.
 - **No closed chain of motion.**  A chain of connections in which the motion
   comes back to the instance it started from has no starting point and is an
   error; the message names the instances on the chain.  A mooring line between
@@ -872,9 +892,9 @@ Limitations
     numbered ports of MoorDyn, RigidDyn and IceDyn.  That part of the model
     then receives no motion and returns no loads.
 
-- **Reference position.**  Only BeamDyn and AeroDyn rows have the ``at``
-  option.  The reference points of SubDyn and ExtPtfm cannot be set in the
-  module table.
+- **Reference position.**  BeamDyn, AeroDyn and SubDyn rows have an option for
+  the reference position.  The reference point of ExtPtfm cannot be set in
+  the module table.
 - **Wind signals of the controllers.**  InflowWind has one hub point and one
   lidar.  With several rotors, every controller receives the same hub-height
   wind and lidar signals, as in multi-rotor models of the ``Standard``
