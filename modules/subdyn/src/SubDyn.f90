@@ -27,6 +27,7 @@ Module SubDyn
    USE NWTC_Library
    USE SubDyn_Types
    USE SubDyn_Output
+   USE SubDyn_Output_Params, only: IntfSS
    USE SubDyn_Tests, only: SD_Tests
    USE SD_FEM
    USE FEM, only: FINDLOCI
@@ -290,6 +291,14 @@ SUBROUTINE SD_Init( InitInput, u, p, x, xd, z, OtherState, y, m, Interval, InitO
    if (Init%nTP/=p%nTP) then
       ErrStat2=ErrID_Fatal
       ErrMsg2=' SD Error: The number of transition pieces referenced by the interface nodes does not match that from the glue-code or SubDyn driver input file. '
+      if(Failed()) return
+   endif
+   ! The interface output channels (Intf<k>...) exist for a fixed number of transition pieces, and SDOut_MapOutputs fills
+   ! them for every transition piece that is driven from outside, whether or not the channels are requested
+   if (InitInput%nTP > size(IntfSS, 2)) then
+      ErrStat2=ErrID_Fatal
+      ErrMsg2=' SD Error: The number of transition pieces driven by the glue-code or SubDyn driver ('//trim(Num2LStr(InitInput%nTP))// &
+              ') exceeds the limit of '//trim(Num2LStr(size(IntfSS, 2)))//', which is set by the interface output channels. '
       if(Failed()) return
    endif
    call AllocAry(Init%TP_RefPoint, 3, Init%nTP, 'TP_RefPoint', ErrStat2, ErrMsg2); if(Failed()) return
