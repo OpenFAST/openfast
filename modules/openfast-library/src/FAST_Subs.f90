@@ -32,6 +32,7 @@ MODULE FAST_Subs
                            FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_MaxPortIdx, &
                            FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count, FlexTopo_OptAt, FlexTopo_HasOpt, &
                            FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_OptRot, FlexTopo_CheckPorts, &
+                           FlexTopo_OptAtNum, FlexTopo_MaxAtNum, &
                            InputFormat_Standard, InputFormat_FreeForm
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
@@ -2952,7 +2953,11 @@ CONTAINS
 
             Init%InData_SD%SubRotateZ = 0.0
 
-            ! Reference position of each transition piece from the source port it is connected to
+            ! Reference position of each transition piece: the one given under Options ("at(k) x y z"), which takes
+            ! precedence, otherwise that of the source port it is connected to. Without a given position the module of
+            ! the source port must be initialized already (fixed order of the first pass) and the port must be a
+            ! single point. With a given position and a source that is not initialized yet, the second pass of the
+            ! initialization (FlexTopo_InitMotion) sets the motion of the transition piece from the source port.
             ! A SubDyn instance without a connected transition piece stands alone: fixed at its reaction joints without
             ! interface joints, or floating on its own rigid-body motion. SubDyn compares the number with its input file.
             nBl = FlexTopo_MaxPortIdx(p_FAST, Module_SD, iSD, 'TP')
@@ -2966,11 +2971,38 @@ CONTAINS
                   call Cleanup(); return
                end if
             end do
+            if (FlexTopo_MaxAtNum(p_FAST, iInst) > nBl) then
+               call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'": option "at('// &
+                               TRIM(Num2LStr(FlexTopo_MaxAtNum(p_FAST, iInst)))//')" gives the reference position of a '// &
+                               'transition piece that has no connection (connected transition pieces: '// &
+                               TRIM(Num2LStr(nBl))//')', ErrStat, ErrMsg, RoutineName)
+               call Cleanup(); return
+            end if
             Init%InData_SD%nTP = nBl
             call AllocAry(Init%InData_SD%TP_RefPoint, 3, nBl, "TP_RefPoint", ErrStat2, ErrMsg2); if (Failed()) return
             do kk = 1, nBl
+               if (FlexTopo_OptAtNum(p_FAST, iInst, kk, AtPos)) then
+                  Init%InData_SD%TP_RefPoint(:,kk) = AtPos
+                  cycle
+               end if
                call FlexTopo_ConnSrc(p_FAST, TRIM(SDName)//'.TP('//TRIM(Num2LStr(kk))//')', Src, Found)
-               call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
+               nullify(Mesh)
+               if (FlexTopo_SrcReady(Src)) then
+                  call FlexTopo_SrcMesh(Src, Mesh); if (Failed()) return
+               end if
+               if (.not. associated(Mesh)) then
+                  call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'": the reference position of TP('// &
+                                  TRIM(Num2LStr(kk))//') cannot be set automatically: the module that drives it ('//TRIM(Src)// &
+                                  ') is initialized after SubDyn. Provide the position under Options in the module table ("at('// &
+                                  TRIM(Num2LStr(kk))//') x y z").', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               else if (Mesh%Nnodes /= 1) then
+                  call SetErrStat(ErrID_Fatal, 'SubDyn instance "'//TRIM(p_FAST%FlexInst(iInst)%Name)//'": the reference position of TP('// &
+                                  TRIM(Num2LStr(kk))//') cannot be set automatically: the port that drives it ('//TRIM(Src)// &
+                                  ') is not a single point. Provide the position under Options in the module table ("at('// &
+                                  TRIM(Num2LStr(kk))//') x y z").', ErrStat, ErrMsg, RoutineName)
+                  call Cleanup(); return
+               end if
                Init%InData_SD%TP_RefPoint(:,kk) = Mesh%Position(:,1)
             end do
 

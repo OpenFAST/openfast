@@ -41,12 +41,13 @@ public :: FlexTopo_ParseSpec
 ! the primary input file; the module switches (Comp*) are not read. Both tables are kept in the glue-code parameters
 ! (p_FAST%FlexInst and p_FAST%FlexConn), not in variables of this module, so that they belong to one model and are restored
 ! by a restart from a checkpoint file. The routines below take the glue-code parameters as their first argument.
-integer(IntKi), parameter, public   :: FlexInstMaxOpt = 12     !< Maximum number of option words on a row of the module table (size of FlexInst%Opt)
+integer(IntKi), parameter, public   :: FlexInstMaxOpt = 64     !< Maximum number of option words on a row of the module table (size of FlexInst%Opt)
+integer(IntKi), parameter           :: FlexRowLen = 4096       !< Maximum length of a row of the module table or the connection table
 integer(IntKi), parameter, public   :: InputFormat_Standard = 1   !< Primary input file with module switches and module input files
 integer(IntKi), parameter, public   :: InputFormat_FreeForm = 2   !< Primary input file with a module table and a connection table
 public :: FlexTopo_ReadFstTables, FlexTopo_InitOrder, FlexTopo_ConnSrc, FlexTopo_HasConn, FlexTopo_Count
 public :: FlexTopo_OptAt, FlexTopo_HasOpt, FlexTopo_ParsePort, FlexTopo_ResolvePort, FlexTopo_MaxPortIdx
-public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckPorts
+public :: FlexTopo_OptRot, FlexTopo_MotionOrder, FlexTopo_CheckPorts, FlexTopo_OptAtNum, FlexTopo_MaxAtNum
 public :: FlexTopo_SrvDSubDyn, FlexTopo_SrvDMoorDyn, FlexTopo_ExtPtfmHD
 
 integer(IntKi), parameter  :: Xfr_Invalid = 0, &
@@ -740,8 +741,8 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
    character(*), parameter    :: RoutineName = 'FlexTopo_ReadFstTables'
    integer(IntKi)             :: ErrStat2
    character(ErrMsgLen)       :: ErrMsg2
-   integer(IntKi)             :: i, j, k, n, nWords, ios, nConn, nVal
-   character(1024)            :: Line
+   integer(IntKi)             :: i, j, k, n, nWords, ios, nConn, nVal, kAt
+   character(FlexRowLen)      :: Line
    character(1024)            :: Words(3 + FlexInstMaxOpt + 1)
    character(64)              :: TypeUC, Key
    integer(IntKi)             :: nArrow
@@ -776,6 +777,12 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       if (UnEc > 0) write (UnEc, '(A)') trim(Line)
       k = index(Line, '!')
       if (k > 0) Line(k:) = ''
+      ! A row that fills the whole buffer may have been cut off, which would go unnoticed otherwise
+      if (len_trim(Line) == len(Line)) then
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table is longer than '// &
+                         trim(Num2LStr(len(Line) - 1))//' characters', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       ! Words of the row; a file name in quotes is one word, also with blanks in it
       Words = ''
       call GetWords(Line, Words, size(Words), IgnoreQuotes=.false.)
@@ -850,6 +857,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
    !    ElastoDyn    Mirror
    !    BeamDyn      at x y z      rot roll pitch yaw (with "at")
    !    AeroDyn      at x y z      LiftingLine
+   !    SubDyn       at(k) x y z   (reference point of transition piece k; each k once)
    !    ServoDyn     names of the module instances it acts on (checked below)
    !    any module   Reseed, NoInitPose (for testing the second pass of the initialization)
    do i = 1, n
@@ -862,7 +870,19 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
          call Conv2UC(Key)
          nVal = 0
          IsOpt = .false.
+         kAt = FlexTopo_AtNumber(p%FlexInst(i)%Opt(j))
+         if (kAt > 0) Key = 'AT(K)'
          select case (trim(Key))
+         case ('AT(K)')
+            IsOpt = p%FlexInst(i)%ModID == Module_SD .and. kAt > 0
+            nVal = 3
+            do k = 1, j - 1
+               if (IsOpt .and. FlexTopo_AtNumber(p%FlexInst(i)%Opt(k)) == kAt) then
+                  call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(p%FlexInst(i)%Name)//'": option "'// &
+                                  trim(p%FlexInst(i)%Opt(j))//'" is given twice', ErrStat, ErrMsg, RoutineName)
+                  return
+               end if
+            end do
          case ('RESEED', 'NOINITPOSE')
             IsOpt = .true.
          case ('MIRROR')
@@ -878,6 +898,11 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
             nVal = 3
             HasRot = .true.
          end select
+         if (.not. IsOpt .and. p%FlexInst(i)%ModID == Module_SD .and. trim(Key) == 'AT') then
+            call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(p%FlexInst(i)%Name)//'": a SubDyn row gives a reference '// &
+                            'position with the number of the transition piece, "at(k) x y z"', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
          if (.not. IsOpt) then
             call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(p%FlexInst(i)%Name)//'": "'//trim(p%FlexInst(i)%Opt(j))// &
                             '" is not an option of a module of this type', ErrStat, ErrMsg, RoutineName)
@@ -1476,6 +1501,54 @@ logical function FlexTopo_OptAt(p, iInst, Pos) result(HasAt)
    end do
 end function
 
+
+!> Number k of an option word "at(k)"; 0 if the word does not have that form
+integer(IntKi) function FlexTopo_AtNumber(Word) result(k)
+   character(*), intent(in)   :: Word
+   character(64)              :: Key
+   integer(IntKi)             :: n, ios
+   k = 0
+   if (len_trim(Word) > len(Key)) return
+   Key = Word
+   call Conv2UC(Key)
+   n = len_trim(Key)
+   if (n < 5) return
+   if (Key(1:3) /= 'AT(' .or. Key(n:n) /= ')') return
+   if (verify(Key(4:n - 1), '0123456789') /= 0) return
+   read (Key(4:n - 1), *, iostat=ios) k
+   if (ios /= 0 .or. k < 1) k = 0
+end function
+
+!> Option "at(k) x y z" of a SubDyn instance: global reference position of transition piece k
+logical function FlexTopo_OptAtNum(p, iInst, Num, Pos) result(HasAt)
+   type(FAST_ParameterType), intent(in) :: p     !< glue-code parameters, which hold the module and connection tables
+   integer(IntKi), intent(in) :: iInst
+   integer(IntKi), intent(in) :: Num
+   real(ReKi), intent(out)    :: Pos(3)
+   integer(IntKi)             :: j, k, ios
+   HasAt = .false.
+   Pos = 0.0_ReKi
+   do j = 1, p%FlexInst(iInst)%nOpt - 3
+      if (FlexTopo_AtNumber(p%FlexInst(iInst)%Opt(j)) /= Num) cycle
+      HasAt = .true.
+      do k = 1, 3
+         read (p%FlexInst(iInst)%Opt(j + k), *, iostat=ios) Pos(k)
+         if (ios /= 0) HasAt = .false.
+      end do
+      return
+   end do
+end function
+
+!> Highest number k among the options "at(k)" of a module instance; 0 without such an option
+integer(IntKi) function FlexTopo_MaxAtNum(p, iInst) result(kMax)
+   type(FAST_ParameterType), intent(in) :: p     !< glue-code parameters, which hold the module and connection tables
+   integer(IntKi), intent(in) :: iInst
+   integer(IntKi)             :: j
+   kMax = 0
+   do j = 1, p%FlexInst(iInst)%nOpt
+      kMax = max(kMax, FlexTopo_AtNumber(p%FlexInst(iInst)%Opt(j)))
+   end do
+end function
 
 !> True if a module instance has this option word
 logical function FlexTopo_HasOpt(p, iInst, Key) result(Has)

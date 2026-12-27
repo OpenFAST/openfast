@@ -125,7 +125,7 @@ typedef	^	FAST_FlexInstType	IntKi	InsSD	-	0	-	"ServoDyn row: number of the SubDy
 typedef	^	FAST_FlexInstType	IntKi	InsMD	-	0	-	"ServoDyn row: number of the MoorDyn instance it names (0: none)"	-
 typedef	^	FAST_FlexInstType	CHARACTER(1024)	File	-	-	-	"Input file of the module instance"	-
 typedef	^	FAST_FlexInstType	IntKi	nOpt	-	0	-	"Number of option words"	-
-typedef	^	FAST_FlexInstType	CHARACTER(128)	Opt	{12}	-	-	"Option words"	-
+typedef	^	FAST_FlexInstType	CHARACTER(128)	Opt	{64}	-	-	"Option words"	-
 typedef	^	FAST_FlexConnType	IntKi	SrcInst	-	0	-	"Left port: row of the module table"	-
 typedef	^	FAST_FlexConnType	CHARACTER(32)	SrcPort	-	-	-	"Left port: port name in upper case"	-
 typedef	^	FAST_FlexConnType	IntKi	SrcIdx	-	0	-	"Left port: port number (0 for a port that is not numbered)"	-

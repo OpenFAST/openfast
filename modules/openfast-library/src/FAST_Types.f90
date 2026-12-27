@@ -139,7 +139,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: InsMD = 0      !< ServoDyn row: number of the MoorDyn instance it names (0: none) [-]
     CHARACTER(1024)  :: File      !< Input file of the module instance [-]
     INTEGER(IntKi)  :: nOpt = 0      !< Number of option words [-]
-    CHARACTER(128) , DIMENSION(1:12)  :: Opt      !< Option words [-]
+    CHARACTER(128) , DIMENSION(1:64)  :: Opt      !< Option words [-]
   END TYPE FAST_FlexInstType
 ! =======================
 ! =========  FAST_FlexConnType  =======
