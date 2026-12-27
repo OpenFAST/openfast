@@ -7672,7 +7672,7 @@ SUBROUTINE WrOutputLine( t, p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDO
 
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: IfWOutput(:)                       !< InflowWind WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtInfwOutput(:)                   !< ExternalInflow WriteOutput values
-   TYPE(ED_OutputType),      INTENT(IN)    :: y_ED(:)                            !< ElastoDyn output data
+   TYPE(ED_OutputType), ALLOCATABLE, INTENT(IN) :: y_ED(:)                       !< ElastoDyn output data (not allocated in a model without ElastoDyn)
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SEDOutput(:)                       !< Simplified-ElastoDyn WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: RDOutput(:)                        !< RigidDyn WriteOutput values
    TYPE(AD_OutputType),      INTENT(IN)    :: y_AD                               !< AeroDyn outputs (WriteOutput values are subset of allocated Rotors)
@@ -7797,7 +7797,7 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
 
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: IfWOutput(:)                       !< InflowWind WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: ExtInfwOutput(:)                   !< ExternalInflow WriteOutput values
-   TYPE(ED_OutputType),      INTENT(IN)    :: y_ED(:)                            !< ElastoDyn WriteOutput values
+   TYPE(ED_OutputType), ALLOCATABLE, INTENT(IN) :: y_ED(:)                       !< ElastoDyn WriteOutput values (not allocated in a model without ElastoDyn)
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: SEDOutput(:)                       !< Simplified-ElastoDyn WriteOutput values
    REAL(ReKi), ALLOCATABLE,  INTENT(IN)    :: RDOutput(:)                        !< RigidDyn WriteOutput values
    TYPE(AD_OutputType),      INTENT(IN)    :: y_AD                               !< AeroDyn outputs (WriteOutput values are subset of allocated Rotors)
@@ -7846,8 +7846,8 @@ SUBROUTINE FillOutputAry(p_FAST, y_FAST, IfWOutput, ExtInfwOutput, y_ED, SEDOutp
          IndexNext = IndexLast + 1
       end if
 
-      if (y_FAST%numOuts(Module_ED) > 0) then
-         do i = 1, p_FAST%NRotors
+      if (y_FAST%numOuts(Module_ED) > 0 .and. allocated(y_ED)) then
+         do i = 1, min(p_FAST%NRotors, size(y_ED))
             if (.not. allocated(y_ED(i)%WriteOutput)) cycle
             IndexLast = IndexNext + size(y_ED(i)%WriteOutput) - 1
             OutputAry(IndexNext:IndexLast) = y_ED(i)%WriteOutput
