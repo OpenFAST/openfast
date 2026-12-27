@@ -731,6 +731,32 @@ end subroutine
 !! Each connection is stored with its two ports resolved (row of the module table, port name, port number) and in a
 !! canonical text form (module abbreviation, instance number, port, number), which the later lookups compare. Whether a
 !! port number exists in the model is checked when its module has been initialized (FlexTopo_CheckPorts).
+!> Read one row of a table into Line. TooLong is true if the row does not fit Line and the part that does not fit holds
+!! anything but blanks or the rest of a comment; such a row must be refused, because its end would be dropped unnoticed.
+subroutine FlexTopo_ReadRow(UnIn, Line, TooLong, ios)
+   integer(IntKi), intent(in)    :: UnIn
+   character(*), intent(out)     :: Line
+   logical, intent(out)          :: TooLong
+   integer(IntKi), intent(out)   :: ios      !< 0 if a row was read
+   character(1)                  :: c
+   TooLong = .false.
+   Line = ''
+   ! Read without advancing: the end of the record is reported if the row fits Line
+   read (UnIn, '(A)', advance='no', iostat=ios) Line
+   if (ios == 0) then
+      ! Line is full and the record goes on: read the rest of it, one character at a time
+      do
+         read (UnIn, '(A)', advance='no', iostat=ios) c
+         if (ios /= 0) exit
+         if (c /= ' ' .and. c /= achar(9) .and. c /= achar(13)) TooLong = .true.
+      end do
+      ! The rest is part of a comment if the comment mark is in the part that was kept
+      if (index(Line, '!') > 0) TooLong = .false.
+   end if
+   if (is_iostat_eor(ios)) ios = 0
+end subroutine
+
+
 subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, ErrMsg)
    type(FAST_ParameterType), intent(inout) :: p       !< glue-code parameters; the tables are stored in p%FlexInst and p%FlexConn
    integer(IntKi), intent(in)    :: UnIn, UnEc
@@ -746,7 +772,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
    character(1024)            :: Words(3 + FlexInstMaxOpt + 1)
    character(64)              :: TypeUC, Key
    integer(IntKi)             :: nArrow
-   logical                    :: Twice, IsOpt, HasAt, HasRot
+   logical                    :: Twice, IsOpt, HasAt, HasRot, TooLong
    real(ReKi)                 :: Val
 
    ErrStat = ErrID_None
@@ -769,7 +795,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
    end if
 
    do i = 1, n
-      read (UnIn, '(A)', iostat=ios) Line
+      call FlexTopo_ReadRow(UnIn, Line, TooLong, ios)
       if (ios /= 0) then
          call SetErrStat(ErrID_Fatal, 'Error reading row '//trim(Num2LStr(i))//' of the module table', ErrStat, ErrMsg, RoutineName)
          return
@@ -777,8 +803,8 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       if (UnEc > 0) write (UnEc, '(A)') trim(Line)
       k = index(Line, '!')
       if (k > 0) Line(k:) = ''
-      ! A row that fills the whole buffer may have been cut off, which would go unnoticed otherwise
-      if (len_trim(Line) == len(Line)) then
+      ! A row that does not fit the buffer is an error; without the check its end would be dropped unnoticed
+      if (TooLong .or. len_trim(Line) == len(Line)) then
          call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table is longer than '// &
                          trim(Num2LStr(len(Line) - 1))//' characters', ErrStat, ErrMsg, RoutineName)
          return
@@ -789,6 +815,12 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       nWords = 0
       do j = 1, size(Words)
          if (len_trim(Words(j)) > 0) nWords = j
+         ! A word that fills its buffer may have been cut off
+         if (len_trim(Words(j)) == len(Words(j))) then
+            call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table: word '//trim(Num2LStr(j))// &
+                            ' is longer than '//trim(Num2LStr(len(Words(j)) - 1))//' characters', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
       end do
       if (nWords < 3) then
          call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table must hold a name, a module type '// &
@@ -844,10 +876,23 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
          end if
       end do
       p%FlexInst(i)%File = Words(3)
-      if (PathIsRelative(p%FlexInst(i)%File)) p%FlexInst(i)%File = trim(PriPath)//trim(p%FlexInst(i)%File)
+      if (PathIsRelative(p%FlexInst(i)%File)) then
+         if (len_trim(PriPath) + len_trim(Words(3)) > len(p%FlexInst(i)%File)) then
+            call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(Words(1))//'": the path of its input file, with the folder of the '// &
+                            'primary input file in front, is longer than '//trim(Num2LStr(len(p%FlexInst(i)%File)))//' characters', &
+                            ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+         p%FlexInst(i)%File = trim(PriPath)//trim(p%FlexInst(i)%File)
+      end if
       p%FlexInst(i)%nOpt = nWords - 3
       p%FlexInst(i)%Opt = ''
       do j = 1, p%FlexInst(i)%nOpt
+         if (len_trim(Words(3 + j)) > len(p%FlexInst(i)%Opt(j))) then
+            call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(Words(1))//'": option word '//trim(Num2LStr(j))//' is longer than '// &
+                            trim(Num2LStr(len(p%FlexInst(i)%Opt(j))))//' characters', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
          p%FlexInst(i)%Opt(j) = Words(3 + j)
       end do
       p%FlexInst(i)%Ins = count(p%FlexInst(1:i)%ModID == p%FlexInst(i)%ModID)
@@ -996,7 +1041,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       return
    end if
    do i = 1, nConn
-      read (UnIn, '(A)', iostat=ios) Line
+      call FlexTopo_ReadRow(UnIn, Line, TooLong, ios)
       if (ios /= 0) then
          call SetErrStat(ErrID_Fatal, 'Error reading row '//trim(Num2LStr(i))//' of the connection table', ErrStat, ErrMsg, RoutineName)
          return
@@ -1004,6 +1049,11 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       if (UnEc > 0) write (UnEc, '(A)') trim(Line)
       k = index(Line, '!')
       if (k > 0) Line(k:) = ''
+      if (TooLong .or. len_trim(Line) == len(Line)) then
+         call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the connection table is longer than '// &
+                         trim(Num2LStr(len(Line) - 1))//' characters', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       ! The arrow: "<->" motion and loads, "->" motion only, "<-" loads only
       if (index(Line, '<->') > 0) then
          k = index(Line, '<->'); nArrow = 3
@@ -1108,6 +1158,12 @@ contains
       ModID = p%FlexInst(iInst)%ModID
 
       ! Port name and, in parentheses, the port number
+      if (len_trim(adjustl(Text(kDot + 1:))) > len(PortPart)) then
+         ErrStat2 = ErrID_Fatal
+         ErrMsg2 = 'Connection "'//RowText//'": the port name after "'//trim(Text(:kDot))//'" is longer than '// &
+                   trim(Num2LStr(len(PortPart)))//' characters'
+         return
+      end if
       PortPart = adjustl(Text(kDot + 1:))
       kPar = index(PortPart, '(')
       if (kPar > 0) then
