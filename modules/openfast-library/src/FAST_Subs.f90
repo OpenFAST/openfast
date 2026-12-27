@@ -3340,14 +3340,25 @@ CONTAINS
    !! as the module that owns the port reports it at initialization. A SubDyn instance without rigid-body states of its
    !! own, and ExtPtfm, pass on the position of the instance that drives them. For a RigidDyn port it is the initial
    !! position of the body that owns the point of that port nearest the global origin.
-   RECURSIVE SUBROUTINE FlexTopo_SrcPose6(Spec, Pose)
+   RECURSIVE SUBROUTINE FlexTopo_SrcPose6(Spec, Pose, Depth)
       CHARACTER(*), INTENT(IN   ) :: Spec
       REAL(DbKi),   INTENT(  OUT) :: Pose(6)
+      INTEGER(IntKi), OPTIONAL, INTENT(IN) :: Depth   !< number of modules the lookup has passed through (absent on the first call)
       CHARACTER(128)              :: Abbr, PortName, Src2
-      INTEGER(IntKi)              :: Ins, Idx
+      INTEGER(IntKi)              :: Ins, Idx, nDepth
       LOGICAL                     :: Found2
 
       Pose = 0.0_DbKi
+      ! The lookup follows the connections from module to module. It cannot pass through more modules than the model has
+      ! unless the connections form a closed chain, which FlexTopo_MotionOrder reports only later, in the second pass.
+      nDepth = 0
+      if (present(Depth)) nDepth = Depth
+      if (nDepth > size(p_FAST%FlexInst)) then
+         ErrStat2 = ErrID_Fatal
+         ErrMsg2 = 'Circular motion connections: the initial pose of port "'//TRIM(Spec)//'" is taken from a module that takes '// &
+                   'its own motion from that port, through other modules, so the initial motion has no starting point.'
+         return
+      end if
       call FlexTopo_ParseSpec(Spec, Abbr, Ins, PortName, Idx, ErrStat2, ErrMsg2)
       if (ErrStat2 >= AbortErrLev) return
 
@@ -3368,11 +3379,11 @@ CONTAINS
             Pose = Init%OutData_SD(Ins)%PlatformPos
          else if (Init%OutData_SD(Ins)%IsFloating) then
             call FlexTopo_ConnSrc(p_FAST, 'SD'//TRIM(Num2LStr(Ins))//'.TP(1)', Src2, Found2)
-            if (Found2) call FlexTopo_SrcPose6(Src2, Pose)
+            if (Found2) call FlexTopo_SrcPose6(Src2, Pose, nDepth + 1)
          end if
       case ('EXTPTFM')
          call FlexTopo_ConnSrc(p_FAST, 'EXTPTFM'//TRIM(Num2LStr(Ins))//'.PLATFORM', Src2, Found2)
-         if (Found2) call FlexTopo_SrcPose6(Src2, Pose)
+         if (Found2) call FlexTopo_SrcPose6(Src2, Pose, nDepth + 1)
       end select
    END SUBROUTINE FlexTopo_SrcPose6
 
