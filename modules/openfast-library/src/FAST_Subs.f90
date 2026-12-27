@@ -4089,6 +4089,13 @@ SUBROUTINE FlexTopo_ValidateModules(p, ErrStat, ErrMsg)
    if (p%WrVTK /= VTK_None .and. p%VTK_Type == VTK_Old) &
                                         call SetErrStat(ErrID_Fatal, 'The old VTK format is not supported by the free-form input format.', ErrStat, ErrMsg, RoutineName)
 
+   ! The solver steps the structural modules, HydroDyn and MoorDyn; the other module types only supply data or loads to
+   ! them, so a model of those alone has nothing to solve for
+   if (FlexTopo_Count(p, Module_ED) + FlexTopo_Count(p, Module_RD) + FlexTopo_Count(p, Module_BD) + FlexTopo_Count(p, Module_SD) + &
+       FlexTopo_Count(p, Module_ExtPtfm) + FlexTopo_Count(p, Module_HD) + FlexTopo_Count(p, Module_MD) == 0) &
+      call SetErrStat(ErrID_Fatal, 'The model needs at least one instance of ElastoDyn, RigidDyn, BeamDyn, SubDyn, ExtPtfm, HydroDyn '// &
+                      'or MoorDyn. The other module types cannot be simulated on their own.', ErrStat, ErrMsg, RoutineName)
+
    ! No structural module is required: any module whose motion nothing drives is a starting point of the model, for example
    ! a SubDyn instance without a connected transition piece or a BeamDyn instance with a clamped root. The connection table
    ! and the checks of the initial motion (FlexTopo_InitOrder) decide whether the model can be built.
