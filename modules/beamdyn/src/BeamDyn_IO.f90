@@ -1737,6 +1737,9 @@ SUBROUTINE Calc_WriteOutput( u, p, AllOuts, y, m, ErrStat, ErrMsg, CalcWriteOutp
    REAL(BDKi)                                   :: d_ref(3)
    REAL(BDKi)                                   :: d(3)
    REAL(BDKi)                                   :: RootRelOrient(3,3)
+   REAL(BDKi)                                   :: RootPos(3)                        ! current position of the root
+   REAL(BDKi)                                   :: RF(3), RM(3)                      ! applied force and moment at the root, global coordinates
+   INTEGER(IntKi)                               :: nelem, idx_qp, iNd0, iQP0
 
    
 
@@ -1990,43 +1993,59 @@ SUBROUTINE Calc_WriteOutput( u, p, AllOuts, y, m, ErrStat, ErrMsg, CalcWriteOutp
       end if
    end if
 
-   ! compute mapping of applied distributed loads to the root location
-   !   FIXME: currently not mapping the PointLoads over since there is no motion mesh associated with the PointLoad
-   !        To get the PointLoads mapped, the following is necessary
-   !        1. create a y%BldMotionFE mesh at the finite element points (this would be very useful someday)
-   !           - take position info directly from uuu and state information etc.
-   !           - Add output channels for this for comparison
-   !        2. make u%PointLoad a sibling of y%BldMotionFE
-   !        3. Setup m%Map_u_PtLoad_to_R
-   !        4. map loads and do summation here (remember Transfer zero's out forces/moments, so add temp arrays to hold those)
-   if (p%CompAppliedLdAtRoot .and. p%BldMotionNodeLoc == BD_MESH_QP) then
+   ! Applied loads at the root: the resultant of the distributed loads and of the point loads about the root, at the
+   ! current (displaced) positions. The distributed loads are summed with the quadrature of the element integrals, and the
+   ! position of a quadrature point is interpolated from the finite-element nodes with the shape functions, so the
+   ! resultant is the one of the nodal loads that the solver applies, for both quadrature rules.
+   if (p%CompAppliedLdAtRoot) then
 
-      ! shorthand to simplify life
-      associate(RF => m%LoadsAtRoot%Force, RM => m%LoadsAtRoot%Moment)
+      RootPos = u%RootMotion%Position(:,1) + u%RootMotion%TranslationDisp(:,1)
+      RF = 0.0_BDKi
+      RM = 0.0_BDKi
 
-      ! mapping of distributed loads to LoadsAtRoot
-      call Transfer_Line2_to_Point( u%DistrLoad, m%LoadsAtRoot, m%Map_u_DistrLoad_to_R, ErrStat2, ErrMsg2, y%BldMotion, u%RootMotion )
-         call SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName )
+      ! distributed loads
+      do nelem = 1, p%elem_total
+         iNd0 = (nelem-1)*(p%nodes_per_elem-1)        ! node before the first node of this element in the point meshes
+         iQP0 = (nelem-1)*p%nqp + p%qp_indx_offset    ! node before the first quadrature point of this element in u%DistrLoad
+         do idx_qp = 1, p%nqp
+            d = 0.0_BDKi
+            do j = 1, p%nodes_per_elem
+               d = d + p%Shp(j,idx_qp)*(y%PointMotion%Position(:,iNd0+j) + y%PointMotion%TranslationDisp(:,iNd0+j))
+            end do
+            d = d - RootPos
+            temp_vec  = p%QPtWeight(idx_qp)*p%Jacobian(idx_qp,nelem)*u%DistrLoad%Force( :,iQP0+idx_qp)
+            temp_vec2 = p%QPtWeight(idx_qp)*p%Jacobian(idx_qp,nelem)*u%DistrLoad%Moment(:,iQP0+idx_qp)
+            RF = RF + temp_vec
+            RM = RM + temp_vec2 + cross_product(d, temp_vec)
+         end do
+      end do
+
+      ! point loads at the finite-element nodes
+      do j = 1, p%node_total
+         d = y%PointMotion%Position(:,j) + y%PointMotion%TranslationDisp(:,j) - RootPos
+         temp_vec = u%PointLoad%Force(:,j)
+         RF = RF + temp_vec
+         RM = RM + u%PointLoad%Moment(:,j) + cross_product(d, temp_vec)
+      end do
 
       ! Global coords
-      AllOuts( RootAppliedFxg ) = RF(1,1)
-      AllOuts( RootAppliedFyg ) = RF(2,1)
-      AllOuts( RootAppliedFzg ) = RF(3,1)
-      AllOuts( RootAppliedMxg ) = RM(1,1)
-      AllOuts( RootAppliedMyg ) = RM(2,1)
-      AllOuts( RootAppliedMzg ) = RM(3,1)
+      AllOuts( RootAppliedFxg ) = RF(1)
+      AllOuts( RootAppliedFyg ) = RF(2)
+      AllOuts( RootAppliedFzg ) = RF(3)
+      AllOuts( RootAppliedMxg ) = RM(1)
+      AllOuts( RootAppliedMyg ) = RM(2)
+      AllOuts( RootAppliedMzg ) = RM(3)
 
       ! Root coords
-      temp_vec = MATMUL(u%RootMotion%Orientation(:,:,1),RF(:,1))
+      temp_vec = MATMUL(u%RootMotion%Orientation(:,:,1),RF)
       AllOuts( RootAppliedFxr ) = temp_vec(1)
       AllOuts( RootAppliedFyr ) = temp_vec(2)
       AllOuts( RootAppliedFzr ) = temp_vec(3)
-      temp_vec = MATMUL(u%RootMotion%Orientation(:,:,1),RM(:,1))
+      temp_vec = MATMUL(u%RootMotion%Orientation(:,:,1),RM)
       AllOuts( RootAppliedMxr ) = temp_vec(1)
       AllOuts( RootAppliedMyr ) = temp_vec(2)
       AllOuts( RootAppliedMzr ) = temp_vec(3)
 
-      end associate
    endif
 
 

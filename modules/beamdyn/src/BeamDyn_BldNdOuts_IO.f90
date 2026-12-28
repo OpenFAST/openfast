@@ -1439,6 +1439,15 @@ SUBROUTINE BldNdOuts_SetOutParam(BldNd_OutList, p, ErrStat, ErrMsg )
       InvalidOutput( BldNd_DMyr  ) = .true.
       InvalidOutput( BldNd_DMzr  ) = .true.
    END IF
+   IF (p%BldMotionNodeLoc /= BD_MESH_FE) then
+      ! The point loads act at the finite-element nodes; they have no value at the output nodes of the trapezoidal quadrature
+      InvalidOutput( BldNd_PFxL  ) = .true.
+      InvalidOutput( BldNd_PFyL  ) = .true.
+      InvalidOutput( BldNd_PFzL  ) = .true.
+      InvalidOutput( BldNd_PMxL  ) = .true.
+      InvalidOutput( BldNd_PMyL  ) = .true.
+      InvalidOutput( BldNd_PMzL  ) = .true.
+   END IF
    
 !   ................. End of validity checking .................
 
