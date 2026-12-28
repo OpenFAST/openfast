@@ -769,7 +769,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
    character(ErrMsgLen)       :: ErrMsg2
    integer(IntKi)             :: i, j, k, n, nWords, ios, nConn, nVal, kAt
    character(FlexRowLen)      :: Line
-   character(1024)            :: Words(3 + FlexInstMaxOpt + 1)
+   character(FlexRowLen), allocatable :: Words(:)   ! as long as the row: no word of a row can be cut off
    character(64)              :: TypeUC, Key
    integer(IntKi)             :: nArrow
    logical                    :: Twice, IsOpt, HasAt, HasRot, TooLong
@@ -789,6 +789,7 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       return
    end if
    allocate (p%FlexInst(n), stat=ErrStat2)
+   if (ErrStat2 == 0) allocate (Words(3 + FlexInstMaxOpt + 1), stat=ErrStat2)
    if (ErrStat2 /= 0) then
       call SetErrStat(ErrID_Fatal, 'Error allocating the module table', ErrStat, ErrMsg, RoutineName)
       return
@@ -815,12 +816,6 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
       nWords = 0
       do j = 1, size(Words)
          if (len_trim(Words(j)) > 0) nWords = j
-         ! A word that fills its buffer may have been cut off
-         if (len_trim(Words(j)) == len(Words(j))) then
-            call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table: word '//trim(Num2LStr(j))// &
-                            ' is longer than '//trim(Num2LStr(len(Words(j)) - 1))//' characters', ErrStat, ErrMsg, RoutineName)
-            return
-         end if
       end do
       if (nWords < 3) then
          call SetErrStat(ErrID_Fatal, 'Row '//trim(Num2LStr(i))//' of the module table must hold a name, a module type '// &
@@ -875,6 +870,11 @@ subroutine FlexTopo_ReadFstTables(p, UnIn, InputFile, PriPath, UnEc, ErrStat, Er
             return
          end if
       end do
+      if (len_trim(Words(3)) > len(p%FlexInst(i)%File)) then
+         call SetErrStat(ErrID_Fatal, 'Module instance "'//trim(Words(1))//'": the path of its input file is longer than '// &
+                         trim(Num2LStr(len(p%FlexInst(i)%File)))//' characters', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
       p%FlexInst(i)%File = Words(3)
       if (PathIsRelative(p%FlexInst(i)%File)) then
          if (len_trim(PriPath) + len_trim(Words(3)) > len(p%FlexInst(i)%File)) then
