@@ -2056,6 +2056,22 @@ SUBROUTINE AddMeanAndRotate(p, V, U, HWindDir, VWindDir)
 
 END SUBROUTINE AddMeanAndRotate
 !=======================================================================
+! Use the same names for the output checks, summary and actual writers.
+FUNCTION FullFieldRoot(p, Original) RESULT(RootName)
+   TYPE(TurbSim_ParameterType), INTENT(IN) :: p
+   LOGICAL, INTENT(IN) :: Original
+   CHARACTER(LEN(p%RootName)+LEN('_Corrected')) :: RootName
+
+   RootName = p%RootName
+   IF (p%DivFree /= DivFree_Off .AND. p%WrDivFreeOrig) THEN
+      IF (Original) THEN
+         RootName = TRIM(p%RootName)//'_Original'
+      ELSE
+         RootName = TRIM(p%RootName)//'_Corrected'
+      END IF
+   END IF
+END FUNCTION FullFieldRoot
+!=======================================================================
 SUBROUTINE TS_ValidateInput(P, ErrStat, ErrMsg)
 
    TYPE(TurbSim_ParameterType), INTENT(INOUT)     ::  p                              !< parameters 
@@ -2141,6 +2157,16 @@ END IF
 
 
 
+IF (p%DivFree /= DivFree_Off) THEN
+   IF (.NOT. ANY(p%WrFile([FileExt_BTS, FileExt_WND, FileExt_HAWC, FileExt_UVW]))) THEN
+      CALL SetErrStat(ErrID_Fatal, 'DivFree requires full-field output.', ErrStat, ErrMsg, RoutineName)
+   END IF
+   IF (MIN(p%grid%NumGrid_Y, p%grid%NumGrid_Z) < 5) THEN
+      CALL SetErrStat(ErrID_Fatal, 'DivFree requires NumGrid_Y and NumGrid_Z >= 5.', ErrStat, ErrMsg, RoutineName)
+   END IF
+   IF (ErrStat >= AbortErrLev) RETURN
+END IF
+
    ! Open appropriate output files.  We will open formatted FF files later, if requested.
    ! Mention the files in the summary file.
 
@@ -2180,35 +2206,8 @@ IF ( ANY (p%WrFile) )  THEN
 
    ENDIF
 
-   IF ( p%WrFile(FileExt_BTS) )  THEN
-
-      CALL OpenBOutFile ( UnOut, TRIM(p%RootName)//'.bts', ErrStat2, ErrMsg2 ) ! just making sure it can be opened (not locked elsewhere)
-      CLOSE( UnOut )
-      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".bts (AeroDyn/TurbSim full-field wind file)' )")  
-
-   ENDIF
-
-   IF ( p%WrFile(FileExt_WND) )  THEN
-
-      CALL OpenBOutFile ( UnOut, TRIM(p%RootName)//'.wnd', ErrStat2, ErrMsg2 ) ! just making sure it can be opened (not locked elsewhere)
-      CLOSE(UnOut)
-      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".wnd (AeroDyn/BLADED full-field wnd file)' )")  
-
-   ENDIF
-   
-   IF ( p%WrFile(FileExt_TWR) .AND. p%WrFile(FileExt_WND) )  THEN
-
-      CALL OpenBOutFile ( UnOut, TRIM( p%RootName )//'.twr', ErrStat2, ErrMsg2 ) ! just making sure it can be opened (not locked elsewhere)
-      CLOSE(UnOut)       
-      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".twr (binary tower file)' )")  
-
-   ENDIF
+   IF (p%DivFree /= DivFree_Off .AND. p%WrDivFreeOrig) CALL CheckFullFieldFiles(FullFieldRoot(p, .TRUE.))
+   CALL CheckFullFieldFiles(FullFieldRoot(p, .FALSE.))
 
    IF ( p%WrFile(FileExt_CTS) ) THEN      
       CALL OpenBOutFile ( UnOut, TRIM( p%RootName )//'.cts', ErrStat2, ErrMsg2 ) ! just making sure it can be opened (not locked elsewhere)
@@ -2217,22 +2216,6 @@ IF ( ANY (p%WrFile) )  THEN
       
       
       WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".cts (coherent turbulence time step file)' )")  
-   ENDIF
-
-   IF ( p%WrFile(FileExt_HAWC) )  THEN
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//"-u.bin (HAWC binary full-field u-component file)' )")  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//"-v.bin (HAWC binary full-field v-component file)' )")  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//"-w.bin (HAWC binary full-field w-component file)' )")  
-   ENDIF
-
-   IF ( p%WrFile(FileExt_UVW) )  THEN
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".u (formatted full-field U-component file)' )")  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".v (formatted full-field V-component file)' )")  
-
-      WRITE (p%US,"( 3X ,'"//TRIM( p%RootName)//".w (formatted full-field W-component file)' )")  
    ENDIF
 
 ELSE
@@ -2247,6 +2230,36 @@ IF ( p%grid%NumGrid_Y*p%grid%NumGrid_Z > 250 ) THEN
             ' The simulation will run faster if you reduce the number of points on the grid.', ErrStat, ErrMsg, RoutineName) 
    END IF   
 END IF
+
+CONTAINS
+
+   SUBROUTINE CheckFullFieldFiles(RootName)
+      CHARACTER(*), INTENT(IN) :: RootName
+      IF (p%WrFile(FileExt_BTS)) CALL CheckBinaryFile(TRIM(RootName)//'.bts', 'AeroDyn/TurbSim full-field wind file')
+      IF (RootName /= p%RootName) WRITE(p%US,'(3X,A)') TRIM(RootName)//'.sum (full-field summary)'
+      IF (p%WrFile(FileExt_WND)) THEN
+         CALL CheckBinaryFile(TRIM(RootName)//'.wnd', 'AeroDyn/BLADED full-field wnd file')
+         IF (p%WrFile(FileExt_TWR)) CALL CheckBinaryFile(TRIM(RootName)//'.twr', 'binary tower file')
+      END IF
+      IF (p%WrFile(FileExt_HAWC)) THEN
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'-u.bin (HAWC binary full-field u-component file)'
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'-v.bin (HAWC binary full-field v-component file)'
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'-w.bin (HAWC binary full-field w-component file)'
+      END IF
+      IF (p%WrFile(FileExt_UVW)) THEN
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'.u (formatted full-field U-component file)'
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'.v (formatted full-field V-component file)'
+         WRITE(p%US,'(3X,A)') TRIM(RootName)//'.w (formatted full-field W-component file)'
+      END IF
+   END SUBROUTINE CheckFullFieldFiles
+
+   SUBROUTINE CheckBinaryFile(FileName, Description)
+      CHARACTER(*), INTENT(IN) :: FileName, Description
+      CALL OpenBOutFile(UnOut, FileName, ErrStat2, ErrMsg2)
+      IF (ErrStat2 < AbortErrLev) CLOSE(UnOut)
+      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+      WRITE(p%US,'(3X,A)') TRIM(FileName)//' ('//Description//')'
+   END SUBROUTINE CheckBinaryFile
 
 END SUBROUTINE TS_ValidateInput
 !=======================================================================

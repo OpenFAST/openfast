@@ -21,6 +21,7 @@ add_executable(turbsim
   src/Profiles.f90
   src/RandNum.f90
   src/Root_Searching.f90
+  src/TS_Divergence.f90
   src/TS_FileIO.f90
   src/TSsubs.f90
   src/TurbSim.f90
