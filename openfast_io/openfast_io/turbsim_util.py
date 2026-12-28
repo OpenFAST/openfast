@@ -44,8 +44,28 @@ class TurbsimReader(object):
         self.Clockwise = inpf.readline().split()[0]
         self.ScaleIEC = inpf.readline().split()[0]
 
-        # Turbine/Model Specifications
-        inpf.readline()
+        # Optional labeled records precede the two turbine/model heading lines.
+        self.DivFree = self.DivFreeMax = None
+        self.DivFreeMaxIter = self.DivFreeTol = None
+        self.WrDivFreeOrig = None
+        while True:
+            parts = inpf.readline().replace(",", " ").split()
+            if len(parts) >= 2 and parts[1].lower() == "divfree":
+                self.DivFree = parts[0]
+            elif len(parts) >= 2 and parts[1].lower() == "wrdivfreeorig":
+                self.WrDivFreeOrig = parts[0]
+            elif len(parts) >= 4 and parts[3].lower() == "divfreemax":
+                self.DivFreeMax = parts[:3]
+            elif len(parts) >= 2 and parts[1].lower() == "divfreemaxiter":
+                self.DivFreeMaxIter = parts[0]
+            elif len(parts) >= 2 and parts[1].lower() == "divfreetol":
+                self.DivFreeTol = parts[0]
+            elif len(parts) >= 2 and parts[1].lower().startswith("divfree"):
+                raise ValueError(f"Unknown DivFree option {parts[1]}. Remove or correct this line.")
+            else:
+                break
+
+        # Turbine/Model Specifications (first heading line consumed above)
         inpf.readline()
         self.NumGrid_Z = inpf.readline().split()[0]
         self.NumGrid_Y = inpf.readline().split()[0]
@@ -139,6 +159,19 @@ class TurbsimWriter(object):
          tsinp.write('{!s:<12}   WrACT           - Output coherent turbulence time steps in AeroDyn form? (Generates RootName.cts)\n'.format(self.turbsiminputs.WrACT))
          tsinp.write('{!s:<12}   Clockwise       - Clockwise rotation looking downwind? (used only for full-field binary files - not necessary for AeroDyn)\n'.format(self.turbsiminputs.Clockwise))
          tsinp.write('{!s:<12}   ScaleIEC        - Scale IEC turbulence models to exact target standard deviation? [0=no additional scaling; 1=use hub scale uniformly; 2=use individual scales]\n'.format(self.turbsiminputs.ScaleIEC))
+
+         if getattr(self.turbsiminputs, "DivFree", None) is not None:
+             tsinp.write(f"{self.turbsiminputs.DivFree}   DivFree   - Full-field correction [0=off, 1/2=FFT, 3/4=matrix, 2/4=constrained]\n")
+             if getattr(self.turbsiminputs, "WrDivFreeOrig", None) is not None:
+                 tsinp.write(f"{self.turbsiminputs.WrDivFreeOrig}   WrDivFreeOrig   - Also write original full field [default=True]\n")
+             if getattr(self.turbsiminputs, "DivFreeMax", None) is not None:
+                 limits = " ".join(map(str, self.turbsiminputs.DivFreeMax))
+                 tsinp.write(f"{limits}   DivFreeMax   - Maximum changes to u, v, w [m/s]\n")
+             if getattr(self.turbsiminputs, "DivFreeMaxIter", None) is not None:
+                 tsinp.write(f"{self.turbsiminputs.DivFreeMaxIter}   DivFreeMaxIter   - Maximum projection updates [1 to 30, default=25]\n")
+             if getattr(self.turbsiminputs, "DivFreeTol", None) is not None:
+                 tsinp.write(f"{self.turbsiminputs.DivFreeTol}   DivFreeTol   - Target mean absolute divergence [1/s] "
+                             "[default=1E-6, minimum=1E-12, 0=fixed iterations]\n")
 
          # Turbine/Model Specifications
          tsinp.write("\n")

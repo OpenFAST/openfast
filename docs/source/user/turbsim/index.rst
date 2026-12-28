@@ -13,6 +13,7 @@ The Turbsim documentation has not been ported to readthedocs yet. It can be down
 .. toctree::
    :maxdepth: 2
    
+   divergence.rst
    output.rst
    appendix.rst
 

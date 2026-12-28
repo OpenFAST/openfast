@@ -290,7 +290,20 @@ use NWTC_Library
    END TYPE UserTSSpec_ParameterType
    
    
+   ! Full-field divergence correction modes.
+   INTEGER(IntKi), PARAMETER :: DivFree_Off            = 0
+   INTEGER(IntKi), PARAMETER :: DivFree_FFT            = 1
+   INTEGER(IntKi), PARAMETER :: DivFree_FFT_Limited    = 2
+   INTEGER(IntKi), PARAMETER :: DivFree_Matrix         = 3
+   INTEGER(IntKi), PARAMETER :: DivFree_Matrix_Limited = 4
+   INTEGER(IntKi), PARAMETER :: DivFree_IterationLimit = 30
+
    type TurbSim_ParameterType
+      INTEGER(IntKi)                   :: DivFree = DivFree_Off
+      LOGICAL                          :: WrDivFreeOrig = .TRUE.      ! Also write the uncorrected full field
+      INTEGER(IntKi)                   :: DivFreeMaxIter = 25         ! Maximum number of projection updates
+      REAL(DbKi)                       :: DivFreeTol = 1.0e-6_DbKi    ! Mean absolute divergence [1/s], zero for fixed count
+      REAL(ReKi)                       :: DivFreeMax(3) = 0.35_ReKi   ! Pointwise limits on changes to u, v, w [m/s]
       LOGICAL                          :: WrFile(NumFileFmt)          ! Flag to determine which output files should be generated 
       INTEGER                          :: US  = -1                    ! I/O unit for summary file.
               

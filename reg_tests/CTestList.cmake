@@ -643,6 +643,15 @@ py_openfast_io_library_pytest("openfast_io_library" "openfast_io;python")
 add_test(openfast_driver_stderr "${Python_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/lib/test_openfastDrivers.py" -v)
 set_tests_properties(openfast_driver_stderr PROPERTIES TIMEOUT 120 LABELS "python;driver")
 
+# TurbSim generates its own small, deterministic wind fields in a temporary directory.
+if(TARGET turbsim)
+  add_test(NAME turbsim_divergence
+           COMMAND "${Python_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/modules/turbsim/tests/test_divergence.py"
+                   "$<TARGET_FILE:turbsim>")
+  set_tests_properties(turbsim_divergence PROPERTIES TIMEOUT 180 LABELS "turbsim;python"
+                       ENVIRONMENT "OPENBLAS_NUM_THREADS=1;OMP_NUM_THREADS=1")
+endif()
+
 # AeroDisk regression tests
 adsk_regression("adsk_timeseries_shutdown"                    "aerodisk")
 

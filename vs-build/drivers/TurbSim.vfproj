@@ -78,6 +78,7 @@
 			<File RelativePath="..\..\modules\turbsim\src\Profiles.f90"/>
 			<File RelativePath="..\..\modules\turbsim\src\RandNum.f90"/>
 			<File RelativePath="..\..\modules\turbsim\src\Root_Searching.f90"/>
+			<File RelativePath="..\..\modules\turbsim\src\TS_Divergence.f90"/>
 			<File RelativePath="..\..\modules\turbsim\src\TS_FileIO.f90"/>
 			<File RelativePath="..\..\modules\turbsim\src\TSsubs.f90"/>
 			<File RelativePath="..\..\modules\turbsim\src\TurbSim.f90"/>

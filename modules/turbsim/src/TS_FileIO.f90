@@ -25,8 +25,25 @@ MODULE TS_FileIO
    use TS_Profiles
    use TSSubs
    use TS_RandNum
+   use TS_Divergence, only: DivergenceStats
    
    IMPLICIT                NONE
+
+   ! Statistics of the regular grid after adding mean wind and applying rotation.
+   ! The simulation may use a separate hub point between regular grid points.
+   TYPE FullFieldStats
+      INTEGER :: Samples
+      TYPE(DivergenceStats) :: Div
+      REAL(DbKi) :: Minimum(8), Mean(8), Maximum(8), Sigma(8), TI(8)
+      REAL(DbKi) :: MinStress(3), Stress(3), MaxStress(3), Correlation(3)
+      REAL(DbKi) :: MaxTKE, MaxCTKE, GridMeanSigma(3)
+      REAL(DbKi), ALLOCATABLE :: GridSigma(:,:,:)
+   END TYPE FullFieldStats
+
+   CHARACTER(18), PARAMETER, PRIVATE :: WindLabel(8) = [CHARACTER(18) :: &
+      'Longitudinal (u)', 'Lateral (v)', 'Vertical (w)', 'U component (X)', 'V component (Y)', &
+      'W component (Z)', 'Horizontal (U&V)', 'Total']
+   CHARACTER(4), PARAMETER, PRIVATE :: StressLabel(3) = ["u'w'", "u'v'", "v'w'"]
 
 CONTAINS
 
@@ -271,8 +288,11 @@ SUBROUTINE ReadInputFile(InFile, p, OtherSt_RandNum, ErrStat, ErrMsg)
    ! Read the turbine/model specifications.
    !===============================================================================================================================
 
-   CALL ReadCom( UI, InFile, "Turbine/Model Specifications Heading Line 1",ErrStat2, ErrMsg2, UnEc)
-      CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   CALL ReadDivFreeOptions()
+   IF (ErrStat >= AbortErrLev) THEN
+      CALL Cleanup()
+      RETURN
+   END IF
       
    CALL ReadCom( UI, InFile, "Turbine/Model Specifications Heading Line 2",ErrStat2, ErrMsg2, UnEc)
       CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
@@ -1119,6 +1139,94 @@ CALL Cleanup()
 
 RETURN
 CONTAINS
+   ! Read optional labeled records after ScaleIEC. The first other record
+   ! is the first of the two existing turbine/model heading lines.
+   SUBROUTINE ReadDivFreeOptions()
+      USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite
+      CHARACTER(64) :: words(4)
+      INTEGER :: ios, n
+      LOGICAL :: haveMode, haveLimits, haveIterations, haveTol, haveOriginal
+
+      haveMode = .FALSE.
+      haveOriginal = .FALSE.
+      haveLimits = .FALSE.
+      haveIterations = .FALSE.
+      haveTol = .FALSE.
+      DO
+         CALL ReadCom(UI, InFile, 'DivFree or turbine/model heading', ErrStat2, ErrMsg2, UnEc, Line)
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         IF (ErrStat >= AbortErrLev) RETURN
+         CALL Conv2UC(Line)
+         words = ''
+         CALL GetWords(Line, words, SIZE(words), n)
+         IF (n == 0) RETURN
+         IF (ANY(words == 'DIVFREE')) THEN
+            IF (haveMode .OR. words(2) /= 'DIVFREE' .OR. .NOT. ANY(words(1) == ['0','1','2','3','4'])) THEN
+               CALL SetErrStat(ErrID_Fatal, 'Specify DivFree once as an integer from 0 to 4.', ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END IF
+            READ(words(1),*) p%DivFree
+            haveMode = .TRUE.
+         ELSE IF (ANY(words == 'WRDIVFREEORIG')) THEN
+            IF (.NOT. haveMode .OR. haveOriginal .OR. words(2) /= 'WRDIVFREEORIG') THEN
+               CALL SetErrStat(ErrID_Fatal, 'Specify WrDivFreeOrig once after DivFree.', ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END IF
+            SELECT CASE (words(1))
+            CASE ('TRUE', 'T', '.TRUE.')
+               p%WrDivFreeOrig = .TRUE.
+            CASE ('FALSE', 'F', '.FALSE.')
+               p%WrDivFreeOrig = .FALSE.
+            CASE DEFAULT
+               CALL SetErrStat(ErrID_Fatal, 'WrDivFreeOrig must be True or False.', ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END SELECT
+            haveOriginal = .TRUE.
+         ELSE IF (ANY(words == 'DIVFREEMAX')) THEN
+            p%DivFreeMax = -1.0_ReKi
+            READ(Line,*,IOSTAT=ios) p%DivFreeMax
+            IF (ios /= 0) p%DivFreeMax = -1.0_ReKi
+            IF (.NOT. haveMode .OR. haveLimits .OR. words(4) /= 'DIVFREEMAX' .OR. &
+                ANY(.NOT. ieee_is_finite(p%DivFreeMax)) .OR. ANY(p%DivFreeMax < 0.0_ReKi)) THEN
+               CALL SetErrStat(ErrID_Fatal, 'DivFreeMax requires three nonnegative limits in m/s after DivFree.', &
+                               ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END IF
+            haveLimits = .TRUE.
+         ELSE IF (ANY(words == 'DIVFREEMAXITER')) THEN
+            ios = 1
+            IF (VERIFY(TRIM(words(1)), '+0123456789') == 0) READ(words(1),*,IOSTAT=ios) p%DivFreeMaxIter
+            IF (ios /= 0) p%DivFreeMaxIter = 0
+            IF (.NOT. haveMode .OR. haveIterations .OR. words(2) /= 'DIVFREEMAXITER' .OR. &
+                p%DivFreeMaxIter < 1 .OR. p%DivFreeMaxIter > DivFree_IterationLimit) THEN
+               CALL SetErrStat(ErrID_Fatal, 'Specify DivFreeMaxIter once as an integer from 1 to 30 after DivFree.', &
+                               ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END IF
+            haveIterations = .TRUE.
+         ELSE IF (ANY(words == 'DIVFREETOL')) THEN
+            ios = 1
+            IF (VERIFY(TRIM(words(1)), '+-0123456789.ED') == 0) READ(words(1),*,IOSTAT=ios) p%DivFreeTol
+            IF (ios /= 0) p%DivFreeTol = -1.0_DbKi
+            IF (.NOT. haveMode .OR. haveTol .OR. words(2) /= 'DIVFREETOL' .OR. &
+                .NOT. ieee_is_finite(p%DivFreeTol) .OR. &
+                (p%DivFreeTol /= 0.0_DbKi .AND. p%DivFreeTol < 1.0e-12_DbKi)) THEN
+               CALL SetErrStat(ErrID_Fatal, 'Set DivFreeTol once after DivFree to at least 1E-12 1/s or 0 for fixed iterations.', &
+                               ErrStat, ErrMsg, RoutineName)
+               RETURN
+            END IF
+            haveTol = .TRUE.
+         ELSE IF (INDEX(words(2),'DIVFREE') == 1) THEN
+            ! An unknown option must not shift the turbine/model records.
+            CALL SetErrStat(ErrID_Fatal, 'Unknown DivFree option '//TRIM(words(2))//'. Remove or correct this line.', &
+                            ErrStat, ErrMsg, RoutineName)
+            RETURN
+         ELSE
+            RETURN
+         END IF
+      END DO
+   END SUBROUTINE ReadDivFreeOptions
+
 !.........................................
 SUBROUTINE Cleanup()
    
@@ -1144,9 +1252,12 @@ IMPLICIT         NONE
 
 
 
-   ! Open summary file.
+   LOGICAL :: Failed, Exists
+
+   ! The paired summaries reuse the run header, so the main file must also be readable.
 CALL GetNewUnit( US, ErrStat, ErrMsg )
-CALL OpenFOutFile( US, TRIM( RootName )//'.sum', ErrStat, ErrMsg ) ! Formatted output file
+IF (ErrStat >= AbortErrLev) RETURN
+CALL OpenFUnkFile( US, TRIM(RootName)//'.sum', .FALSE., Failed, Exists, ErrStat, ErrMsg )
 if (ErrStat >= AbortErrLev) then
    US = -1
    RETURN
@@ -1167,6 +1278,45 @@ DescStr = 'This full-field file was '//TRIM(DescStr)
 
 RETURN
 END SUBROUTINE OpenSummaryFile
+!=======================================================================
+!> Copy the common input, model, profile and random seed records before any
+!! statistics are written. Leave the main file positioned for further output.
+SUBROUTINE OpenFieldSummaries(p, OriginalUnit, CorrectedUnit, ErrStat, ErrMsg)
+   TYPE(TurbSim_ParameterType), INTENT(IN) :: p
+   INTEGER(IntKi), INTENT(OUT) :: OriginalUnit, CorrectedUnit, ErrStat
+   CHARACTER(*), INTENT(OUT) :: ErrMsg
+   CHARACTER(8192) :: Line
+   INTEGER :: IOS
+
+   CorrectedUnit = -1
+   CALL GetNewUnit(OriginalUnit, ErrStat, ErrMsg)
+   IF (ErrStat >= AbortErrLev) RETURN
+   CALL OpenFOutFile(OriginalUnit, TRIM(FullFieldRoot(p, .TRUE.))//'.sum', ErrStat, ErrMsg)
+   IF (ErrStat >= AbortErrLev) RETURN
+   CALL GetNewUnit(CorrectedUnit, ErrStat, ErrMsg)
+   IF (ErrStat >= AbortErrLev) RETURN
+   CALL OpenFOutFile(CorrectedUnit, TRIM(FullFieldRoot(p, .FALSE.))//'.sum', ErrStat, ErrMsg)
+   IF (ErrStat >= AbortErrLev) RETURN
+
+   WRITE(OriginalUnit,'(A)') 'Original full field (before divergence correction)'
+   WRITE(CorrectedUnit,'(A)') 'Corrected full field (after divergence correction)'
+   REWIND(p%US, IOSTAT=IOS)
+   DO WHILE (IOS == 0)
+      READ(p%US,'(A)',IOSTAT=IOS) Line
+      IF (IS_IOSTAT_END(IOS)) THEN
+         BACKSPACE(p%US, IOSTAT=IOS)
+         EXIT
+      END IF
+      IF (IOS /= 0) EXIT
+      WRITE(OriginalUnit,'(A)',IOSTAT=IOS) TRIM(Line)
+      IF (IOS /= 0) EXIT
+      WRITE(CorrectedUnit,'(A)',IOSTAT=IOS) TRIM(Line)
+   END DO
+   IF (IOS /= 0) THEN
+      ErrStat = ErrID_Fatal
+      ErrMsg = 'Unable to copy the run header to the original and corrected field summaries.'
+   END IF
+END SUBROUTINE OpenFieldSummaries
 !=======================================================================
 SUBROUTINE GetUSRProfiles(FileName, p_met, UnEc, ErrStat, ErrMsg)
 
@@ -2035,10 +2185,13 @@ END SUBROUTINE ReadRVarDefault
 !> This routine writes the velocity grid to a binary file.
 !! The file has a .wnd extension; scaling information is written in a summary
 !! file. A tower file with extension .twr is generated if requested, too.
-SUBROUTINE WrBinBLADED(p, V, USig, VSig, WSig, ErrStat, ErrMsg)
+SUBROUTINE WrBinBLADED(p, RootName, US, V, USig, VSig, WSig, ErrStat, ErrMsg)
 
    IMPLICIT                    NONE
 
+   INTEGER(IntKi),                  INTENT(IN)    :: US                            ! Matching summary for this .wnd
+
+   CHARACTER(*),                    INTENT(IN)    :: RootName                      ! Output root for this field
    TYPE(TurbSim_ParameterType),     INTENT(IN)    :: p                             !< TurbSim's parameters
    REAL(ReKi),                      INTENT(IN)    :: V     (:,:,:)                 !< An array containing the summations of the rows of H (NumSteps,NPoints,3).
    REAL(ReKi),                      INTENT(IN)    :: USig                          !< Standard deviation of U
@@ -2092,24 +2245,26 @@ SUBROUTINE WrBinBLADED(p, V, USig, VSig, WSig, ErrStat, ErrMsg)
    TI(2)  = MAX(100.0*Tolerance, VSig, 0.05*ABS(MAXVAL(V(:,:,2))), 0.05*ABS(MINVAL(V(:,:,2))) ) / p%UHub  ! put the abs() after the maxval() and minval() to avoid stack-overflow issues with large wind files 
    TI(3)  = MAX(100.0*Tolerance, WSig, 0.05*ABS(MAXVAL(V(:,:,3))), 0.05*ABS(MINVAL(V(:,:,3))) ) / p%UHub  ! put the abs() after the maxval() and minval() to avoid stack-overflow issues with large wind files 
 
-   WRITE (p%US,"(//,'Normalizing Parameters for Binary Data (approximate statistics):',/)")
+   ! InflowWind reads the .sum matching the .wnd basename. Each field
+   ! needs its own normalization because the extrema can change.
+   WRITE (US,"(//,'Normalizing Parameters for Binary Data (approximate statistics):',/)")
 
    FormStr = "(3X,A,' =',F9.4,A)"
-   WRITE (p%US,FormStr)  'UBar ', p%UHub,      ' m/s'
-   WRITE (p%US,FormStr)  'TI(u)', 100.0*TI(1), ' %'
-   WRITE (p%US,FormStr)  'TI(v)', 100.0*TI(2), ' %'
-   WRITE (p%US,FormStr)  'TI(w)', 100.0*TI(3), ' %'
+   WRITE (US,FormStr)  'UBar ', p%UHub,      ' m/s'
+   WRITE (US,FormStr)  'TI(u)', 100.0*TI(1), ' %'
+   WRITE (US,FormStr)  'TI(v)', 100.0*TI(2), ' %'
+   WRITE (US,FormStr)  'TI(w)', 100.0*TI(3), ' %'
 
-   WRITE (p%US,'()')
-   WRITE (p%US,FormStr)  'Height Offset', ( p%grid%HubHt - p%grid%GridHeight / 2.0 - p%grid%Zbottom ),  ' m'
-   WRITE (p%US,FormStr)  'Grid Base    ', p%grid%Zbottom,                                               ' m'
+   WRITE (US,'()')
+   WRITE (US,FormStr)  'Height Offset', ( p%grid%HubHt - p%grid%GridHeight / 2.0 - p%grid%Zbottom ),  ' m'
+   WRITE (US,FormStr)  'Grid Base    ', p%grid%Zbottom,                                               ' m'
    
-   WRITE (p%US,'()'   )
+   WRITE (US,'()'   )
 IF ( p%grid%Periodic ) THEN 
-   WRITE (p%US,'( A)' ) 'Creating a PERIODIC output file.'
+   WRITE (US,'( A)' ) 'Creating a PERIODIC output file.'
 END IF
-   WRITE (p%US,'( A)' ) 'Creating a BLADED LEFT-HAND RULE output file.'
- 
+   WRITE (US,'( A)' ) 'Creating a BLADED LEFT-HAND RULE output file.'
+
       ! Calculate some numbers for normalizing the data.
 
    U_C1 =  1000.0/( p%UHub*TI(1) )
@@ -2121,10 +2276,10 @@ END IF
    IF ( p%WrFile(FileExt_WND) )  THEN
 
       CALL GetNewUnit( UBFFW )
-      CALL OpenBOutFile ( UBFFW, TRIM(p%RootName)//'.wnd', ErrStat, ErrMsg )
+      CALL OpenBOutFile ( UBFFW, TRIM(RootName)//'.wnd', ErrStat, ErrMsg )
       IF (ErrStat >= AbortErrLev) RETURN
       
-      CALL WrScr ( ' Generating BLADED binary time-series file "'//TRIM( p%RootName )//'.wnd"' )
+      CALL WrScr ( ' Generating BLADED binary time-series file "'//TRIM( RootName )//'.wnd"' )
 
                ! Put header information into the binary data file.
 
@@ -2190,7 +2345,7 @@ END IF
       IF ( p%WrFile(FileExt_TWR) ) THEN
                            
          CALL GetNewUnit( UATWR, ErrStat, ErrMsg )
-         CALL OpenBOutFile ( UATWR, TRIM( p%RootName )//'.twr', ErrStat, ErrMsg )
+         CALL OpenBOutFile ( UATWR, TRIM( RootName )//'.twr', ErrStat, ErrMsg )
          IF (ErrStat >= AbortErrLev) RETURN
          
          
@@ -2204,7 +2359,7 @@ END IF
       !END IF
          
             
-         CALL WrScr ( ' Generating tower binary time-series file "'//TRIM( p%RootName )//'.twr"' )
+         CALL WrScr ( ' Generating tower binary time-series file "'//TRIM( RootName )//'.twr"' )
 
 
          WRITE (UATWR)  REAL( p%grid%GridRes_Z       ,   SiKi )         ! grid spacing in vertical direction, in m
@@ -2246,11 +2401,12 @@ END SUBROUTINE WrBinBLADED
 !> This routine writes the velocity grid to a binary file.
 !! The file has a .bts extension.
 !=======================================================================
-SUBROUTINE WrBinTURBSIM(p, V, ErrStat, ErrMsg)
+SUBROUTINE WrBinTURBSIM(p, RootName, V, ErrStat, ErrMsg)
 
    IMPLICIT                  NONE
 
       ! passed variables
+   CHARACTER(*),                    INTENT(IN)    :: RootName                      ! Output root for this field
    TYPE(TurbSim_ParameterType),     INTENT(IN)     :: p                             !< TurbSim's parameters
    REAL(ReKi),                      INTENT(IN)     :: V     (:,:,:)                 !< An array containing the summations of the rows of H (NumSteps,NPoints,3).
    INTEGER(IntKi),                  intent(  out)  :: ErrStat                       !< Error level
@@ -2368,10 +2524,10 @@ SUBROUTINE WrBinTURBSIM(p, V, ErrStat, ErrMsg)
 
    LenDesc = LEN_TRIM( p%DescStr )             ! Length of the string that contains program name, version, date, and time
 
-   CALL WrScr ( ' Generating AeroDyn binary time-series file "'//TRIM( p%RootName )//'.bts"' )
+   CALL WrScr ( ' Generating AeroDyn binary time-series file "'//TRIM( RootName )//'.bts"' )
    
    CALL GetNewUnit(UAFFW, ErrStat, ErrMsg)
-   CALL OpenBOutFile ( UAFFW, TRIM(p%RootName)//'.bts', ErrStat, ErrMsg )
+   CALL OpenBOutFile ( UAFFW, TRIM(RootName)//'.bts', ErrStat, ErrMsg )
    IF (ErrStat >= AbortErrLev) RETURN
 
 
@@ -2458,8 +2614,9 @@ SUBROUTINE WrBinTURBSIM(p, V, ErrStat, ErrMsg)
 
 END SUBROUTINE WrBinTURBSIM
 !=======================================================================
-SUBROUTINE WrBinHAWC( p, V, USig, VSig, WSig, ErrStat, ErrMsg)
+SUBROUTINE WrBinHAWC( p, RootName, V, USig, VSig, WSig, ErrStat, ErrMsg)
       ! passed variables
+   CHARACTER(*),                    INTENT(IN)    :: RootName                      ! Output root for this field
    TYPE(TurbSim_ParameterType),     INTENT(IN)     :: p                             !< TurbSim's parameters
    REAL(ReKi),                      INTENT(IN)     :: V     (:,:,:)                 !< THe wind-speed array, with the mean added and the field rotated. (NumSteps,NPoints,3).
    REAL(ReKi),                      INTENT(IN)     :: USig                          !< Standard deviation of U
@@ -2502,11 +2659,11 @@ SUBROUTINE WrBinHAWC( p, V, USig, VSig, WSig, ErrStat, ErrMsg)
    !............................................
    ! write the summary file
    !............................................
-   ic = INDEX( p%RootName, '\', BACK=.TRUE. )
-   ic = MAX( ic, INDEX( p%RootName, '/', BACK=.TRUE. ) )
-   RootWithoutPathName = p%RootName((ic+1):)
+   ic = INDEX( RootName, '\', BACK=.TRUE. )
+   ic = MAX( ic, INDEX( RootName, '/', BACK=.TRUE. ) )
+   RootWithoutPathName = RootName((ic+1):)
 
-   CALL OpenFOutFile ( UnWind, trim(p%RootName)//'.hawc', ErrStat2, ErrMsg2 )
+   CALL OpenFOutFile ( UnWind, trim(RootName)//'.hawc', ErrStat2, ErrMsg2 )
          CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
          IF (ErrStat >= AbortErrLev) RETURN
 
@@ -2559,9 +2716,9 @@ SUBROUTINE WrBinHAWC( p, V, USig, VSig, WSig, ErrStat, ErrMsg)
 
 
    DO IC = 1,3
-      CALL WrScr ( ' Generating HAWC2 binary time-series file "'//trim(p%RootName)//'-'//Comp(ic)//'.bin"' )
+      CALL WrScr ( ' Generating HAWC2 binary time-series file "'//trim(RootName)//'-'//Comp(ic)//'.bin"' )
 
-      CALL OpenBOutFile ( UnWind, trim(p%RootName)//'-'//Comp(ic)//'.bin', ErrStat2, ErrMsg2 )
+      CALL OpenBOutFile ( UnWind, trim(RootName)//'-'//Comp(ic)//'.bin', ErrStat2, ErrMsg2 )
          CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName) 
          IF (ErrStat >= AbortErrLev) EXIT ! exit this do loop to deallocate array
 
@@ -2578,7 +2735,7 @@ SUBROUTINE WrBinHAWC( p, V, USig, VSig, WSig, ErrStat, ErrMsg)
 
    END SUBROUTINE WrBinHAWC
 !=======================================================================
-SUBROUTINE WrFormattedFF(RootName, p_grid, UHub, V )
+SUBROUTINE WrFormattedFF(RootName, p_grid, UHub, V, ErrStat, ErrMsg )
 
    IMPLICIT  NONE
 
@@ -2600,25 +2757,22 @@ INTEGER                      :: IZ
 CHARACTER(200)               :: FormStr5                                 ! String used to store format specifiers.
 
 INTEGER                      :: UFFF                                     ! I/O unit for formatted FF data.
-INTEGER(IntKi)               :: ErrStat
-CHARACTER(ErrMsgLen)         :: ErrMsg
+INTEGER(IntKi), INTENT(OUT)  :: ErrStat
+CHARACTER(*), INTENT(OUT)    :: ErrMsg
 
    FormStr5 = "(1X,"//trim(num2lstr(max(p_grid%NumGrid_Z,p_grid%NumGrid_Y)))//"(F8.3),:)"
 
       ! Allocate the array of wind speeds.
 
       
-   CALL GetNewUnit(UFFF)
+   CALL GetNewUnit(UFFF, ErrStat, ErrMsg)
+   IF (ErrStat >= AbortErrLev) RETURN
 
    DO IVec=1,3
 
       CALL WrScr ( ' Generating full-field formatted file "'//TRIM(RootName)//'.'//Comp(IVec)//'".' )
       CALL OpenFOutFile ( UFFF, TRIM( RootName )//'.'//Comp(IVec), ErrStat, ErrMsg )
-        IF (ErrStat /= ErrID_None) then
-           call WrScr(Trim(ErrMsg))
-           if (ErrStat >= AbortErrLev) cycle
-        end if
-        
+      IF (ErrStat >= AbortErrLev) RETURN
 
          ! Create file header.
 
@@ -3653,6 +3807,210 @@ END SUBROUTINE WrSum_Stats
 !=======================================================================
 !> Calculate the mean velocity and turbulence intensity of the U-component
 !! of the interpolated hub point for comparison with InflowWind output.
+!> Measure the time interval on which the projection operates. Use the same
+!! interpolation as InflowWind, including when the hub is between grid points.
+SUBROUTINE MeasureField(p, V, Stats, ErrStat, ErrMsg)
+   TYPE(TurbSim_ParameterType), INTENT(IN) :: p
+   REAL(ReKi), INTENT(IN) :: V(:,:,:)
+   TYPE(FullFieldStats), INTENT(INOUT) :: Stats
+   INTEGER(IntKi), INTENT(OUT) :: ErrStat
+   CHARACTER(*), INTENT(OUT) :: ErrMsg
+   INTEGER, PARAMETER :: Left(3) = [1, 1, 2], Right(3) = [3, 2, 3]
+   INTEGER :: n, ny, nz, t, j, k, c, point, ll, hl, lh, hh, ios
+   REAL(ReKi) :: y, z, low, high
+   REAL(DbKi) :: ch, sh, cv, sv, along, denominator, avg, variance, product(3)
+   REAL(DbKi), ALLOCATABLE :: hub(:,:)
+
+   ErrStat = ErrID_None
+   ErrMsg = ''
+   n = MERGE(p%grid%NumSteps, p%grid%NumOutSteps, p%WrFile(FileExt_HAWC))
+   ny = p%grid%NumGrid_Y
+   nz = p%grid%NumGrid_Z
+   Stats%Samples = n
+   ALLOCATE(hub(n,8), Stats%GridSigma(ny,nz,3), STAT=ios)
+   IF (ios /= 0) THEN
+      ErrStat = ErrID_Fatal
+      ErrMsg = 'Unable to allocate full-field summary statistics.'
+      RETURN
+   END IF
+
+   CALL HubStencil(p, ll, hl, lh, hh, y, z)
+   DO c=1,3
+      DO t=1,n
+         low  = V(t,ll,c) + z*(V(t,hl,c) - V(t,ll,c))
+         high = V(t,lh,c) + z*(V(t,hh,c) - V(t,lh,c))
+         hub(t,c+3) = low + y*(high-low)
+      END DO
+   END DO
+
+   ! Undo only the hub rotation for the wind-aligned components and stresses.
+   ch = COS(p%met%HH_HFlowAng*D2R)
+   sh = SIN(p%met%HH_HFlowAng*D2R)
+   cv = COS(p%met%HH_VFlowAng*D2R)
+   sv = SIN(p%met%HH_VFlowAng*D2R)
+   DO t=1,n
+      along = ch*hub(t,4) + sh*hub(t,5)
+      hub(t,1) = cv*along + sv*hub(t,6)
+      hub(t,2) = -sh*hub(t,4) + ch*hub(t,5)
+      hub(t,3) = -sv*along + cv*hub(t,6)
+      hub(t,7) = SQRT(SUM(hub(t,4:5)**2))
+      hub(t,8) = SQRT(SUM(hub(t,4:6)**2))
+   END DO
+
+   DO c=1,8
+      Stats%Minimum(c) = MINVAL(hub(:,c))
+      Stats%Maximum(c) = MAXVAL(hub(:,c))
+      Stats%Mean(c) = SUM(hub(:,c))/n
+      hub(:,c) = hub(:,c) - Stats%Mean(c)
+      Stats%Sigma(c) = SQRT(SUM(hub(:,c)**2)/n)
+      SELECT CASE (c)
+      CASE (1:3)
+         denominator = ABS(Stats%Mean(1))
+      CASE (4:6)
+         denominator = ABS(Stats%Mean(4))
+      CASE DEFAULT
+         denominator = Stats%Mean(c)
+      END SELECT
+      Stats%TI(c) = 0.0_DbKi
+      IF (denominator > EPSILON(denominator)) Stats%TI(c) = 100.0_DbKi*Stats%Sigma(c)/denominator
+   END DO
+
+   Stats%MinStress = HUGE(1.0_DbKi)
+   Stats%MaxStress = -HUGE(1.0_DbKi)
+   Stats%Stress = 0.0_DbKi
+   Stats%MaxTKE = 0.0_DbKi
+   Stats%MaxCTKE = 0.0_DbKi
+   DO t=1,n
+      product = hub(t,Left)*hub(t,Right)
+      Stats%Stress = Stats%Stress + product
+      Stats%MinStress = MIN(Stats%MinStress, product)
+      Stats%MaxStress = MAX(Stats%MaxStress, product)
+      Stats%MaxTKE = MAX(Stats%MaxTKE, 0.5_DbKi*SUM(hub(t,1:3)**2))
+      Stats%MaxCTKE = MAX(Stats%MaxCTKE, 0.5_DbKi*SQRT(SUM(product**2)))
+   END DO
+   Stats%Stress = Stats%Stress/n
+   Stats%Correlation = 0.0_DbKi
+   DO c=1,3
+      denominator = Stats%Sigma(Left(c))*Stats%Sigma(Right(c))
+      IF (denominator > 0.0_DbKi) Stats%Correlation(c) = Stats%Stress(c)/denominator
+   END DO
+
+   ! The grid contains physical, inertial velocities. Remove each point's
+   ! own time mean, including any change introduced by the projection.
+   DO c=1,3
+      DO k=1,nz
+         DO j=1,ny
+            point = p%grid%GridPtIndx((k-1)*ny + j)
+            avg = SUM(REAL(V(:n,point,c),DbKi))/n
+            variance = SUM((REAL(V(:n,point,c),DbKi)-avg)**2)/n
+            Stats%GridSigma(j,k,c) = SQRT(variance)
+         END DO
+      END DO
+      Stats%GridMeanSigma(c) = SUM(Stats%GridSigma(:,:,c))/(ny*nz)
+   END DO
+END SUBROUTINE MeasureField
+!=======================================================================
+SUBROUTINE WriteFieldSummary(p, unit, Stats)
+   TYPE(TurbSim_ParameterType), INTENT(IN) :: p
+   INTEGER(IntKi), INTENT(IN) :: unit
+   TYPE(FullFieldStats), INTENT(IN) :: Stats
+   INTEGER :: c, j, k, ny
+
+   WRITE(unit,'(/,A)') 'Full-field statistics before output encoding'
+   IF (p%WrFile(FileExt_WND)) WRITE(unit,'(A)') &
+      'The normalizing parameters above are Bladed encoding scales. Measured turbulence intensities follow.'
+   WRITE(unit,'(A,I0)') '   Time samples = ', Stats%Samples
+   WRITE(unit,'(A,ES16.8)') '   Minimum |div| [1/s] = ', Stats%Div%Minimum
+   WRITE(unit,'(A,ES16.8)') '   Mean |div| [1/s]    = ', Stats%Div%Mean
+   WRITE(unit,'(A,ES16.8)') '   Median |div| [1/s]  = ', Stats%Div%Median
+   WRITE(unit,'(A,ES16.8)') '   Maximum |div| [1/s] = ', Stats%Div%Maximum
+   WRITE(unit,'(/,A)') 'Hub-Height Simulated Turbulence Statistical Summary:'
+   WRITE(unit,'(A)') '   Interpolated hub point on the regular grid. Population statistics use the field time mean.'
+   WRITE(unit,'(A)') '   TI denominators are absolute mean u for u/v/w, absolute mean U for U/V/W and own mean for speeds.'
+   WRITE(unit,'(/,A)') '   Type of Wind            Min (m/s)   Mean (m/s)    Max (m/s)  Sigma (m/s)       TI (%)'
+   DO c=1,8
+      WRITE(unit,'(3X,A18,5(1X,F12.6))') WindLabel(c), Stats%Minimum(c), Stats%Mean(c), Stats%Maximum(c), &
+                                          Stats%Sigma(c), Stats%TI(c)
+   END DO
+   WRITE(unit,'(/,A)') '   Reynolds stresses [(m/s)^2] from wind-aligned fluctuations'
+   WRITE(unit,'(A)') '   Product         Minimum           Mean        Maximum    Correlation'
+   DO c=1,3
+      WRITE(unit,'(3X,A4,4(1X,F14.7))') StressLabel(c), Stats%MinStress(c), Stats%Stress(c), &
+                                          Stats%MaxStress(c), Stats%Correlation(c)
+   END DO
+   WRITE(unit,'(/,A,F14.7,A)') '   Friction Velocity (Ustar)  = ', SQRT(ABS(Stats%Stress(1))), ' m/s'
+   WRITE(unit,'(A,F14.7,A)')   '   Maximum Instantaneous TKE  = ', Stats%MaxTKE, ' (m/s)^2'
+   WRITE(unit,'(A,F14.7,A)')   '   Maximum Instantaneous CTKE = ', Stats%MaxCTKE, ' (m/s)^2'
+
+   WRITE(unit,'(/,A)') 'Grid Point Variance Summary:'
+   ny = p%grid%NumGrid_Y
+   WRITE(unit,'(/,A,*(1X,F11.4))') '   Y-coord [m]', (p%grid%Y(p%grid%GridPtIndx(j)), j=1,ny)
+   DO c=1,3
+      WRITE(unit,'(/,A,A,A)') '   Height [m]   Standard deviation [m/s] for ', TRIM(WindLabel(c+3)), ':'
+      DO k=p%grid%NumGrid_Z,1,-1
+         WRITE(unit,'(F14.4,*(1X,F11.6))') p%grid%Z(p%grid%GridPtIndx((k-1)*ny+1)), Stats%GridSigma(:,k,c)
+      END DO
+   END DO
+   WRITE(unit,'(/,A)') '   Mean standard deviation across all grid points:'
+   DO c=1,3
+      WRITE(unit,'(3X,A18,F12.6,A)') WindLabel(c+3), Stats%GridMeanSigma(c), ' m/s'
+   END DO
+   CALL WriteHubStats(unit, Stats%Mean(4), Stats%TI(4))
+END SUBROUTINE WriteFieldSummary
+!=======================================================================
+SUBROUTINE WriteFieldComparison(unit, Before, After)
+   INTEGER(IntKi), INTENT(IN) :: unit
+   TYPE(FullFieldStats), INTENT(IN) :: Before, After
+   INTEGER :: c
+
+   WRITE(unit,'(/,A)') 'Full-field comparison before output encoding'
+   WRITE(unit,'(A,I0,A)') '   Interpolated hub point, ', Before%Samples, ' samples. Grid quantities use all regular grid points.'
+   WRITE(unit,'(A)') '   Change = corrected minus original. TI changes are percentage points.'
+   WRITE(unit,'(3X,A34,3(1X,A16))') 'Measure', 'Original', 'Corrected', 'Change'
+   CALL Row('Minimum |div| [1/s]', Before%Div%Minimum, After%Div%Minimum)
+   CALL Row('Mean |div| [1/s]', Before%Div%Mean, After%Div%Mean)
+   CALL Row('Median |div| [1/s]', Before%Div%Median, After%Div%Median)
+   CALL Row('Maximum |div| [1/s]', Before%Div%Maximum, After%Div%Maximum)
+   DO c=1,8
+      CALL Row(TRIM(WindLabel(c))//' mean [m/s]', Before%Mean(c), After%Mean(c))
+      CALL Row(TRIM(WindLabel(c))//' sigma [m/s]', Before%Sigma(c), After%Sigma(c))
+      CALL Row(TRIM(WindLabel(c))//' TI [%]', Before%TI(c), After%TI(c))
+   END DO
+   DO c=1,3
+      CALL Row(StressLabel(c)//' [(m/s)^2]', Before%Stress(c), After%Stress(c))
+      CALL Row(StressLabel(c)//' correlation', Before%Correlation(c), After%Correlation(c))
+   END DO
+   CALL Row('Friction velocity [m/s]', SQRT(ABS(Before%Stress(1))), SQRT(ABS(After%Stress(1))))
+   CALL Row('Maximum TKE [(m/s)^2]', Before%MaxTKE, After%MaxTKE)
+   CALL Row('Maximum CTKE [(m/s)^2]', Before%MaxCTKE, After%MaxCTKE)
+   DO c=1,3
+      CALL Row('Grid mean sigma '//WindLabel(c+3)(1:1)//' [m/s]', Before%GridMeanSigma(c), After%GridMeanSigma(c))
+   END DO
+CONTAINS
+   SUBROUTINE Row(label, a, b)
+      CHARACTER(*), INTENT(IN) :: label
+      REAL(DbKi), INTENT(IN) :: a, b
+      WRITE(unit,'(3X,A,3(1X,ES16.8))') label//REPEAT(' ',MAX(0,34-LEN(label))), a, b, b-a
+   END SUBROUTINE Row
+END SUBROUTINE WriteFieldComparison
+!=======================================================================
+!> Locate the regular grid cell enclosing the hub and compute the interpolation weights.
+SUBROUTINE HubStencil(p, ZLo_YLo, ZHi_YLo, ZLo_YHi, ZHi_YHi, TmpY, TmpZ)
+   TYPE(TurbSim_ParameterType), INTENT(IN) :: p
+   INTEGER, INTENT(OUT) :: ZLo_YLo, ZHi_YLo, ZLo_YHi, ZHi_YHi
+   REAL(ReKi), INTENT(OUT) :: TmpY, TmpZ
+   INTEGER :: IZ_Lo, IY_Lo
+
+   IY_Lo = INT(   0.5_ReKi * p%grid%GridWidth     / p%grid%GridRes_Y ) + 1
+   IZ_Lo = INT( ( p%grid%HubHt - p%grid%Zbottom ) / p%grid%GridRes_Z ) + 1
+   ZLo_YLo   = p%grid%GridPtIndx( ( IZ_Lo - 1 )*p%grid%NumGrid_Y + IY_Lo     )
+   ZHi_YLo   = p%grid%GridPtIndx( ( IZ_Lo     )*p%grid%NumGrid_Y + IY_Lo     )
+   ZLo_YHi   = p%grid%GridPtIndx( ( IZ_Lo - 1 )*p%grid%NumGrid_Y + IY_Lo + 1 )
+   ZHi_YHi   = p%grid%GridPtIndx( ( IZ_Lo     )*p%grid%NumGrid_Y + IY_Lo + 1 )
+   TmpZ      = (p%grid%HubHt - p%grid%Z(p%grid%GridPtIndx((IZ_Lo-1)*p%grid%NumGrid_Y + 1)))/p%grid%GridRes_Z
+   TmpY      = ( 0.0_ReKi    - p%grid%Y(p%grid%GridPtIndx( IY_Lo                        )))/p%grid%GridRes_Y
+END SUBROUTINE HubStencil
+!=======================================================================
 SUBROUTINE WrSum_InterpolatedHubStats(p, V)
 
       ! passed variables:
@@ -3679,32 +4037,20 @@ SUBROUTINE WrSum_InterpolatedHubStats(p, V)
    INTEGER                 ::  ZLo_YLo                         ! Index for interpolation of hub point, if necessary
    INTEGER                 ::  IT                              ! Index for time step
 
-   INTEGER                 ::  IZ_Lo, IY_Lo                    ! Index for lower bound of box surrounding hub point
+   INTEGER                 ::  NumSamples
 
-            
-   
       ! Calculate mean value & turb intensity of U-component of the interpolated hub point (for comparison w/ AeroDyn output)
 
    ! Note that this uses the InflowWind interpolation scheme, which may be updated some day so that it doesn't
    ! depend on which dimension we interpolate first.
       
-   IY_Lo = INT(   0.5_ReKi * p%grid%GridWidth     / p%grid%GridRes_Y ) + 1
-   IZ_Lo = INT( ( p%grid%HubHt - p%grid%Zbottom ) / p%grid%GridRes_Z ) + 1     
-   
-   
-      ! Get points for bi-linear interpolation  ( indx @ (iy,iz) is (iz-1)*numgrid_y + iy, assuming a full grid (needs to be modified for user-defined spectra)
-   ZLo_YLo   = p%grid%GridPtIndx( ( IZ_Lo - 1 )*p%grid%NumGrid_Y + IY_Lo     )
-   ZHi_YLo   = p%grid%GridPtIndx( ( IZ_Lo     )*p%grid%NumGrid_Y + IY_Lo     )
-   ZLo_YHi   = p%grid%GridPtIndx( ( IZ_Lo - 1 )*p%grid%NumGrid_Y + IY_Lo + 1 )
-   ZHi_YHi   = p%grid%GridPtIndx( ( IZ_Lo     )*p%grid%NumGrid_Y + IY_Lo + 1 )
-    
-   TmpZ      = (p%grid%HubHt - p%grid%Z(p%grid%GridPtIndx((IZ_Lo-1)*p%grid%NumGrid_Y + 1)))/p%grid%GridRes_Z
-   TmpY      = ( 0.0_ReKi    - p%grid%Y(p%grid%GridPtIndx( IY_Lo                        )))/p%grid%GridRes_Y
+   CALL HubStencil(p, ZLo_YLo, ZHi_YLo, ZLo_YHi, ZHi_YHi, TmpY, TmpZ)
    CGridSum  = 0.0
    CGridSum2 = 0.0
 
-   DO IT=1,p%grid%NumSteps
-         
+   NumSamples = p%grid%NumSteps
+   DO IT=1,NumSamples
+
    ! Interpolate within the grid for this time step.
 
       Tmp_YL_Z  = ( V( IT, ZHi_YLo, 1 ) - V( IT, ZLo_YLo, 1 ) )*TmpZ + V( IT, ZLo_YLo, 1 )
@@ -3715,19 +4061,22 @@ SUBROUTINE WrSum_InterpolatedHubStats(p, V)
       CGridSum2 = CGridSum2 + TmpV*TmpV
    ENDDO ! IT
 
-   UGridMean = CGridSum/p%grid%NumSteps
-   UGridSig  = SQRT( ABS( (CGridSum2/p%grid%NumSteps) - UGridMean*UGridMean ) )
+   UGridMean = CGridSum/NumSamples
+   UGridSig  = SQRT( ABS( (CGridSum2/NumSamples) - UGridMean*UGridMean ) )
    UGridTI   = 100.0*UGridSig/UGridMean
 
 
-      ! Put the average statistics of the four center points in the summary file.
-
-   WRITE(p%US,"(//,'U-component (X) statistics from the interpolated hub point:',/)")
-   WRITE(p%US,"(3X,A,' =',F9.4,A)")  'Mean' , UGridMean, ' m/s'
-   WRITE(p%US,"(3X,A,' =',F9.4,A)")  'TI  ' , UGridTI  , ' %'
-
-
+   CALL WriteHubStats(p%US, REAL(UGridMean,DbKi), REAL(UGridTI,DbKi))
 END SUBROUTINE WrSum_InterpolatedHubStats
+!=======================================================================
+SUBROUTINE WriteHubStats(unit, UGridMean, UGridTI)
+   INTEGER(IntKi), INTENT(IN) :: unit
+   REAL(DbKi), INTENT(IN) :: UGridMean, UGridTI
+
+   WRITE(unit,"(//,'U-component (X) statistics from the interpolated hub point:',/)")
+   WRITE(unit,"(3X,A,' =',F9.4,A)") 'Mean', UGridMean, ' m/s'
+   WRITE(unit,"(3X,A,' =',F9.4,A)") 'TI  ', UGridTI, ' %'
+END SUBROUTINE WriteHubStats
 !=======================================================================
 SUBROUTINE WrSum_EchoInputs(p )
 
@@ -3769,6 +4118,15 @@ SUBROUTINE WrSum_EchoInputs(p )
    ENDSELECT   
    
    WRITE (p%US,"( I2, ' - ', A5, 2X , 'IEC turbulence models scaled to exact specified standard deviation' )")  p%IEC%ScaleIEC, TRIM(TmpStr)
+   IF (p%DivFree /= DivFree_Off) THEN
+      WRITE(p%US,'(I10,2X,A)') p%DivFree, 'DivFree (1/2 = FFT, 3/4 = matrix, 2/4 = constrained)'
+      WRITE(p%US,'(L10,2X,A)') p%WrDivFreeOrig, 'WrDivFreeOrig (save the original full field as well)'
+      WRITE(p%US,'(I10,2X,A)') p%DivFreeMaxIter, 'DivFreeMaxIter (maximum projection updates)'
+      WRITE(p%US,'(ES14.6,2X,A)') p%DivFreeTol, 'DivFreeTol (mean absolute divergence) [1/s]'
+      IF (p%DivFree == DivFree_FFT_Limited .OR. p%DivFree == DivFree_Matrix_Limited) THEN
+         WRITE(p%US,'(3ES14.6,2X,A)') p%DivFreeMax, 'DivFreeMax (u, v, w) [m/s]'
+      END IF
+   END IF
    
    
 !..................................................................................................................................

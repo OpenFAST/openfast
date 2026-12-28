@@ -57,6 +57,7 @@ USE TSsubs
 USE TS_FileIO
 USE TS_Profiles
 use TS_CohStructures
+use TS_Divergence, only: CorrectDivergence, ReportDivergence
 use VersionInfo
 
 IMPLICIT                   NONE
@@ -83,13 +84,16 @@ REAL(ReKi)                       ::  WSig                   ! Standard deviation
 INTEGER(IntKi)                   :: ErrStat                 ! allocation status
 CHARACTER(MaxMsgLen)             :: ErrMsg                  ! error message
 CHARACTER(1024)                  :: InFile                  ! Name of the TurbSim input file.
+TYPE(FullFieldStats)             :: Before, After
+INTEGER(IntKi)                   :: OriginalUnit = -1, CorrectedUnit = -1
+INTEGER                          :: Iterations
+INTEGER(B8Ki)                    :: ClockStart, ClockEnd, ClockRate
+REAL(DbKi)                       :: Elapsed
+LOGICAL                          :: WritePair
 CHARACTER(20)                    :: FlagArg                 ! flag argument from command line
 
 
-!BONNIE:*****************************
-!    Time = TIMEF() ! Initialize the Wall Clock Time counter
-!BONNIE:*****************************   
-
+CALL SYSTEM_CLOCK(ClockStart, ClockRate)
 p%US = -1
 
    ! ... Initialize NWTC Library (open console, set pi constants) ...
@@ -261,6 +265,12 @@ CALL CheckError(ErrStat, ErrMsg)
 !..................................................................................................................................
 ! Write statistics of the run to the summary file:
 !..................................................................................................................................
+WritePair = p%DivFree /= DivFree_Off .AND. p%WrDivFreeOrig
+IF (WritePair) THEN
+   CALL OpenFieldSummaries(p, OriginalUnit, CorrectedUnit, ErrStat, ErrMsg)
+   CALL CheckError(ErrStat, ErrMsg)
+END IF
+IF (p%DivFree /= DivFree_Off) WRITE(p%US,'(/,A)') 'The following simulation statistics precede full-field divergence correction.'
 CALL WrSum_Stats(p, V, USig, VSig, WSig, ErrStat, ErrMsg)
 CALL CheckError(ErrStat, ErrMsg)
 
@@ -309,32 +319,34 @@ ENDIF !WrACT
 ! Generate full-field output files:
 !..................................................................................................................................
 
-   ! Are we generating binary FF files?
-IF ( p%WrFile(FileExt_BTS) .OR. p%WrFile(FileExt_WND) .OR. p%WrFile(FileExt_HAWC) ) THEN
-   CALL WrSum_InterpolatedHubStats(p, V)
-      
-   IF ( p%WrFile(FileExt_BTS) ) THEN
-      CALL WrBinTURBSIM(p, V, ErrStat, ErrMsg)
-      CALL CheckError(ErrStat, ErrMsg)
-   END IF   
-   
-   IF ( p%WrFile(FileExt_WND) ) THEN      
-      CALL WrBinBLADED(p, V, USig, VSig, WSig, ErrStat, ErrMsg)
-      CALL CheckError(ErrStat, ErrMsg)
-   END IF
-   
-   IF ( p%WrFile(FileExt_HAWC) ) THEN
-      CALL WrBinHAWC( p, V, USig, VSig, WSig, ErrStat, ErrMsg )
-      CALL CheckError(ErrStat, ErrMsg)
-   END IF
-   
+IF (p%DivFree /= DivFree_Off) THEN
+   ! Encode the original before the in-place correction. Both versions use
+   ! the same realization, including scaling, the mean wind and rotation.
+   CALL MeasureField(p, V, Before, ErrStat, ErrMsg)
+   CALL CheckError(ErrStat, ErrMsg)
+   IF (WritePair) CALL WriteFullField(FullFieldRoot(p, .TRUE.), OriginalUnit)
+   CALL WrScr(' Applying full-field divergence correction.')
+   CALL CorrectDivergence(p, V, Before%Div, After%Div, Iterations, ErrStat, ErrMsg)
+   CALL CheckError(ErrStat, ErrMsg)
+   CALL ReportDivergence(p, p%US, Before%Samples, Iterations, Before%Div%Mean, After%Div%Mean)
+   CALL MeasureField(p, V, After, ErrStat, ErrMsg)
+   CALL CheckError(ErrStat, ErrMsg)
+   CALL WriteFieldComparison(p%US, Before, After)
 END IF
 
-
-   ! Are we generating formatted (text) FF files?
-IF ( p%WrFile(FileExt_UVW) )  THEN
-   CALL WrFormattedFF(p%RootName, p%grid, p%UHub, V)
-ENDIF ! ( WrFile(FileExt_UVW) )
+IF (ANY(p%WrFile([FileExt_BTS, FileExt_WND, FileExt_HAWC]))) THEN
+   IF (p%DivFree == DivFree_Off) THEN
+      CALL WrSum_InterpolatedHubStats(p, V)
+   ELSE
+      CALL WriteHubStats(p%US, After%Mean(4), After%TI(4))
+   END IF
+END IF
+CALL WriteFullField(FullFieldRoot(p, .FALSE.), MERGE(CorrectedUnit, p%US, WritePair))
+IF (WritePair) THEN
+   CALL WriteFieldSummary(p, OriginalUnit, Before)
+   CALL WriteFieldSummary(p, CorrectedUnit, After)
+   CALL ReportDivergence(p, CorrectedUnit, After%Samples, Iterations, Before%Div%Mean, After%Div%Mean)
+END IF
 
 !..................................................................................................................................
 ! End:
@@ -346,6 +358,22 @@ IF ( ALLOCATED( V  ) )  DEALLOCATE( V )
    ! Request CPU-time used.
 
 CALL CPU_TIME ( CPUtime )
+CALL SYSTEM_CLOCK(ClockEnd)
+IF (ClockRate > 0 .AND. ClockEnd >= ClockStart) THEN
+   Elapsed = REAL(ClockEnd-ClockStart,DbKi)/ClockRate
+   WRITE(p%US,'(/,A,F12.3)') 'Elapsed wall time [s] = ', Elapsed
+   CALL WrScr(' Elapsed wall time [s] = '//TRIM(Num2LStr(Elapsed)))
+   IF (WritePair) THEN
+      WRITE(OriginalUnit,'(/,A,F12.3)') 'Elapsed wall time for the run [s] = ', Elapsed
+      WRITE(CorrectedUnit,'(/,A,F12.3)') 'Elapsed wall time for the run [s] = ', Elapsed
+   END IF
+END IF
+IF (WritePair) THEN
+   WRITE(OriginalUnit,'(/,A)') 'Processing complete.'
+   WRITE(CorrectedUnit,'(/,A)') 'Processing complete.'
+   CLOSE(OriginalUnit)
+   CLOSE(CorrectedUnit)
+END IF
 WRITE (p%US,"(//,'Processing complete.  ',A,' CPU seconds used.')")  TRIM( Num2LStr( CPUtime ) )
 CALL WrScr1  (  ' Processing complete.  '//TRIM( Num2LStr( CPUtime ) )//' CPU seconds used.' )
 
@@ -355,6 +383,28 @@ CALL NormStop
 
 CONTAINS
 !..................................................................................................................................
+SUBROUTINE WriteFullField(RootName, SummaryUnit)
+   INTEGER(IntKi), INTENT(IN) :: SummaryUnit
+   CHARACTER(*), INTENT(IN) :: RootName
+
+   IF (p%WrFile(FileExt_BTS)) THEN
+      CALL WrBinTURBSIM(p, RootName, V, ErrStat, ErrMsg)
+      CALL CheckError(ErrStat, ErrMsg)
+   END IF
+   IF (p%WrFile(FileExt_WND)) THEN
+      CALL WrBinBLADED(p, RootName, SummaryUnit, V, USig, VSig, WSig, ErrStat, ErrMsg)
+      CALL CheckError(ErrStat, ErrMsg)
+   END IF
+   IF (p%WrFile(FileExt_HAWC)) THEN
+      CALL WrBinHAWC(p, RootName, V, USig, VSig, WSig, ErrStat, ErrMsg)
+      CALL CheckError(ErrStat, ErrMsg)
+   END IF
+   IF (p%WrFile(FileExt_UVW)) THEN
+      CALL WrFormattedFF(RootName, p%grid, p%UHub, V, ErrStat, ErrMsg)
+      CALL CheckError(ErrStat, ErrMsg)
+   END IF
+END SUBROUTINE WriteFullField
+
 SUBROUTINE CheckError(ErrID,Msg)
    INTEGER(IntKi), INTENT(IN)           :: ErrID       ! The error identifier (ErrStat)
    CHARACTER(*),   INTENT(IN)           :: Msg         ! The error message (ErrMsg)
@@ -372,6 +422,8 @@ SUBROUTINE CheckError(ErrID,Msg)
          IF (ALLOCATED(VWindDir   )) DEALLOCATE(VWindDir   )
          
          
+         IF (OriginalUnit > 0) CLOSE(OriginalUnit)
+         IF (CorrectedUnit > 0) CLOSE(CorrectedUnit)
          if (p%US > 0) then
             WRITE (p%US, "(/'ERROR:  ', A / )") TRIM(Msg)
             WRITE (p%US, "('ABORTING PROGRAM.')" )
