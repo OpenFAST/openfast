@@ -75,6 +75,7 @@ typedef  ^   ElemPropType  R8Ki    DirCos  {3}{3}  -  -  "Element direction cosi
 # ============================== Input Initialization (from glue code)  ============================================================================================================================================
 typedef  ^  InitInputType  CHARACTER(1024)  SDInputFile  - - -       "Name of the input file"
 typedef  ^  InitInputType  CHARACTER(1024)  RootName     - - -       "SubDyn rootname"
+typedef  ^  InitInputType  IntKi            InstNum      - 0 -       "Instance number added after '.SD' in the output file names (0: none); the glue code sets it when it runs several SubDyn instances"
 typedef  ^  InitInputType  ReKi             g            - - -       "Gravity acceleration"
 typedef  ^  InitInputType  ReKi             WtrDpth      - - -       "Water Depth (positive valued)"
 typedef  ^  InitInputType  INTEGER          NTP - - -                "Number of coupled transition pieces" 

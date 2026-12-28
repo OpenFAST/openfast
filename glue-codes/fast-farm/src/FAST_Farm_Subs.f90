@@ -966,7 +966,7 @@ SUBROUTINE Farm_InitMD( farm, ErrStat, ErrMsg )
      
       ! kinematics
       IF (farm%FWrap(nt)%m%Turbine%p_FAST%CompSub == Module_SD) then
-         SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y%y3Mesh
+         SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y(1)%y3Mesh
       ELSE
          SubstructureMotion => farm%FWrap(nt)%m%Turbine%ED%y(iED)%PlatformPtMesh
       END IF
@@ -1050,7 +1050,7 @@ subroutine FARM_MD_Increment(t, n, farm, ErrStat, ErrMsg)
       !if (farm%MD%p%NFairs(nt) > 0 ) then   
    
          IF (farm%FWrap(nt)%m%Turbine%p_FAST%CompSub == Module_SD) then
-            SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y%y3Mesh
+            SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y(1)%y3Mesh
          ELSE
             SubstructureMotion => farm%FWrap(nt)%m%Turbine%ED%y(iED)%PlatformPtMesh
          END IF
@@ -1080,7 +1080,7 @@ subroutine FARM_MD_Increment(t, n, farm, ErrStat, ErrMsg)
       if (farm%MD%p%nCpldPoints(nt) > 0 ) then   ! only map loads if MoorDyn has connections to this turbine (currently considering only Point connections <<< )
          
          IF (farm%FWrap(nt)%m%Turbine%p_FAST%CompSub == Module_SD) then
-            SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y%y3Mesh
+            SubstructureMotion => farm%FWrap(nt)%m%Turbine%SD%y(1)%y3Mesh
          ELSE
             SubstructureMotion => farm%FWrap(nt)%m%Turbine%ED%y(iED)%PlatformPtMesh
          END IF

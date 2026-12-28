@@ -1261,7 +1261,7 @@ CONTAINS
       IF (tmpString == "SEASTATE") THEN ! if its the SeaState Keyword, then we are using the SeaState method (WaterKin = 3)
 
          ! Error check to make sure we are not running in FAST.Farm
-         IF (p%nTurbines > 1) THEN ! if running in FAST.Farm, cannot use the SeaState coupling method because of multiple SeaState instances and only a single MoorDyn instance
+         IF (p%FarmMode .and. p%nTurbines > 1) THEN ! if running in FAST.Farm, cannot use the SeaState coupling method because of multiple SeaState instances and only a single MoorDyn instance
             IF (p%writeLog > 0) THEN
                WRITE(p%UnLog, '(A)'        ) "   MoorDyn fully coupled with SeaState is not compatible with FAST.Farm. Please use the WaterKin 1 or 2 methods."
             ENDIF

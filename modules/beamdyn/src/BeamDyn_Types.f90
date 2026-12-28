@@ -230,6 +230,7 @@ IMPLICIT NONE
   TYPE, PUBLIC :: BD_OutputType
     TYPE(MeshType)  :: ReactionForce      !< contains force and moments [-]
     TYPE(MeshType)  :: BldMotion      !< Motion (disp,rot,vel, acc) along beam axis [-]
+    TYPE(MeshType)  :: PointMotion      !< Motion (disp,rot,vel, acc) of the finite-element nodes; same nodes as the PointLoad input [-]
     REAL(ReKi)  :: RootMxr = 0.0_ReKi      !< x-component of the root reaction moment expressed in r (used for ServoDyn Bladed DLL Interface) [Nm]
     REAL(ReKi)  :: RootMyr = 0.0_ReKi      !< y-component of the root reaction moment expressed in r (used for ServoDyn Bladed DLL Interface) [Nm]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: WriteOutput      !< Data to be written to an output file: see WriteOutputHdr for names of each variable [see WriteOutputUnt]
@@ -275,10 +276,8 @@ IMPLICIT NONE
   TYPE, PUBLIC :: BD_MiscVarType
     TYPE(MeshType)  :: u_DistrLoad_at_y      !< input loads at output node locations [-]
     TYPE(MeshType)  :: y_BldMotion_at_u      !< output motions at input node locations (displacements necessary for mapping loads) [-]
-    TYPE(MeshType)  :: LoadsAtRoot      !< Applied loads mapped to root [-]
     TYPE(MeshMapType)  :: Map_u_DistrLoad_to_y      !< mapping of input loads to output node locations [-]
     TYPE(MeshMapType)  :: Map_y_BldMotion_to_u      !< mapping of output motions to input node locations (for load transfer) [-]
-    TYPE(MeshMapType)  :: Map_u_DistrLoad_to_R      !< mapping of input loads to root location [-]
     INTEGER(IntKi)  :: Un_Sum = 0_IntKi      !< unit number of summary file [-]
     TYPE(EqMotionQP)  :: qp      !< Quadrature point calculation info [-]
     REAL(R8Ki) , DIMENSION(:,:), ALLOCATABLE  :: lin_A      !< A (dXdx) matrix used in linearization (before RotState is applied) [-]
@@ -329,9 +328,10 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: BD_u_DistrLoad                   =   5 ! BD%DistrLoad
    integer(IntKi), public, parameter :: BD_y_ReactionForce               =   6 ! BD%ReactionForce
    integer(IntKi), public, parameter :: BD_y_BldMotion                   =   7 ! BD%BldMotion
-   integer(IntKi), public, parameter :: BD_y_RootMxr                     =   8 ! BD%RootMxr
-   integer(IntKi), public, parameter :: BD_y_RootMyr                     =   9 ! BD%RootMyr
-   integer(IntKi), public, parameter :: BD_y_WriteOutput                 =  10 ! BD%WriteOutput
+   integer(IntKi), public, parameter :: BD_y_PointMotion                 =   8 ! BD%PointMotion
+   integer(IntKi), public, parameter :: BD_y_RootMxr                     =   9 ! BD%RootMxr
+   integer(IntKi), public, parameter :: BD_y_RootMyr                     =  10 ! BD%RootMyr
+   integer(IntKi), public, parameter :: BD_y_WriteOutput                 =  11 ! BD%WriteOutput
 
 contains
 
@@ -1939,6 +1939,9 @@ subroutine BD_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrMsg
    call MeshCopy(SrcOutputData%BldMotion, DstOutputData%BldMotion, CtrlCode, ErrStat2, ErrMsg2 )
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
+   call MeshCopy(SrcOutputData%PointMotion, DstOutputData%PointMotion, CtrlCode, ErrStat2, ErrMsg2 )
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (ErrStat >= AbortErrLev) return
    DstOutputData%RootMxr = SrcOutputData%RootMxr
    DstOutputData%RootMyr = SrcOutputData%RootMyr
    if (allocated(SrcOutputData%WriteOutput)) then
@@ -1968,6 +1971,8 @@ subroutine BD_DestroyOutput(OutputData, ErrStat, ErrMsg)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call MeshDestroy( OutputData%BldMotion, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   call MeshDestroy( OutputData%PointMotion, ErrStat2, ErrMsg2)
+   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (allocated(OutputData%WriteOutput)) then
       deallocate(OutputData%WriteOutput)
    end if
@@ -1980,6 +1985,7 @@ subroutine BD_PackOutput(RF, Indata)
    if (RF%ErrStat >= AbortErrLev) return
    call MeshPack(RF, InData%ReactionForce) 
    call MeshPack(RF, InData%BldMotion) 
+   call MeshPack(RF, InData%PointMotion) 
    call RegPack(RF, InData%RootMxr)
    call RegPack(RF, InData%RootMyr)
    call RegPackAlloc(RF, InData%WriteOutput)
@@ -1996,6 +2002,7 @@ subroutine BD_UnPackOutput(RF, OutData)
    if (RF%ErrStat /= ErrID_None) return
    call MeshUnpack(RF, OutData%ReactionForce) ! ReactionForce 
    call MeshUnpack(RF, OutData%BldMotion) ! BldMotion 
+   call MeshUnpack(RF, OutData%PointMotion) ! PointMotion 
    call RegUnpack(RF, OutData%RootMxr); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%RootMyr); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%WriteOutput); if (RegCheckErr(RF, RoutineName)) return
@@ -2603,16 +2610,10 @@ subroutine BD_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    call MeshCopy(SrcMiscData%y_BldMotion_at_u, DstMiscData%y_BldMotion_at_u, CtrlCode, ErrStat2, ErrMsg2 )
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
-   call MeshCopy(SrcMiscData%LoadsAtRoot, DstMiscData%LoadsAtRoot, CtrlCode, ErrStat2, ErrMsg2 )
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
    call NWTC_Library_CopyMeshMapType(SrcMiscData%Map_u_DistrLoad_to_y, DstMiscData%Map_u_DistrLoad_to_y, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
    call NWTC_Library_CopyMeshMapType(SrcMiscData%Map_y_BldMotion_to_u, DstMiscData%Map_y_BldMotion_to_u, CtrlCode, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   if (ErrStat >= AbortErrLev) return
-   call NWTC_Library_CopyMeshMapType(SrcMiscData%Map_u_DistrLoad_to_R, DstMiscData%Map_u_DistrLoad_to_R, CtrlCode, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
    DstMiscData%Un_Sum = SrcMiscData%Un_Sum
@@ -3048,13 +3049,9 @@ subroutine BD_DestroyMisc(MiscData, ErrStat, ErrMsg)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call MeshDestroy( MiscData%y_BldMotion_at_u, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call MeshDestroy( MiscData%LoadsAtRoot, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call NWTC_Library_DestroyMeshMapType(MiscData%Map_u_DistrLoad_to_y, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call NWTC_Library_DestroyMeshMapType(MiscData%Map_y_BldMotion_to_u, ErrStat2, ErrMsg2)
-   call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
-   call NWTC_Library_DestroyMeshMapType(MiscData%Map_u_DistrLoad_to_R, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
    call BD_DestroyEqMotionQP(MiscData%qp, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
@@ -3178,10 +3175,8 @@ subroutine BD_PackMisc(RF, Indata)
    if (RF%ErrStat >= AbortErrLev) return
    call MeshPack(RF, InData%u_DistrLoad_at_y) 
    call MeshPack(RF, InData%y_BldMotion_at_u) 
-   call MeshPack(RF, InData%LoadsAtRoot) 
    call NWTC_Library_PackMeshMapType(RF, InData%Map_u_DistrLoad_to_y) 
    call NWTC_Library_PackMeshMapType(RF, InData%Map_y_BldMotion_to_u) 
-   call NWTC_Library_PackMeshMapType(RF, InData%Map_u_DistrLoad_to_R) 
    call RegPack(RF, InData%Un_Sum)
    call BD_PackEqMotionQP(RF, InData%qp) 
    call RegPackAlloc(RF, InData%lin_A)
@@ -3236,10 +3231,8 @@ subroutine BD_UnPackMisc(RF, OutData)
    if (RF%ErrStat /= ErrID_None) return
    call MeshUnpack(RF, OutData%u_DistrLoad_at_y) ! u_DistrLoad_at_y 
    call MeshUnpack(RF, OutData%y_BldMotion_at_u) ! y_BldMotion_at_u 
-   call MeshUnpack(RF, OutData%LoadsAtRoot) ! LoadsAtRoot 
    call NWTC_Library_UnpackMeshMapType(RF, OutData%Map_u_DistrLoad_to_y) ! Map_u_DistrLoad_to_y 
    call NWTC_Library_UnpackMeshMapType(RF, OutData%Map_y_BldMotion_to_u) ! Map_y_BldMotion_to_u 
-   call NWTC_Library_UnpackMeshMapType(RF, OutData%Map_u_DistrLoad_to_R) ! Map_u_DistrLoad_to_R 
    call RegUnpack(RF, OutData%Un_Sum); if (RegCheckErr(RF, RoutineName)) return
    call BD_UnpackEqMotionQP(RF, OutData%qp) ! qp 
    call RegUnpackAlloc(RF, OutData%lin_A); if (RegCheckErr(RF, RoutineName)) return
@@ -3548,6 +3541,8 @@ SUBROUTINE BD_Output_ExtrapInterp1(y1, y2, tin, y_out, tin_out, ErrStat, ErrMsg 
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
    CALL MeshExtrapInterp1(y1%BldMotion, y2%BldMotion, tin, y_out%BldMotion, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+   CALL MeshExtrapInterp1(y1%PointMotion, y2%PointMotion, tin, y_out%PointMotion, tin_out, ErrStat2, ErrMsg2)
+      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
    y_out%RootMxr = a1*y1%RootMxr + a2*y2%RootMxr
    y_out%RootMyr = a1*y1%RootMyr + a2*y2%RootMyr
    IF (ALLOCATED(y_out%WriteOutput) .AND. ALLOCATED(y1%WriteOutput)) THEN
@@ -3614,6 +3609,8 @@ SUBROUTINE BD_Output_ExtrapInterp2(y1, y2, y3, tin, y_out, tin_out, ErrStat, Err
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
    CALL MeshExtrapInterp2(y1%BldMotion, y2%BldMotion, y3%BldMotion, tin, y_out%BldMotion, tin_out, ErrStat2, ErrMsg2)
       CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
+   CALL MeshExtrapInterp2(y1%PointMotion, y2%PointMotion, y3%PointMotion, tin, y_out%PointMotion, tin_out, ErrStat2, ErrMsg2)
+      CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg,RoutineName)
    y_out%RootMxr = a1*y1%RootMxr + a2*y2%RootMxr + a3*y3%RootMxr
    y_out%RootMyr = a1*y1%RootMyr + a2*y2%RootMyr + a3*y3%RootMyr
    IF (ALLOCATED(y_out%WriteOutput) .AND. ALLOCATED(y1%WriteOutput)) THEN
@@ -3646,6 +3643,8 @@ function BD_OutputMeshPointer(y, DL) result(Mesh)
        Mesh => y%ReactionForce
    case (BD_y_BldMotion)
        Mesh => y%BldMotion
+   case (BD_y_PointMotion)
+       Mesh => y%PointMotion
    end select
 end function
 
@@ -3835,6 +3834,8 @@ subroutine BD_VarPackOutput(V, y, ValAry)
          call MV_PackMesh(V, y%ReactionForce, ValAry)                         ! Mesh
       case (BD_y_BldMotion)
          call MV_PackMesh(V, y%BldMotion, ValAry)                             ! Mesh
+      case (BD_y_PointMotion)
+         call MV_PackMesh(V, y%PointMotion, ValAry)                           ! Mesh
       case (BD_y_RootMxr)
          VarVals(1) = y%RootMxr                                               ! Scalar
       case (BD_y_RootMyr)
@@ -3867,6 +3868,8 @@ subroutine BD_VarUnpackOutput(V, ValAry, y)
          call MV_UnpackMesh(V, ValAry, y%ReactionForce)                       ! Mesh
       case (BD_y_BldMotion)
          call MV_UnpackMesh(V, ValAry, y%BldMotion)                           ! Mesh
+      case (BD_y_PointMotion)
+         call MV_UnpackMesh(V, ValAry, y%PointMotion)                         ! Mesh
       case (BD_y_RootMxr)
          y%RootMxr = VarVals(1)                                               ! Scalar
       case (BD_y_RootMyr)
@@ -3885,6 +3888,8 @@ function BD_OutputFieldName(DL) result(Name)
        Name = "y%ReactionForce"
    case (BD_y_BldMotion)
        Name = "y%BldMotion"
+   case (BD_y_PointMotion)
+       Name = "y%PointMotion"
    case (BD_y_RootMxr)
        Name = "y%RootMxr"
    case (BD_y_RootMyr)

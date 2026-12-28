@@ -719,6 +719,24 @@ SUBROUTINE Set_BldMotion_NoAcc(p, x, OtherState, m, y)
    END SELECT
    
       
+   ! y%PointMotion: the motion of the finite-element nodes (same nodes as u%PointLoad), whatever the quadrature
+   DO i=1,p%elem_total
+      DO j=1,p%nodes_per_elem
+         temp_id = (i-1)*(p%nodes_per_elem-1)+j      ! The last node of an element is the first node of the next one.
+
+         y%PointMotion%TranslationDisp(1:3,temp_id) = OtherState%GlbPos + matmul(OtherState%GlbRot, p%uuN0(1:3, j, i) + x%q(1:3, temp_id)) - &
+                                                      y%PointMotion%Position(1:3,temp_id)
+
+         CALL BD_CrvCompose( cc, x%q(4:6,temp_id), p%uuN0(4:6,j,i), FLAG_R1R2 )
+         CALL BD_CrvCompose( cc0, OtherState%Glb_crv, cc, FLAG_R1R2 )
+         CALL BD_CrvMatrixR(cc0,temp_R)  ! returns temp_R (the transpose of the DCM orientation matrix)
+         y%PointMotion%Orientation(1:3,1:3,temp_id) = TRANSPOSE(temp_R)
+
+         y%PointMotion%TranslationVel(1:3,temp_id) = MATMUL(OtherState%GlbRot,x%dqdt(1:3,temp_id))
+         y%PointMotion%RotationVel(1:3,temp_id)    = MATMUL(OtherState%GlbRot,x%dqdt(4:6,temp_id))
+      ENDDO
+   ENDDO
+
 END SUBROUTINE Set_BldMotion_NoAcc
 !-----------------------------------------------------------------------------------------------------------------------------------
 !> This routine calculates values for the y%BldMotion mesh.
@@ -802,6 +820,16 @@ SUBROUTINE Set_BldMotion_Mesh(p, u, x, OtherState, m, y)
 
    END IF
    
+   ! y%PointMotion accelerations (dynamic cases only): the root, then the other finite-element nodes
+   IF ( p%analysis_type /= BD_STATIC_ANALYSIS ) THEN
+      y%PointMotion%TranslationAcc(:,1) = u%RootMotion%TranslationAcc(:,1)
+      y%PointMotion%RotationAcc(:,1)    = u%RootMotion%RotationAcc(:,1)
+      DO i=2,p%node_total
+         y%PointMotion%TranslationAcc(1:3,i) = MATMUL(OtherState%GlbRot, m%RHS(1:3,i) )
+         y%PointMotion%RotationAcc(1:3,i)    = MATMUL(OtherState%GlbRot, m%RHS(4:6,i) )
+      ENDDO
+   END IF
+
 END SUBROUTINE Set_BldMotion_Mesh
 !> This routine calculates values for the y%BldMotion mesh.
 !-----------------------------------------------------------------------------------------------------------------------------------
@@ -864,6 +892,14 @@ SUBROUTINE Set_BldMotion_InitAcc(p, u, OtherState, m, y)
       END SELECT
 
       
+      ! y%PointMotion accelerations: the root, then the other finite-element nodes
+      y%PointMotion%TranslationAcc(:,1) = u%RootMotion%TranslationAcc(:,1)
+      y%PointMotion%RotationAcc(:,1)    = u%RootMotion%RotationAcc(:,1)
+      DO i=2,p%node_total
+         y%PointMotion%TranslationAcc(1:3,i) = MATMUL(OtherState%GlbRot, OtherState%Acc(1:3,i) )
+         y%PointMotion%RotationAcc(1:3,i)    = MATMUL(OtherState%GlbRot, OtherState%Acc(4:6,i) )
+      ENDDO
+
 END SUBROUTINE Set_BldMotion_InitAcc
 !-----------------------------------------------------------------------------------------------------------------------------------
 !> calculate Lagrangian interpolant tensor at ns points where basis

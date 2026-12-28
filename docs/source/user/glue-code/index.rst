@@ -18,3 +18,4 @@ the glue code from a user and module-developer perspective.
    mirror_rotor
    mirror_rotor_implementation
    linearization
+   freeform

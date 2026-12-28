@@ -54,6 +54,7 @@ MODULE HydroDyn
       ! ..... Public Subroutines ...................................................................................................
 
    PUBLIC :: HydroDyn_Init                           ! Initialization routine
+   PUBLIC :: HydroDyn_InitStatesFromInput            ! Set the states that depend on the initial platform position from the inputs
    PUBLIC :: HydroDyn_End                            ! Ending routine (includes clean up)
    
    PUBLIC :: HydroDyn_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating 
@@ -945,6 +946,63 @@ CONTAINS
 END SUBROUTINE HydroDyn_Init
 
 
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Sets the states that HydroDyn_Init derives from the initial platform position (the filtered horizontal positions of
+!! the reference point and of the potential-flow bodies) from the motion in the inputs. The glue code calls it when the
+!! initial motion becomes known only after the module has been initialized. Nothing is done, and Changed is false, when
+!! the states already agree with the motion in the inputs, unless Force is true.
+SUBROUTINE HydroDyn_InitStatesFromInput( u, p, xd, Force, Changed, ErrStat, ErrMsg )
+
+   TYPE(HydroDyn_InputType),           INTENT(IN   )  :: u           !< Inputs at the initial time
+   TYPE(HydroDyn_ParameterType),       INTENT(IN   )  :: p           !< Parameters
+   TYPE(HydroDyn_DiscreteStateType),   INTENT(INOUT)  :: xd          !< Discrete states
+   LOGICAL,                            INTENT(IN   )  :: Force       !< Set the states even if they agree with the inputs
+   LOGICAL,                            INTENT(  OUT)  :: Changed     !< The states were set
+   INTEGER(IntKi),                     INTENT(  OUT)  :: ErrStat     !< Error status of the operation
+   CHARACTER(*),                       INTENT(  OUT)  :: ErrMsg      !< Error message if ErrStat /= ErrID_None
+
+   REAL(ReKi), PARAMETER                              :: Tol = 1.0E-9_ReKi
+   INTEGER(IntKi)                                     :: iW, iBdy, iNode, iPass
+   REAL(ReKi)                                         :: Pos(2)
+   LOGICAL                                            :: Differ
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+   Changed = .false.
+
+      ! First find out whether any state differs from the motion in the inputs, then set the states
+   DO iPass = 1, 2
+      Differ = Force
+      IF (u%PRPMesh%Committed) THEN
+         Pos = REAL(u%PRPMesh%TranslationDisp(1:2,1), ReKi)
+         IF (iPass == 2) THEN
+            xd%PtfmRefXY(1,:) = Pos(1)
+            xd%PtfmRefXY(2,:) = Pos(2)
+         ELSE IF (MAXVAL(ABS(xd%PtfmRefXY(:,1) - Pos)) > Tol*(1.0_ReKi + MAXVAL(ABS(Pos)))) THEN
+            Differ = .TRUE.
+         END IF
+      END IF
+      IF (ALLOCATED(xd%WAMIT) .AND. u%WAMITMesh%Committed) THEN
+         DO iW = 1, SIZE(xd%WAMIT)
+            IF (.NOT. ALLOCATED(xd%WAMIT(iW)%BdyPosFilt)) CYCLE
+            DO iBdy = 1, SIZE(xd%WAMIT(iW)%BdyPosFilt, 2)
+               iNode = iW + iBdy - 1      ! either one potential-flow object with all bodies, or one object for each body
+               IF (iNode > u%WAMITMesh%Nnodes) CYCLE
+               Pos = REAL(u%WAMITMesh%TranslationDisp(1:2,iNode), ReKi)
+               IF (iPass == 2) THEN
+                  xd%WAMIT(iW)%BdyPosFilt(1,iBdy,:) = Pos(1)
+                  xd%WAMIT(iW)%BdyPosFilt(2,iBdy,:) = Pos(2)
+               ELSE IF (MAXVAL(ABS(xd%WAMIT(iW)%BdyPosFilt(:,iBdy,1) - Pos)) > Tol*(1.0_ReKi + MAXVAL(ABS(Pos)))) THEN
+                  Differ = .TRUE.
+               END IF
+            END DO
+         END DO
+      END IF
+      IF (iPass == 1 .AND. .NOT. Differ) RETURN
+   END DO
+   Changed = .TRUE.
+
+END SUBROUTINE HydroDyn_InitStatesFromInput
 !----------------------------------------------------------------------------------------------------------------------------------
 !> This routine is called at the end of the simulation.
 SUBROUTINE HydroDyn_End( u, p, x, xd, z, OtherState, y, m, ErrStat, ErrMsg )

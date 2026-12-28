@@ -349,6 +349,13 @@ class InputReader_OpenFAST(object):
         f.readline()
         self.fst_vt['description'] = f.readline().rstrip()
 
+        # Format of the file: "<Standard|FreeForm>  InputFormat" (required line)
+        words = f.readline().split()
+        if len(words) < 2 or words[1].upper() != 'INPUTFORMAT':
+            raise ValueError('Line 3 of the OpenFAST primary input file must be the InputFormat line: ' + fst_file)
+        if words[0].upper() != 'STANDARD':
+            raise NotImplementedError('Only the Standard InputFormat of the OpenFAST primary input file is supported: ' + fst_file)
+
         # Simulation Control (fst_sim_ctrl)
         f.readline()
         self.fst_vt['Fst']['Echo'] = bool_read(f.readline().split()[0])
