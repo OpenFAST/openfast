@@ -127,7 +127,7 @@ then one row per module instance:
      - Input file of the instance, in quotes; the path can contain blanks.  A
        relative path is relative to the primary input file.
    * - ``Options``
-     - Up to 12 words whose meaning depends on the module type; see
+     - Up to 64 words whose meaning depends on the module type; see
        :ref:`glue-code-freeform-options`.  A word that is not an option of the
        module type is an error.
 
@@ -401,6 +401,10 @@ boundary (several members require Gaussian quadrature in BeamDyn).  The number
 of nodes is the order of the elements times the number of members, plus one.
 With many points on the right port, the loads are collected on the nearest
 nodes, so the beam needs enough nodes along the connected length.
+
+The loads of both ports are included in BeamDyn's output channels of the
+applied loads at the root (``RootAppliedFxr`` and the other ``RootApplied``
+channels), which can be compared with the root reaction to check a connection.
 
 .. _glue-code-freeform-options:
 
@@ -957,6 +961,11 @@ Limitations
   the mesh output (``VTK_type`` 2 or 3) for such a model.
 - **Controller links to SubDyn and MoorDyn** (substructure structural control
   on SubDyn, cable control) are not covered by the regression tests.
+- **Blade structural control with BeamDyn blades.**  ServoDyn's blade
+  structural control returns point loads, and they are passed to BeamDyn
+  through its line-load mesh, as in the ``Standard`` format.  These loads are
+  not transferred accurately, least of all with Gaussian quadrature in
+  BeamDyn.  This is an existing limitation of both formats.
 - **openfast_io** reads and writes the ``Standard`` format only.
 
 .. _glue-code-freeform-examples:

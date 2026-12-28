@@ -80,3 +80,13 @@ outputs are expressed in one of the following three coordinate systems:
    These outputs are useful for understanding the total aerodynamic and other external loads
    acting on the blade, particularly when diagnosing load imbalances or validating force 
    distributions.
+
+   The channels are the resultant of the distributed loads and of the point loads about the root,
+   with the moment arms taken at the deformed position of the beam.  The distributed loads are
+   summed with the quadrature rule of the structural solution, so the channels hold the loads as
+   the solver applies them, with Gauss and with trapezoidal quadrature.  In a static solution
+   without gravity they equal the root reaction.
+
+   The nodal channels of the applied point loads (**PFxL**, **PFyL**, **PFzL**, **PMxL**, **PMyL**,
+   **PMzL**) are available with Gauss quadrature only, where the output nodes are the finite-element
+   nodes that carry the point loads.  With trapezoidal quadrature they are marked invalid.
