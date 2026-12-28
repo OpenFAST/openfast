@@ -6054,7 +6054,14 @@ SUBROUTINE SetVTKParameters(p_FAST, InitOutData_ED, InitOutData_SED, InitOutData
    BladeLength = 10.0_SiKi
    select case (p_FAST%CompElast)
    case (Module_BD)
-      BladeLength = TwoNorm(BD%y(1)%BldMotion%Position(:,1) - BD%y(1)%BldMotion%Position(:,BD%y(1)%BldMotion%Nnodes))
+      ! Blade 1 of rotor 1: the BeamDyn instance on its blade root if there is one, else the ElastoDyn blade. A BeamDyn
+      ! instance that is not a blade (free-form input format) does not set the size of the ground.
+      k = FAST_BDOfBlade(p_FAST, 1, 1)
+      if (k > 0) then
+         BladeLength = TwoNorm(BD%y(k)%BldMotion%Position(:,1) - BD%y(k)%BldMotion%Position(:,BD%y(k)%BldMotion%Nnodes))
+      else
+         BladeLength = InitOutData_ED%BladeLength
+      end if
       HubRad = InitOutData_ED%HubRad
    case (Module_SED)
       BladeLength = InitOutData_SED%BladeLength
