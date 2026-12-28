@@ -45,7 +45,7 @@ class TurbsimReader(object):
         self.ScaleIEC = inpf.readline().split()[0]
 
         # Optional labeled records precede the two turbine/model heading lines.
-        self.DivFree = self.DivFreeMax = self.DivFreeXSign = None
+        self.DivFree = self.DivFreeMax = None
         self.DivFreeMaxIter = self.DivFreeTol = None
         self.WrDivFreeOrig = None
         while True:
@@ -56,12 +56,12 @@ class TurbsimReader(object):
                 self.WrDivFreeOrig = parts[0]
             elif len(parts) >= 4 and parts[3].lower() == "divfreemax":
                 self.DivFreeMax = parts[:3]
-            elif len(parts) >= 2 and parts[1].lower() == "divfreexsign":
-                self.DivFreeXSign = parts[0]
             elif len(parts) >= 2 and parts[1].lower() == "divfreemaxiter":
                 self.DivFreeMaxIter = parts[0]
             elif len(parts) >= 2 and parts[1].lower() == "divfreetol":
                 self.DivFreeTol = parts[0]
+            elif len(parts) >= 2 and parts[1].lower().startswith("divfree"):
+                raise ValueError(f"Unknown DivFree option {parts[1]}. Remove or correct this line.")
             else:
                 break
 
@@ -167,8 +167,6 @@ class TurbsimWriter(object):
              if getattr(self.turbsiminputs, "DivFreeMax", None) is not None:
                  limits = " ".join(map(str, self.turbsiminputs.DivFreeMax))
                  tsinp.write(f"{limits}   DivFreeMax   - Maximum changes to u, v, w [m/s]\n")
-             if getattr(self.turbsiminputs, "DivFreeXSign", None) is not None:
-                 tsinp.write(f"{self.turbsiminputs.DivFreeXSign}   DivFreeXSign   - Streamwise step sign\n")
              if getattr(self.turbsiminputs, "DivFreeMaxIter", None) is not None:
                  tsinp.write(f"{self.turbsiminputs.DivFreeMaxIter}   DivFreeMaxIter   - Maximum projection updates [1 to 30, default=25]\n")
              if getattr(self.turbsiminputs, "DivFreeTol", None) is not None:

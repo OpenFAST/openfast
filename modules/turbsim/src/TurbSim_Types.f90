@@ -303,7 +303,6 @@ use NWTC_Library
       LOGICAL                          :: WrDivFreeOrig = .TRUE.      ! Also write the uncorrected full field
       INTEGER(IntKi)                   :: DivFreeMaxIter = 25         ! Maximum number of projection updates
       REAL(DbKi)                       :: DivFreeTol = 1.0e-6_DbKi    ! Mean absolute divergence [1/s], zero for fixed count
-      INTEGER(IntKi)                   :: DivFreeXSign = 1            ! +1: increasing x with time, -1: InflowWind
       REAL(ReKi)                       :: DivFreeMax(3) = 0.35_ReKi   ! Pointwise limits on changes to u, v, w [m/s]
       LOGICAL                          :: WrFile(NumFileFmt)          ! Flag to determine which output files should be generated 
       INTEGER                          :: US  = -1                    ! I/O unit for summary file.

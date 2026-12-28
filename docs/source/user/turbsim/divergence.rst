@@ -7,6 +7,11 @@ To enable correction, insert a labeled ``DivFree`` record immediately
 after ``ScaleIEC``. Keep the existing blank line and turbine/model heading
 below the new records. Files without ``DivFree`` retain the original behavior.
 
+Synthetic wind fields can have nonzero divergence, which can introduce spurious pressure fluctuations in incompressible flow simulations. This PR lets users reduce divergence directly in TurbSim and compare the original and corrected fields from the same turbulent realization.
+
+Enabling the divergence-free correction ensures that the TurbSim flow field output satisfies incompressible mass continuity. This is more physically correct than when not enabled, but can change features of the wind field (spectra, spatial coherence) from what the user may expect. Enabling the divergence-free correction is especially useful when TurbSim output is used as a precursor for CFD simulations with turbulent inflow because not enabling it can often result in turbulence that quickly dissipates in the CFD.
+
+
 =============  ========================  ============================
 ``DivFree``    Solver                    Component limits
 =============  ========================  ============================
@@ -19,14 +24,13 @@ below the new records. Files without ``DivFree`` retain the original behavior.
 
 For example, ``1 DivFree`` alone selects the unconstrained FFT solver
 with default settings. The following example uses the constrained matrix
-solver with InflowWind's streamwise direction.
+solver.
 
 .. code-block:: text
 
    4                DivFree
    True             WrDivFreeOrig
    0.35 0.35 0.35   DivFreeMax
-   -1               DivFreeXSign
    25               DivFreeMaxIter
    1.0E-6           DivFreeTol
 
@@ -38,9 +42,6 @@ Each record after ``DivFree`` is optional. Include each label at most once.
 * ``DivFreeMax`` bounds the cumulative change from the original field at
   every point and time in modes 2 and 4. Specify three nonnegative values
   in u, v, w order, each defaulting to 0.35 m/s. A zero fixes that component.
-* ``DivFreeXSign`` defaults to ``+1`` (x increases with time, as in the
-  reference MATLAB scripts). Use ``-1`` for InflowWind, which samples at
-  ``t + (x0 - x)/UHub``. Both operators use this sign.
 * ``DivFreeMaxIter`` is an integer from 1 to 30, default 25. Each update
   solves one Poisson equation, corrects the velocities and applies any
   limits. All four modes stop after at most 30 updates.
@@ -118,7 +119,7 @@ Use double precision for small tolerances.
 
 The target applies **before output encoding**. Quantization in BTS and
 Bladed files can raise the residual when velocities are read back.
-Check with the same spacing, streamwise sign and derivative stencil.
+Use the same signed spacing and derivative stencil when checking a saved field.
 Interpolation and wrapping the last time sample to the first can also
 change the result.
 
@@ -134,21 +135,26 @@ Discrete projection
 -------------------
 
 TurbSim evaluates divergence on the output grid before and after every
-update using fourth-order centered differences. The streamwise step is
-``DivFreeXSign * UHub * TimeStep``. The lateral axis is periodic. The
-outer two planes at each end of the streamwise and vertical axes omit
-only the derivative normal to that boundary. Both methods use a relaxation
-factor of 0.9 and apply any component limits before rechecking divergence.
+update using fourth-order centered differences. InflowWind samples at
+``t + (x0 - x)/UHub``, so at a fixed simulation time, later file samples
+lie upstream. Both solvers use ``dx = -UHub * TimeStep`` for the divergence
+and velocity correction. Use this same negative step for post-processing.
+The time step in the file remains positive and the sample order is unchanged.
+
+The lateral axis is periodic. On the outer two planes at each end of the
+streamwise and vertical axes, TurbSim omits only the derivative normal to
+that boundary. Both methods use a relaxation factor of 0.9 and apply any
+component limits before rechecking divergence.
 
 Mirrored FFT (modes 1 and 2)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-TurbSim reflects the **divergence** in x and z. A line of samples
+In this mode, TurbSim is set to reflect the **divergence** in x and z. A line of samples
 :math:`(a,b,c)` extends to :math:`(a,b,c,c,b,a)`. This puts the symmetry
 planes half a grid spacing outside the first and last samples, giving an
 even potential and an odd normal gradient across each plane. This does
 not force the wind velocity to vanish at a boundary. The y direction
-remains periodic.
+is assumed to be suitably periodic for FFT.
 
 The solver uses the same fourth-order symbol for the Poisson operator
 and gradient on the :math:`2N_x \times N_y \times 2N_z` box,

@@ -14,7 +14,7 @@ TEMPLATE = ROOT / "docs/source/user/turbsim/examples/TurbSim.inp"
 
 
 def divergence(field, steps):
-    """Fourth-order stencil in (time, y, z), with signed streamwise step."""
+    """Fourth-order stencil in (time, y, z) using InflowWind's streamwise step."""
     total = np.zeros(field.shape[:3])
     for axis, step in enumerate(steps):
         f = field[..., axis]
@@ -88,7 +88,8 @@ def read_bts(path):
         f.read(struct.unpack("<i", f.read(4))[0])  # variable version and timestamp
         values = np.fromfile(f, "<i2").reshape(nt, ny*nz + towers, 3)
     grid = values[:, :ny*nz].reshape(nt, nz, ny, 3).transpose(0, 2, 1, 3)
-    return (grid-offset)/scale, (dt*speed, dy, dz)
+    # InflowWind samples t + (x0 - x)/UHub. Increasing file time means decreasing x.
+    return (grid-offset)/scale, (-dt*speed, dy, dz)
 
 
 def check_wnd(path, field):
@@ -211,11 +212,11 @@ def check_input_round_trip(directory):
     """Check optional fields and alignment of the next section in openfast_io."""
     util = runpy.run_path(str(ROOT / "openfast_io/openfast_io/turbsim_util.py"))
     for name, options, grid in [
-            ("legacy", (None, None, None, None, None, None), ("7", "7")),
-            ("mode1", ("1", None, None, None, None, None), ("7", "7")),
-            ("pair", ("4", None, None, None, None, "True"), ("7", "7")),
-            ("single", ("4", None, None, None, None, "False"), ("7", "7")),
-            ("custom4", ("4", ["0", "0.2", "0.5"], "-1", "3", "1e-8", None), ("6", "8"))]:
+            ("legacy", (None, None, None, None, None), ("7", "7")),
+            ("mode1", ("1", None, None, None, None), ("7", "7")),
+            ("pair", ("4", None, None, None, "True"), ("7", "7")),
+            ("single", ("4", None, None, None, "False"), ("7", "7")),
+            ("custom4", ("4", ["0", "0.2", "0.5"], "3", "1e-8", None), ("6", "8"))]:
         source = directory / (name + ".inp")
         rewritten = directory / (name + "_rewritten.inp")
         reader = util["TurbsimReader"]()
@@ -223,7 +224,7 @@ def check_input_round_trip(directory):
         util["TurbsimWriter"](reader).execute(rewritten)
         for path in (source, rewritten):
             reader.read_input_file(path)
-            assert (reader.DivFree, reader.DivFreeMax, reader.DivFreeXSign,
+            assert (reader.DivFree, reader.DivFreeMax,
                     reader.DivFreeMaxIter, reader.DivFreeTol, reader.WrDivFreeOrig) == options, path
             assert (reader.NumGrid_Y, reader.NumGrid_Z) == grid, path
 
@@ -312,7 +313,7 @@ def check_cases(exe, directory, baseline=None):
         np.testing.assert_array_equal(old, original)
         assert (directory/"old.wnd").read_bytes() == (directory/"legacy.wnd").read_bytes()
 
-    # Even, rectangular grid and a shorter output interval for the second sign.
+    # Also exercise an even, rectangular grid with a shorter output interval.
     settings = dict(NumGrid_Y=6, NumGrid_Z=8, UsableTime=4.0, HFlowAng=8)
     angled, h, _ = run(exe, directory, "angled", [], **settings)
     for mode in (1, 2, 3, 4):
@@ -345,10 +346,10 @@ def check_cases(exe, directory, baseline=None):
             if not limited:
                 assert trace[1] <= 0.1 < trace[0] and "Divergence tolerance reached" in summary
 
-        options.extend(["0 0.2 0.5 DivFreeMax", "-1 DivFreeXSign"])
+        options.append("0 0.2 0.5 DivFreeMax")
         options.extend(["3 DivFreeMaxIter", "1e-8 DivFreeTol"] if limited else ["0 DivFreeTol"])
         custom, _, summary = run(exe, directory, f"custom{mode}", options, **settings)
-        trace = check_projection(angled, custom, (-h[0], *h[1:]), summary,
+        trace = check_projection(angled, custom, h, summary,
                                  np.array([0, 0.2, 0.5]) if limited else None, mode)
         assert len(trace) == (4 if limited else 26)
         if not limited:
@@ -387,7 +388,7 @@ def check_cases(exe, directory, baseline=None):
 
     invalid = [[f"{m} DivFree"] for m in (-1, 5, 6, 7)]
     invalid += [["1 DivFree", value] for value in [
-        "0 DivFree", "0 DivFreeXSign", "0.1 -0.2 0.3 DivFreeMax", "0.1 0.2 DivFreeMax",
+        "0 DivFree", "1 DivFreeUnknown", "0.1 -0.2 0.3 DivFreeMax", "0.1 0.2 DivFreeMax",
         "0 DivFreeMaxIter", "31 DivFreeMaxIter", "1.5 DivFreeMaxIter",
         "NaN DivFreeTol", "-1 DivFreeTol", "1e-13 DivFreeTol", "maybe WrDivFreeOrig"]]
     invalid += [["1 DivFree", value, value] for value in ["2 DivFreeMaxIter", "0 DivFreeTol", "True WrDivFreeOrig"]]

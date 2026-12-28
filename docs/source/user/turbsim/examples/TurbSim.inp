@@ -17,7 +17,6 @@ False         WrACT           - Output coherent turbulence time steps in AeroDyn
           0   DivFree         - Full-field correction [0=off, 1=unconstrained FFT, 2=constrained FFT, 3=unconstrained matrix, 4=constrained matrix]
 True          WrDivFreeOrig   - Also write the original full field when DivFree is enabled [default=True]
 0.35 0.35 0.35 DivFreeMax      - Maximum changes to u, v, w [m/s] for modes 2 and 4
-         +1   DivFreeXSign     - Streamwise step sign [+1=increasing x with time, -1=InflowWind]
          25   DivFreeMaxIter   - Maximum number of correction iterations [1 to 30, default=25]
      1.0E-6   DivFreeTol       - Target mean absolute divergence [1/s] before encoding [default=1E-6, minimum=1E-12, 0=fixed iterations]
 

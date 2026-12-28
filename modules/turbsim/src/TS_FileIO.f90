@@ -1145,12 +1145,11 @@ CONTAINS
       USE, INTRINSIC :: ieee_arithmetic, ONLY: ieee_is_finite
       CHARACTER(64) :: words(4)
       INTEGER :: ios, n
-      LOGICAL :: haveMode, haveLimits, haveSign, haveIterations, haveTol, haveOriginal
+      LOGICAL :: haveMode, haveLimits, haveIterations, haveTol, haveOriginal
 
       haveMode = .FALSE.
       haveOriginal = .FALSE.
       haveLimits = .FALSE.
-      haveSign = .FALSE.
       haveIterations = .FALSE.
       haveTol = .FALSE.
       DO
@@ -1183,14 +1182,6 @@ CONTAINS
                RETURN
             END SELECT
             haveOriginal = .TRUE.
-         ELSE IF (ANY(words == 'DIVFREEXSIGN')) THEN
-            IF (.NOT. haveMode .OR. haveSign .OR. words(2) /= 'DIVFREEXSIGN' .OR. &
-                .NOT. ANY(words(1) == ['-1','+1','1 '])) THEN
-               CALL SetErrStat(ErrID_Fatal, 'Specify DivFreeXSign once as -1 or +1 after DivFree.', ErrStat, ErrMsg, RoutineName)
-               RETURN
-            END IF
-            READ(words(1),*) p%DivFreeXSign
-            haveSign = .TRUE.
          ELSE IF (ANY(words == 'DIVFREEMAX')) THEN
             p%DivFreeMax = -1.0_ReKi
             READ(Line,*,IOSTAT=ios) p%DivFreeMax
@@ -1225,6 +1216,11 @@ CONTAINS
                RETURN
             END IF
             haveTol = .TRUE.
+         ELSE IF (INDEX(words(2),'DIVFREE') == 1) THEN
+            ! An unknown option must not shift the turbine/model records.
+            CALL SetErrStat(ErrID_Fatal, 'Unknown DivFree option '//TRIM(words(2))//'. Remove or correct this line.', &
+                            ErrStat, ErrMsg, RoutineName)
+            RETURN
          ELSE
             RETURN
          END IF
@@ -4125,7 +4121,6 @@ SUBROUTINE WrSum_EchoInputs(p )
    IF (p%DivFree /= DivFree_Off) THEN
       WRITE(p%US,'(I10,2X,A)') p%DivFree, 'DivFree (1/2 = FFT, 3/4 = matrix, 2/4 = constrained)'
       WRITE(p%US,'(L10,2X,A)') p%WrDivFreeOrig, 'WrDivFreeOrig (save the original full field as well)'
-      WRITE(p%US,'(I10,2X,A)') p%DivFreeXSign, 'DivFreeXSign (-1 = InflowWind, +1 = increasing x with time)'
       WRITE(p%US,'(I10,2X,A)') p%DivFreeMaxIter, 'DivFreeMaxIter (maximum projection updates)'
       WRITE(p%US,'(ES14.6,2X,A)') p%DivFreeTol, 'DivFreeTol (mean absolute divergence) [1/s]'
       IF (p%DivFree == DivFree_FFT_Limited .OR. p%DivFree == DivFree_Matrix_Limited) THEN

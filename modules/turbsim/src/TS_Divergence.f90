@@ -65,16 +65,16 @@ contains
       if (p%WrFile(FileExt_HAWC)) nx = p%grid%NumSteps
       ny = p%grid%NumGrid_Y
       nz = p%grid%NumGrid_Z
-      dx = p%UHub * p%grid%TimeStep
+      ! InflowWind samples at t + (x0 - x)/UHub. At fixed t, later
+      ! samples lie upstream. Use this spacing for both solvers and diagnostics.
+      dx = -p%UHub * p%grid%TimeStep
       dy = p%grid%GridRes_Y
       dz = p%grid%GridRes_Z
-      if (min(nx,ny,nz) < 5 .or. min(dx,dy,dz) <= 0.0_ReKi) then
+      if (min(nx,ny,nz) < 5 .or. min(p%UHub,p%grid%TimeStep,dy,dz) <= 0.0_ReKi) then
          ErrStat = ErrID_Fatal
          ErrMsg = 'DivFree requires at least five samples per axis and positive grid spacing and advection speed.'
          return
       end if
-      ! InflowWind samples at t + (x0-x)/UHub. Use the same sign in D and D^T.
-      dx = p%DivFreeXSign * dx
 
       ! Reuse one magnitude buffer for selection. The signed source in phi
       ! must stay in grid order for the next projection.
