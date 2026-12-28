@@ -9,7 +9,7 @@
 !.................................................................................................................................
 ! This file is part of FVW.
 !
-! Copyright (C) 2012-2016 National Renewable Energy Laboratory
+! Copyright (C) 2026 National Laboratory of the Rockies
 !
 ! Licensed under the Apache License, Version 2.0 (the "License");
 ! you may not use this file except in compliance with the License.
@@ -56,6 +56,12 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:,:,:), ALLOCATABLE  :: uGrid      !< Grid velocity 3 x nz x ny x nx [-]
     REAL(ReKi) , DIMENSION(:,:,:,:), ALLOCATABLE  :: omGrid      !< Grid vorticity 3 x nz x ny x nx [-]
     REAL(DbKi)  :: tLastOutput = 0.0_R8Ki      !< Last output time [-]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: xPts      !< Explicit x coordinates (non-equidistant grid, if used) [m]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: yPts      !< Explicit y coordinates (non-equidistant grid, if used) [m]
+    REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: zPts      !< Explicit z coordinates (non-equidistant grid, if used) [m]
+    CHARACTER(1024)  :: xListFile      !< File with explicit x coordinates (empty if equidistant) [-]
+    CHARACTER(1024)  :: yListFile      !< File with explicit y coordinates (empty if equidistant) [-]
+    CHARACTER(1024)  :: zListFile      !< File with explicit z coordinates (empty if equidistant) [-]
   END TYPE GridOutType
 ! =======================
 ! =========  T_Sgmt  =======
@@ -265,6 +271,8 @@ IMPLICIT NONE
     LOGICAL  :: FirstCall = .false.      !< True if this is the first call to update state (used in CalcOutput) [-]
     INTEGER(IntKi)  :: nNW = 0_IntKi      !< Number of active near wake panels [-]
     INTEGER(IntKi)  :: nFW = 0_IntKi      !< Number of active far  wake panels [-]
+    INTEGER(IntKi)  :: nNWPrev = 0_IntKi      !< Number of active near wake panels before the last wake emission (restored if the time step is reevaluated) [-]
+    INTEGER(IntKi)  :: nFWPrev = 0_IntKi      !< Number of active far  wake panels before the last wake emission (restored if the time step is reevaluated) [-]
     INTEGER(IntKi)  :: iStep = 0_IntKi      !< Current step number used for update state [-]
     INTEGER(IntKi)  :: VTKstep = 0_IntKi      !< Current vtk output step number [-]
     REAL(DbKi)  :: VTKlastTime = 0.0_R8Ki      !< Time the last VTK file set was written out [s]
@@ -466,6 +474,45 @@ subroutine FVW_CopyGridOutType(SrcGridOutTypeData, DstGridOutTypeData, CtrlCode,
       DstGridOutTypeData%omGrid = SrcGridOutTypeData%omGrid
    end if
    DstGridOutTypeData%tLastOutput = SrcGridOutTypeData%tLastOutput
+   if (allocated(SrcGridOutTypeData%xPts)) then
+      LB(1:1) = lbound(SrcGridOutTypeData%xPts)
+      UB(1:1) = ubound(SrcGridOutTypeData%xPts)
+      if (.not. allocated(DstGridOutTypeData%xPts)) then
+         allocate(DstGridOutTypeData%xPts(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstGridOutTypeData%xPts.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstGridOutTypeData%xPts = SrcGridOutTypeData%xPts
+   end if
+   if (allocated(SrcGridOutTypeData%yPts)) then
+      LB(1:1) = lbound(SrcGridOutTypeData%yPts)
+      UB(1:1) = ubound(SrcGridOutTypeData%yPts)
+      if (.not. allocated(DstGridOutTypeData%yPts)) then
+         allocate(DstGridOutTypeData%yPts(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstGridOutTypeData%yPts.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstGridOutTypeData%yPts = SrcGridOutTypeData%yPts
+   end if
+   if (allocated(SrcGridOutTypeData%zPts)) then
+      LB(1:1) = lbound(SrcGridOutTypeData%zPts)
+      UB(1:1) = ubound(SrcGridOutTypeData%zPts)
+      if (.not. allocated(DstGridOutTypeData%zPts)) then
+         allocate(DstGridOutTypeData%zPts(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstGridOutTypeData%zPts.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstGridOutTypeData%zPts = SrcGridOutTypeData%zPts
+   end if
+   DstGridOutTypeData%xListFile = SrcGridOutTypeData%xListFile
+   DstGridOutTypeData%yListFile = SrcGridOutTypeData%yListFile
+   DstGridOutTypeData%zListFile = SrcGridOutTypeData%zListFile
 end subroutine
 
 subroutine FVW_DestroyGridOutType(GridOutTypeData, ErrStat, ErrMsg)
@@ -480,6 +527,15 @@ subroutine FVW_DestroyGridOutType(GridOutTypeData, ErrStat, ErrMsg)
    end if
    if (allocated(GridOutTypeData%omGrid)) then
       deallocate(GridOutTypeData%omGrid)
+   end if
+   if (allocated(GridOutTypeData%xPts)) then
+      deallocate(GridOutTypeData%xPts)
+   end if
+   if (allocated(GridOutTypeData%yPts)) then
+      deallocate(GridOutTypeData%yPts)
+   end if
+   if (allocated(GridOutTypeData%zPts)) then
+      deallocate(GridOutTypeData%zPts)
    end if
 end subroutine
 
@@ -505,6 +561,12 @@ subroutine FVW_PackGridOutType(RF, Indata)
    call RegPackAlloc(RF, InData%uGrid)
    call RegPackAlloc(RF, InData%omGrid)
    call RegPack(RF, InData%tLastOutput)
+   call RegPackAlloc(RF, InData%xPts)
+   call RegPackAlloc(RF, InData%yPts)
+   call RegPackAlloc(RF, InData%zPts)
+   call RegPack(RF, InData%xListFile)
+   call RegPack(RF, InData%yListFile)
+   call RegPack(RF, InData%zListFile)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -533,6 +595,12 @@ subroutine FVW_UnPackGridOutType(RF, OutData)
    call RegUnpackAlloc(RF, OutData%uGrid); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%omGrid); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%tLastOutput); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%xPts); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%yPts); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%zPts); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%xListFile); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%yListFile); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%zListFile); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine FVW_CopyT_Sgmt(SrcT_SgmtData, DstT_SgmtData, CtrlCode, ErrStat, ErrMsg)
@@ -2934,6 +3002,8 @@ subroutine FVW_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
    DstMiscData%FirstCall = SrcMiscData%FirstCall
    DstMiscData%nNW = SrcMiscData%nNW
    DstMiscData%nFW = SrcMiscData%nFW
+   DstMiscData%nNWPrev = SrcMiscData%nNWPrev
+   DstMiscData%nFWPrev = SrcMiscData%nFWPrev
    DstMiscData%iStep = SrcMiscData%iStep
    DstMiscData%VTKstep = SrcMiscData%VTKstep
    DstMiscData%VTKlastTime = SrcMiscData%VTKlastTime
@@ -3086,6 +3156,8 @@ subroutine FVW_PackMisc(RF, Indata)
    call RegPack(RF, InData%FirstCall)
    call RegPack(RF, InData%nNW)
    call RegPack(RF, InData%nFW)
+   call RegPack(RF, InData%nNWPrev)
+   call RegPack(RF, InData%nFWPrev)
    call RegPack(RF, InData%iStep)
    call RegPack(RF, InData%VTKstep)
    call RegPack(RF, InData%VTKlastTime)
@@ -3141,6 +3213,8 @@ subroutine FVW_UnPackMisc(RF, OutData)
    call RegUnpack(RF, OutData%FirstCall); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nNW); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%nFW); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%nNWPrev); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%nFWPrev); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%iStep); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTKstep); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTKlastTime); if (RegCheckErr(RF, RoutineName)) return

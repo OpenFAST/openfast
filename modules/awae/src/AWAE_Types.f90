@@ -9,7 +9,7 @@
 !.................................................................................................................................
 ! This file is part of AWAE.
 !
-! Copyright (C) 2012-2016 National Renewable Energy Laboratory
+! Copyright (C) 2026 National Laboratory of the Rockies
 !
 ! Licensed under the Apache License, Version 2.0 (the "License");
 ! you may not use this file except in compliance with the License.
@@ -65,6 +65,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NOutDisWindXZ = 0_IntKi      !< Number of XZ planes for output of disturbed wind data across the low-resolution domain to <WindFilePath>/Low/DisXZ.<n_out>.t<n>.vtk [0 to 9] [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: OutDisWindY      !< Y coordinates of XZ planes for output of disturbed wind data across the low-resolution domain [1 to NOutDisWindXZ] [meters]
     REAL(DbKi)  :: WrDisDT = 0.0_R8Ki      !< The time between vtk outputs [must be a multiple of the low resolution time step] [s]
+    LOGICAL  :: OutAllPlanes = .false.      !< Output all wake planes in VTK at all time steps [-]
     LOGICAL  :: ChkWndFiles = .false.      !< Check all the ambient wind files for data consistency (flag) [-]
     INTEGER(IntKi)  :: Mod_Meander = 0_IntKi      !< Spatial filter model for wake meandering {1: uniform, 2: truncated jinc, 3: windowed jinc} [DEFAULT=2] [-]
     REAL(ReKi)  :: C_Meander = 0.0_ReKi      !< Calibrated parameter for wake meandering [>=1.0] [DEFAULT=1.9] [-]
@@ -101,6 +102,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: NumDT = 0_IntKi      !< Number of low-resolution (FAST.Farm driver/glue code) time steps [-]
     INTEGER(IntKi)  :: MaxPlanes = 0_IntKi      !< Maximum number of wake planes downwind of the rotor where the wake is propagated [>=2] [-]
     CHARACTER(1024)  :: OutFileRoot      !< The root name derived from the primary FAST.Farm input file [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: WindVelXYZ      !< Global positions of the FAST.Farm wind-velocity output points (WindVelX/Y/Z), sampled from the low-res grids; dims (3, NWindVel) [m]
     LOGICAL  :: WAT_Enabled = .false.      !< Is WAT enabled? [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_InitInputType
@@ -152,15 +154,15 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: AllPlanePoints      !< X,Y plane coordinates for points (all planes/turbines) in K-d tree [-]
     INTEGER(IntKi) , DIMENSION(:,:,:), ALLOCATABLE  :: iPlaneTurbTurb      !< First and Last plane index by source turbine and destination turbine index [-]
     INTEGER(IntKi) , DIMENSION(:,:,:), ALLOCATABLE  :: iPlaneTurbChunk      !< First and Last plane index by source turbine and destination chunk index [-]
-    LOGICAL , DIMENSION(:), ALLOCATABLE  :: LowResChunkHasWake      !< Low-res gridFirst and Last plane index by source turbine and destination chunk index [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: LowResChunkHasWake      !< Flag per low-res grid chunk: at least one wake plane is within the chunk's search radius [-]
     REAL(ReKi)  :: MaxWakePointSep = 0.0_ReKi      !< Maximum separation between wake points [-]
-    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: parallelFlag      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: r_s      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: r_e      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: rhat_s      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: rhat_e      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: pvec_cs      !<  [-]
-    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: pvec_ce      !<  [-]
+    LOGICAL , DIMENSION(:,:), ALLOCATABLE  :: parallelFlag      !< Flag indicating whether adjacent wake planes np and np+1 are (numerically) parallel for each turbine; dims: (plane-pair index np, turbine index nt) [-]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: r_s      !< Perpendicular distance from the start wake-plane center p_plane(:,np,nt) to the intersection line of adjacent (non-parallel) wake planes np and np+1; dims: (plane-pair index np, turbine index nt) [m]
+    REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: r_e      !< Perpendicular distance from the end wake-plane center p_plane(:,np+1,nt) to the intersection line of adjacent (non-parallel) wake planes np and np+1; dims: (plane-pair index np, turbine index nt) [m]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: rhat_s      !< Unit vector lying in the start wake plane (np) pointing from the plane-plane intersection line toward the start plane center; dims: (XYZ component, plane-pair index np, turbine index nt) [-]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: rhat_e      !< Unit vector lying in the end wake plane (np+1) pointing from the plane-plane intersection line toward the end plane center; dims: (XYZ component, plane-pair index np, turbine index nt) [-]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: pvec_cs      !< Closest point on the plane-plane intersection line to the start wake-plane center, p_plane(:,np,nt) - r_s*rhat_s; dims: (XYZ component, plane-pair index np, turbine index nt) [m]
+    REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: pvec_ce      !< Closest point on the plane-plane intersection line to the end wake-plane center, p_plane(:,np+1,nt) - r_e*rhat_e; dims: (XYZ component, plane-pair index np, turbine index nt) [m]
     REAL(SiKi) , DIMENSION(:,:,:,:), ALLOCATABLE  :: outVizXYPlane      !< An array holding the output data for a 2D visualization slice [-]
     REAL(SiKi) , DIMENSION(:,:,:,:), ALLOCATABLE  :: outVizYZPlane      !< An array holding the output data for a 2D visualization slice [-]
     REAL(SiKi) , DIMENSION(:,:,:,:), ALLOCATABLE  :: outVizXZPlane      !< An array holding the output data for a 2D visualization slice [-]
@@ -169,7 +171,16 @@ IMPLICIT NONE
     TYPE(InflowWind_OutputType)  :: y_IfW_Low      !< InflowWind module outputs for the low-resolution grid [-]
     TYPE(InflowWind_OutputType) , DIMENSION(:), ALLOCATABLE  :: y_IfW_High      !< InflowWind module outputs for the high-resolution grid [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: V_amb_low_disk      !< Rotor averaged ambiend wind speed for each wind turbine (3 x nWT) [m/s]
-    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: planeDomainExit      !< Value indicates edge number (0: still in domain, +/-1: +/-X, +/-2: +/-Y, +/-3: +/-Z) the plane crossed [-]
+    LOGICAL , DIMENSION(:), ALLOCATABLE  :: PlaneExitWarned      !< Flag per turbine: the first wake-plane domain-exit warning has been issued [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: ReadMask      !< Low-res X-Y cells needed this step for partial AMReX reads (1 = needed, 0 = not); dims (0:nX-1, 0:nY-1) [-]
+    LOGICAL  :: ReadFullDomain = .false.      !< Read the entire low-res domain from AMReX this step [-]
+    INTEGER(IntKi)  :: LowBoxesReadStep = -1      !< Number of low-res AMReX boxes read by the last partial read; -1 after a full read [-]
+    LOGICAL  :: LowReadPending = .false.      !< The n = 0 low-res AMReX read waits for the initial wake planes (read in AWAE_CalcOutput) [-]
+    REAL(R8Ki)  :: NumBoxesRead = 0      !< Number of low-res AMReX boxes read by partial reads so far [-]
+    REAL(R8Ki)  :: NumBoxesTotal = 0      !< Number of low-res AMReX boxes in the plotfiles read by partial reads so far [-]
+    INTEGER(IntKi)  :: NumPartialReads = 0      !< Number of low-res AMReX reads that were partial [-]
+    INTEGER(IntKi)  :: NumFullReads = 0      !< Number of low-res AMReX reads that were full [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: WakeVTK_NumPlanes      !< Number of wake-plane VTK data files written at each VTK output step (plane slots 0..N-1; 0 = none). Indices [VTK output index (n/WrDisSkp1), turbnum] [-]
   END TYPE AWAE_MiscVarType
 ! =======================
 ! =========  LRGChunkType  =======
@@ -194,7 +205,6 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: nPoints = 0_IntKi      !< Number of spatial nodes [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: GridPoints      !< XYZ components (global positions) of the spatial discretization of the grid [m]
     REAL(ReKi) , DIMENSION(1:3)  :: Size = 0.0_ReKi      !< XYZ size of the grid [m]
-    REAL(ReKi) , DIMENSION(1:3)  :: Center = 0.0_ReKi      !< XYZ coordinates of the grid center [m]
     TYPE(LRGChunkType) , DIMENSION(:), ALLOCATABLE  :: WakeChunks      !< Chunks for updating grid from wake [-]
   END TYPE LRGParamType
 ! =======================
@@ -235,9 +245,9 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: Mod_Projection = 0_IntKi      !< Switch to select how the wake plane velocity is projected in AWAE {1: keep all components, 2: project against plane normal} or DEFAULT [DEFAULT=1: if Mod_Wake is 1 or 3, or DEFAULT=2: if Mod_Wake is 2] [-]
     character(12)  :: DirStartIndex      !< Starting directory index suffix for AMReX wind [-]
     INTEGER(IntKi)  :: DirIndexLen = 0_IntKi      !< Number of characters in directory index [-]
-    INTEGER(IntKi)  :: DirStartNum = 0_IntKi      !< Starting directory index number for AMReX wind [-]
-    INTEGER(IntKi)  :: DirIndexDeltaLow = 0_IntKi      !< Directory index delta for low-resolution AMReX wind [-]
-    INTEGER(IntKi)  :: DirIndexDeltaHigh = 0_IntKi      !< Directory index delta for high-resolution AMReX wind [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: DirIndexLow      !< AMReX directory index for each low-resolution time step; 0-based, indexed by the time step number n [-]
+    INTEGER(IntKi) , DIMENSION(:), ALLOCATABLE  :: DirIndexHigh      !< AMReX directory index for each high-resolution time step; 0-based, shared by all high-resolution sub-volumes [-]
+    LOGICAL  :: PartialLowRead = .false.      !< Read only the AMReX boxes of the low-resolution wind that the wakes need (Mod_AmbWind=4); cells not read are NaN [-]
     TYPE(InflowWind_ParameterType) , DIMENSION(:), ALLOCATABLE  :: IfW      !< InflowWind module parameters [-]
     INTEGER(IntKi)  :: WrDisSkp1 = 0_IntKi      !< Number of time steps to skip plus one [-]
     LOGICAL  :: WrDisWind = .false.      !< Write disturbed wind data to <WindFilePath>/Low/Dis.t<n>.vtk etc.? [-]
@@ -251,8 +261,16 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: OutDisWindY      !< Y coordinates of XZ planes for output of disturbed wind data across the low-resolution domain [1 to NOutDisWindXZ] [meters]
     LOGICAL , DIMENSION(:), ALLOCATABLE  :: OutDisWindYvalid      !< Valid XZ planes for output of disturbed wind data across the low-resolution domain [1 to NOutDisWindXZ] [-]
     CHARACTER(1024)  :: OutFileRoot      !< The root name derived from the primary FAST.Farm input file [-]
-    CHARACTER(1024)  :: OutFileVTKRoot      !< The root name for VTK outputs [-]
+    CHARACTER(1024)  :: OutFileFFvtkRoot      !< The root name for VTK outputs [-]
+    CHARACTER(1024)  :: OutFileFFvtkWakeRoot      !< The root name for VTK outputs for wake planes [-]
+    CHARACTER(1024)  :: OutFileFFvtkWakeNullData      !< Null data for an unpopulated wake plane [-]
     INTEGER(IntKi)  :: VTK_tWidth = 0_IntKi      !< Number of characters for VTK timestamp outputs [-]
+    INTEGER(IntKi)  :: VTK_tWidthPlanes = 0      !< Number of charactes for the VTK plane numbers [-]
+    LOGICAL  :: WrPlanes = .false.      !< Write plane data out [-]
+    LOGICAL  :: WrAMReXBoxes = .false.      !< Write VTK wireframes of the low-res AMReX boxes read at each VTK output step (Mod_AmbWind=4) [-]
+    LOGICAL  :: WrWakeChunks = .false.      !< Write VTK wireframes of the low-res grid chunks in use (kd-tree flags) at each VTK output step [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: OutPtCellLo      !< Lowest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel) [-]
+    INTEGER(IntKi) , DIMENSION(:,:), ALLOCATABLE  :: OutPtCellHi      !< Highest low-res X-Y cell (0-based) of the interpolation stencil of each wind-velocity output point; dims (2, NWindVel) [-]
     LOGICAL  :: WAT_Enabled = .false.      !< Switch for turning on and off wake-added turbulence [-]
     TYPE(FlowFieldType) , POINTER :: WAT_FlowField => NULL()      !< Pointer to the InflowWinds flow field data type [-]
   END TYPE AWAE_ParameterType
@@ -263,6 +281,7 @@ IMPLICIT NONE
     REAL(ReKi) , DIMENSION(:,:,:), ALLOCATABLE  :: V_plane      !< Advection, deflection, and meandering velocity of wake planes for each turbine [m/s]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: TI_amb      !< Ambient turbulence intensity of wind at rotor disk for each turbine [-]
     REAL(ReKi) , DIMENSION(:), ALLOCATABLE  :: Vx_wind_disk      !< Rotor-disk-averaged ambient wind speed, normal to disk, for each turbine [m/s]
+    REAL(ReKi) , DIMENSION(1:3)  :: Ufarm = 0.0_ReKi      !< Farm-average ambient flow velocity (mean of the rotor-disk-averaged ambient velocity of all turbines) [m/s]
   END TYPE AWAE_OutputType
 ! =======================
 ! =========  AWAE_InputType  =======
@@ -290,6 +309,7 @@ IMPLICIT NONE
    integer(IntKi), public, parameter :: AWAE_y_V_plane                   =  11 ! AWAE%V_plane
    integer(IntKi), public, parameter :: AWAE_y_TI_amb                    =  12 ! AWAE%TI_amb
    integer(IntKi), public, parameter :: AWAE_y_Vx_wind_disk              =  13 ! AWAE%Vx_wind_disk
+   integer(IntKi), public, parameter :: AWAE_y_Ufarm                     =  14 ! AWAE%Ufarm
 
 contains
 
@@ -458,6 +478,7 @@ subroutine AWAE_CopyInputFileType(SrcInputFileTypeData, DstInputFileTypeData, Ct
       DstInputFileTypeData%OutDisWindY = SrcInputFileTypeData%OutDisWindY
    end if
    DstInputFileTypeData%WrDisDT = SrcInputFileTypeData%WrDisDT
+   DstInputFileTypeData%OutAllPlanes = SrcInputFileTypeData%OutAllPlanes
    DstInputFileTypeData%ChkWndFiles = SrcInputFileTypeData%ChkWndFiles
    DstInputFileTypeData%Mod_Meander = SrcInputFileTypeData%Mod_Meander
    DstInputFileTypeData%C_Meander = SrcInputFileTypeData%C_Meander
@@ -621,6 +642,7 @@ subroutine AWAE_PackInputFileType(RF, Indata)
    call RegPack(RF, InData%NOutDisWindXZ)
    call RegPackAlloc(RF, InData%OutDisWindY)
    call RegPack(RF, InData%WrDisDT)
+   call RegPack(RF, InData%OutAllPlanes)
    call RegPack(RF, InData%ChkWndFiles)
    call RegPack(RF, InData%Mod_Meander)
    call RegPack(RF, InData%C_Meander)
@@ -672,6 +694,7 @@ subroutine AWAE_UnPackInputFileType(RF, OutData)
    call RegUnpack(RF, OutData%NOutDisWindXZ); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%OutDisWindY); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WrDisDT); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%OutAllPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%ChkWndFiles); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Mod_Meander); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%C_Meander); if (RegCheckErr(RF, RoutineName)) return
@@ -707,7 +730,7 @@ subroutine AWAE_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrS
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)                  :: LB(0), UB(0)
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_CopyInitInput'
@@ -720,6 +743,18 @@ subroutine AWAE_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, ErrS
    DstInitInputData%NumDT = SrcInitInputData%NumDT
    DstInitInputData%MaxPlanes = SrcInitInputData%MaxPlanes
    DstInitInputData%OutFileRoot = SrcInitInputData%OutFileRoot
+   if (allocated(SrcInitInputData%WindVelXYZ)) then
+      LB(1:2) = lbound(SrcInitInputData%WindVelXYZ)
+      UB(1:2) = ubound(SrcInitInputData%WindVelXYZ)
+      if (.not. allocated(DstInitInputData%WindVelXYZ)) then
+         allocate(DstInitInputData%WindVelXYZ(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitInputData%WindVelXYZ.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInitInputData%WindVelXYZ = SrcInitInputData%WindVelXYZ
+   end if
    DstInitInputData%WAT_Enabled = SrcInitInputData%WAT_Enabled
    DstInitInputData%WAT_FlowField => SrcInitInputData%WAT_FlowField
 end subroutine
@@ -735,6 +770,9 @@ subroutine AWAE_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
    ErrMsg  = ''
    call AWAE_DestroyInputFileType(InitInputData%InputFileData, ErrStat2, ErrMsg2)
    call SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+   if (allocated(InitInputData%WindVelXYZ)) then
+      deallocate(InitInputData%WindVelXYZ)
+   end if
    nullify(InitInputData%WAT_FlowField)
 end subroutine
 
@@ -749,6 +787,7 @@ subroutine AWAE_PackInitInput(RF, Indata)
    call RegPack(RF, InData%NumDT)
    call RegPack(RF, InData%MaxPlanes)
    call RegPack(RF, InData%OutFileRoot)
+   call RegPackAlloc(RF, InData%WindVelXYZ)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -764,7 +803,7 @@ subroutine AWAE_UnPackInitInput(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(AWAE_InitInputType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'AWAE_UnPackInitInput'
-   integer(B4Ki)   :: LB(0), UB(0)
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    integer(B8Ki)   :: PtrIdx
@@ -775,6 +814,7 @@ subroutine AWAE_UnPackInitInput(RF, OutData)
    call RegUnpack(RF, OutData%NumDT); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%MaxPlanes); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutFileRoot); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%WindVelXYZ); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
@@ -1440,17 +1480,48 @@ subroutine AWAE_CopyMisc(SrcMiscData, DstMiscData, CtrlCode, ErrStat, ErrMsg)
       end if
       DstMiscData%V_amb_low_disk = SrcMiscData%V_amb_low_disk
    end if
-   if (allocated(SrcMiscData%planeDomainExit)) then
-      LB(1:2) = lbound(SrcMiscData%planeDomainExit)
-      UB(1:2) = ubound(SrcMiscData%planeDomainExit)
-      if (.not. allocated(DstMiscData%planeDomainExit)) then
-         allocate(DstMiscData%planeDomainExit(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+   if (allocated(SrcMiscData%PlaneExitWarned)) then
+      LB(1:1) = lbound(SrcMiscData%PlaneExitWarned)
+      UB(1:1) = ubound(SrcMiscData%PlaneExitWarned)
+      if (.not. allocated(DstMiscData%PlaneExitWarned)) then
+         allocate(DstMiscData%PlaneExitWarned(LB(1):UB(1)), stat=ErrStat2)
          if (ErrStat2 /= 0) then
-            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%planeDomainExit.', ErrStat, ErrMsg, RoutineName)
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%PlaneExitWarned.', ErrStat, ErrMsg, RoutineName)
             return
          end if
       end if
-      DstMiscData%planeDomainExit = SrcMiscData%planeDomainExit
+      DstMiscData%PlaneExitWarned = SrcMiscData%PlaneExitWarned
+   end if
+   if (allocated(SrcMiscData%ReadMask)) then
+      LB(1:2) = lbound(SrcMiscData%ReadMask)
+      UB(1:2) = ubound(SrcMiscData%ReadMask)
+      if (.not. allocated(DstMiscData%ReadMask)) then
+         allocate(DstMiscData%ReadMask(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%ReadMask.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%ReadMask = SrcMiscData%ReadMask
+   end if
+   DstMiscData%ReadFullDomain = SrcMiscData%ReadFullDomain
+   DstMiscData%LowBoxesReadStep = SrcMiscData%LowBoxesReadStep
+   DstMiscData%LowReadPending = SrcMiscData%LowReadPending
+   DstMiscData%NumBoxesRead = SrcMiscData%NumBoxesRead
+   DstMiscData%NumBoxesTotal = SrcMiscData%NumBoxesTotal
+   DstMiscData%NumPartialReads = SrcMiscData%NumPartialReads
+   DstMiscData%NumFullReads = SrcMiscData%NumFullReads
+   if (allocated(SrcMiscData%WakeVTK_NumPlanes)) then
+      LB(1:2) = lbound(SrcMiscData%WakeVTK_NumPlanes)
+      UB(1:2) = ubound(SrcMiscData%WakeVTK_NumPlanes)
+      if (.not. allocated(DstMiscData%WakeVTK_NumPlanes)) then
+         allocate(DstMiscData%WakeVTK_NumPlanes(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstMiscData%WakeVTK_NumPlanes.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstMiscData%WakeVTK_NumPlanes = SrcMiscData%WakeVTK_NumPlanes
    end if
 end subroutine
 
@@ -1561,8 +1632,14 @@ subroutine AWAE_DestroyMisc(MiscData, ErrStat, ErrMsg)
    if (allocated(MiscData%V_amb_low_disk)) then
       deallocate(MiscData%V_amb_low_disk)
    end if
-   if (allocated(MiscData%planeDomainExit)) then
-      deallocate(MiscData%planeDomainExit)
+   if (allocated(MiscData%PlaneExitWarned)) then
+      deallocate(MiscData%PlaneExitWarned)
+   end if
+   if (allocated(MiscData%ReadMask)) then
+      deallocate(MiscData%ReadMask)
+   end if
+   if (allocated(MiscData%WakeVTK_NumPlanes)) then
+      deallocate(MiscData%WakeVTK_NumPlanes)
    end if
 end subroutine
 
@@ -1625,7 +1702,16 @@ subroutine AWAE_PackMisc(RF, Indata)
       end do
    end if
    call RegPackAlloc(RF, InData%V_amb_low_disk)
-   call RegPackAlloc(RF, InData%planeDomainExit)
+   call RegPackAlloc(RF, InData%PlaneExitWarned)
+   call RegPackAlloc(RF, InData%ReadMask)
+   call RegPack(RF, InData%ReadFullDomain)
+   call RegPack(RF, InData%LowBoxesReadStep)
+   call RegPack(RF, InData%LowReadPending)
+   call RegPack(RF, InData%NumBoxesRead)
+   call RegPack(RF, InData%NumBoxesTotal)
+   call RegPack(RF, InData%NumPartialReads)
+   call RegPack(RF, InData%NumFullReads)
+   call RegPackAlloc(RF, InData%WakeVTK_NumPlanes)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -1702,7 +1788,16 @@ subroutine AWAE_UnPackMisc(RF, OutData)
       end do
    end if
    call RegUnpackAlloc(RF, OutData%V_amb_low_disk); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpackAlloc(RF, OutData%planeDomainExit); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%PlaneExitWarned); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%ReadMask); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%ReadFullDomain); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%LowBoxesReadStep); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%LowReadPending); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumBoxesRead); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumBoxesTotal); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumPartialReads); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%NumFullReads); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%WakeVTK_NumPlanes); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine AWAE_CopyLRGChunkType(SrcLRGChunkTypeData, DstLRGChunkTypeData, CtrlCode, ErrStat, ErrMsg)
@@ -1819,7 +1914,6 @@ subroutine AWAE_CopyLRGParamType(SrcLRGParamTypeData, DstLRGParamTypeData, CtrlC
       DstLRGParamTypeData%GridPoints = SrcLRGParamTypeData%GridPoints
    end if
    DstLRGParamTypeData%Size = SrcLRGParamTypeData%Size
-   DstLRGParamTypeData%Center = SrcLRGParamTypeData%Center
    if (allocated(SrcLRGParamTypeData%WakeChunks)) then
       LB(1:1) = lbound(SrcLRGParamTypeData%WakeChunks)
       UB(1:1) = ubound(SrcLRGParamTypeData%WakeChunks)
@@ -1876,7 +1970,6 @@ subroutine AWAE_PackLRGParamType(RF, Indata)
    call RegPack(RF, InData%nPoints)
    call RegPackAlloc(RF, InData%GridPoints)
    call RegPack(RF, InData%Size)
-   call RegPack(RF, InData%Center)
    call RegPack(RF, allocated(InData%WakeChunks))
    if (allocated(InData%WakeChunks)) then
       call RegPackBounds(RF, 1, lbound(InData%WakeChunks), ubound(InData%WakeChunks))
@@ -1904,7 +1997,6 @@ subroutine AWAE_UnPackLRGParamType(RF, OutData)
    call RegUnpack(RF, OutData%nPoints); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%GridPoints); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%Size); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%Center); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%WakeChunks)) deallocate(OutData%WakeChunks)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
@@ -2007,8 +2099,8 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    integer(IntKi),  intent(in   ) :: CtrlCode
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)                  :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)                  :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_CopyParam'
@@ -2075,9 +2167,31 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
    DstParamData%Mod_Projection = SrcParamData%Mod_Projection
    DstParamData%DirStartIndex = SrcParamData%DirStartIndex
    DstParamData%DirIndexLen = SrcParamData%DirIndexLen
-   DstParamData%DirStartNum = SrcParamData%DirStartNum
-   DstParamData%DirIndexDeltaLow = SrcParamData%DirIndexDeltaLow
-   DstParamData%DirIndexDeltaHigh = SrcParamData%DirIndexDeltaHigh
+   if (allocated(SrcParamData%DirIndexLow)) then
+      LB(1:1) = lbound(SrcParamData%DirIndexLow)
+      UB(1:1) = ubound(SrcParamData%DirIndexLow)
+      if (.not. allocated(DstParamData%DirIndexLow)) then
+         allocate(DstParamData%DirIndexLow(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%DirIndexLow.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%DirIndexLow = SrcParamData%DirIndexLow
+   end if
+   if (allocated(SrcParamData%DirIndexHigh)) then
+      LB(1:1) = lbound(SrcParamData%DirIndexHigh)
+      UB(1:1) = ubound(SrcParamData%DirIndexHigh)
+      if (.not. allocated(DstParamData%DirIndexHigh)) then
+         allocate(DstParamData%DirIndexHigh(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%DirIndexHigh.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%DirIndexHigh = SrcParamData%DirIndexHigh
+   end if
+   DstParamData%PartialLowRead = SrcParamData%PartialLowRead
    if (allocated(SrcParamData%IfW)) then
       LB(1:1) = lbound(SrcParamData%IfW)
       UB(1:1) = ubound(SrcParamData%IfW)
@@ -2172,8 +2286,38 @@ subroutine AWAE_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMsg)
       DstParamData%OutDisWindYvalid = SrcParamData%OutDisWindYvalid
    end if
    DstParamData%OutFileRoot = SrcParamData%OutFileRoot
-   DstParamData%OutFileVTKRoot = SrcParamData%OutFileVTKRoot
+   DstParamData%OutFileFFvtkRoot = SrcParamData%OutFileFFvtkRoot
+   DstParamData%OutFileFFvtkWakeRoot = SrcParamData%OutFileFFvtkWakeRoot
+   DstParamData%OutFileFFvtkWakeNullData = SrcParamData%OutFileFFvtkWakeNullData
    DstParamData%VTK_tWidth = SrcParamData%VTK_tWidth
+   DstParamData%VTK_tWidthPlanes = SrcParamData%VTK_tWidthPlanes
+   DstParamData%WrPlanes = SrcParamData%WrPlanes
+   DstParamData%WrAMReXBoxes = SrcParamData%WrAMReXBoxes
+   DstParamData%WrWakeChunks = SrcParamData%WrWakeChunks
+   if (allocated(SrcParamData%OutPtCellLo)) then
+      LB(1:2) = lbound(SrcParamData%OutPtCellLo)
+      UB(1:2) = ubound(SrcParamData%OutPtCellLo)
+      if (.not. allocated(DstParamData%OutPtCellLo)) then
+         allocate(DstParamData%OutPtCellLo(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%OutPtCellLo.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%OutPtCellLo = SrcParamData%OutPtCellLo
+   end if
+   if (allocated(SrcParamData%OutPtCellHi)) then
+      LB(1:2) = lbound(SrcParamData%OutPtCellHi)
+      UB(1:2) = ubound(SrcParamData%OutPtCellHi)
+      if (.not. allocated(DstParamData%OutPtCellHi)) then
+         allocate(DstParamData%OutPtCellHi(LB(1):UB(1),LB(2):UB(2)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%OutPtCellHi.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%OutPtCellHi = SrcParamData%OutPtCellHi
+   end if
    DstParamData%WAT_Enabled = SrcParamData%WAT_Enabled
    DstParamData%WAT_FlowField => SrcParamData%WAT_FlowField
 end subroutine
@@ -2182,8 +2326,8 @@ subroutine AWAE_DestroyParam(ParamData, ErrStat, ErrMsg)
    type(AWAE_ParameterType), intent(inout) :: ParamData
    integer(IntKi),  intent(  out) :: ErrStat
    character(*),    intent(  out) :: ErrMsg
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)                 :: ErrStat2
    character(ErrMsgLen)           :: ErrMsg2
    character(*), parameter        :: RoutineName = 'AWAE_DestroyParam'
@@ -2205,6 +2349,12 @@ subroutine AWAE_DestroyParam(ParamData, ErrStat, ErrMsg)
    end if
    if (allocated(ParamData%z)) then
       deallocate(ParamData%z)
+   end if
+   if (allocated(ParamData%DirIndexLow)) then
+      deallocate(ParamData%DirIndexLow)
+   end if
+   if (allocated(ParamData%DirIndexHigh)) then
+      deallocate(ParamData%DirIndexHigh)
    end if
    if (allocated(ParamData%IfW)) then
       LB(1:1) = lbound(ParamData%IfW)
@@ -2233,6 +2383,12 @@ subroutine AWAE_DestroyParam(ParamData, ErrStat, ErrMsg)
    if (allocated(ParamData%OutDisWindYvalid)) then
       deallocate(ParamData%OutDisWindYvalid)
    end if
+   if (allocated(ParamData%OutPtCellLo)) then
+      deallocate(ParamData%OutPtCellLo)
+   end if
+   if (allocated(ParamData%OutPtCellHi)) then
+      deallocate(ParamData%OutPtCellHi)
+   end if
    nullify(ParamData%WAT_FlowField)
 end subroutine
 
@@ -2240,8 +2396,8 @@ subroutine AWAE_PackParam(RF, Indata)
    type(RegFile), intent(inout) :: RF
    type(AWAE_ParameterType), intent(in) :: InData
    character(*), parameter         :: RoutineName = 'AWAE_PackParam'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    logical         :: PtrInIndex
    if (RF%ErrStat >= AbortErrLev) return
    call RegPack(RF, InData%WindFilePath)
@@ -2274,9 +2430,9 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPack(RF, InData%Mod_Projection)
    call RegPack(RF, InData%DirStartIndex)
    call RegPack(RF, InData%DirIndexLen)
-   call RegPack(RF, InData%DirStartNum)
-   call RegPack(RF, InData%DirIndexDeltaLow)
-   call RegPack(RF, InData%DirIndexDeltaHigh)
+   call RegPackAlloc(RF, InData%DirIndexLow)
+   call RegPackAlloc(RF, InData%DirIndexHigh)
+   call RegPack(RF, InData%PartialLowRead)
    call RegPack(RF, allocated(InData%IfW))
    if (allocated(InData%IfW)) then
       call RegPackBounds(RF, 1, lbound(InData%IfW), ubound(InData%IfW))
@@ -2298,8 +2454,16 @@ subroutine AWAE_PackParam(RF, Indata)
    call RegPackAlloc(RF, InData%OutDisWindY)
    call RegPackAlloc(RF, InData%OutDisWindYvalid)
    call RegPack(RF, InData%OutFileRoot)
-   call RegPack(RF, InData%OutFileVTKRoot)
+   call RegPack(RF, InData%OutFileFFvtkRoot)
+   call RegPack(RF, InData%OutFileFFvtkWakeRoot)
+   call RegPack(RF, InData%OutFileFFvtkWakeNullData)
    call RegPack(RF, InData%VTK_tWidth)
+   call RegPack(RF, InData%VTK_tWidthPlanes)
+   call RegPack(RF, InData%WrPlanes)
+   call RegPack(RF, InData%WrAMReXBoxes)
+   call RegPack(RF, InData%WrWakeChunks)
+   call RegPackAlloc(RF, InData%OutPtCellLo)
+   call RegPackAlloc(RF, InData%OutPtCellHi)
    call RegPack(RF, InData%WAT_Enabled)
    call RegPack(RF, associated(InData%WAT_FlowField))
    if (associated(InData%WAT_FlowField)) then
@@ -2315,8 +2479,8 @@ subroutine AWAE_UnPackParam(RF, OutData)
    type(RegFile), intent(inout)    :: RF
    type(AWAE_ParameterType), intent(inout) :: OutData
    character(*), parameter            :: RoutineName = 'AWAE_UnPackParam'
-   integer(B4Ki)   :: i1
-   integer(B4Ki)   :: LB(1), UB(1)
+   integer(B4Ki)   :: i1, i2
+   integer(B4Ki)   :: LB(2), UB(2)
    integer(IntKi)  :: stat
    logical         :: IsAllocAssoc
    integer(B8Ki)   :: PtrIdx
@@ -2356,9 +2520,9 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpack(RF, OutData%Mod_Projection); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%DirStartIndex); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%DirIndexLen); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%DirStartNum); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%DirIndexDeltaLow); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%DirIndexDeltaHigh); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%DirIndexLow); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%DirIndexHigh); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%PartialLowRead); if (RegCheckErr(RF, RoutineName)) return
    if (allocated(OutData%IfW)) deallocate(OutData%IfW)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
    if (IsAllocAssoc) then
@@ -2384,8 +2548,16 @@ subroutine AWAE_UnPackParam(RF, OutData)
    call RegUnpackAlloc(RF, OutData%OutDisWindY); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%OutDisWindYvalid); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%OutFileRoot); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%OutFileVTKRoot); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%OutFileFFvtkRoot); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%OutFileFFvtkWakeRoot); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%OutFileFFvtkWakeNullData); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%VTK_tWidth); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%VTK_tWidthPlanes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%WrPlanes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%WrAMReXBoxes); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%WrWakeChunks); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%OutPtCellLo); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%OutPtCellHi); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%WAT_Enabled); if (RegCheckErr(RF, RoutineName)) return
    if (associated(OutData%WAT_FlowField)) deallocate(OutData%WAT_FlowField)
    call RegUnpack(RF, IsAllocAssoc); if (RegCheckErr(RF, RoutineName)) return
@@ -2472,6 +2644,7 @@ subroutine AWAE_CopyOutput(SrcOutputData, DstOutputData, CtrlCode, ErrStat, ErrM
       end if
       DstOutputData%Vx_wind_disk = SrcOutputData%Vx_wind_disk
    end if
+   DstOutputData%Ufarm = SrcOutputData%Ufarm
 end subroutine
 
 subroutine AWAE_DestroyOutput(OutputData, ErrStat, ErrMsg)
@@ -2524,6 +2697,7 @@ subroutine AWAE_PackOutput(RF, Indata)
    call RegPackAlloc(RF, InData%V_plane)
    call RegPackAlloc(RF, InData%TI_amb)
    call RegPackAlloc(RF, InData%Vx_wind_disk)
+   call RegPack(RF, InData%Ufarm)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -2552,6 +2726,7 @@ subroutine AWAE_UnPackOutput(RF, OutData)
    call RegUnpackAlloc(RF, OutData%V_plane); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%TI_amb); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%Vx_wind_disk); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%Ufarm); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine AWAE_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)
@@ -2952,6 +3127,8 @@ subroutine AWAE_VarPackOutput(V, y, ValAry)
          VarVals = y%TI_amb(V%iLB:V%iUB)                                      ! Rank 1 Array
       case (AWAE_y_Vx_wind_disk)
          VarVals = y%Vx_wind_disk(V%iLB:V%iUB)                                ! Rank 1 Array
+      case (AWAE_y_Ufarm)
+         VarVals = y%Ufarm(V%iLB:V%iUB)                                       ! Rank 1 Array
       case default
          VarVals = 0.0_R8Ki
       end select
@@ -2982,6 +3159,8 @@ subroutine AWAE_VarUnpackOutput(V, ValAry, y)
          y%TI_amb(V%iLB:V%iUB) = VarVals                                      ! Rank 1 Array
       case (AWAE_y_Vx_wind_disk)
          y%Vx_wind_disk(V%iLB:V%iUB) = VarVals                                ! Rank 1 Array
+      case (AWAE_y_Ufarm)
+         y%Ufarm(V%iLB:V%iUB) = VarVals                                       ! Rank 1 Array
       end select
    end associate
 end subroutine
@@ -2998,6 +3177,8 @@ function AWAE_OutputFieldName(DL) result(Name)
        Name = "y%TI_amb"
    case (AWAE_y_Vx_wind_disk)
        Name = "y%Vx_wind_disk"
+   case (AWAE_y_Ufarm)
+       Name = "y%Ufarm"
    case default
        Name = "Unknown Field"
    end select

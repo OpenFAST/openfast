@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2015-2016  National Renewable Energy Laboratory
+! Copyright (C) 2015-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 ! Copyright (C) 2016-2018  Envision Energy USA, LTD
 !
 !    This file is part of AeroDyn.
@@ -505,6 +506,7 @@ subroutine Init_ADI_ForDriver(iCase, ADI, dvr, FED, dt, needInitIW, errStat, err
 
    if (needInit) then
       ! ADI
+      InitInp%RootName   = dvr%out%Root   ! used by ADI_Init for the InflowWind root name
       InitInp%storeHHVel = .true.
       InitInp%WrVTK      = dvr%out%WrVTK
       InitInp%WrVTK_Type = dvr%out%WrVTK_Type
@@ -788,7 +790,6 @@ subroutine Set_Mesh_Motion(nt, dvr, ADI, FED, errStat, errMsg)
       ! --- Base Motion
       orientation = EulerConstruct( wt%orientationInit ) ! global 2 base at t = 0 (constant)
       if (wt%motionType == idBaseMotionGeneral) then
-         orientation_loc = EulerConstruct( theta )
          call interpTimeValue(wt%motion, time, wt%iMotion, basMotion)
          y_ED%PlatformPtMesh%TranslationDisp(1:3,1) = basMotion(1:3)
          y_ED%PlatformPtMesh%TranslationVel (1:3,1) = basMotion(7:9)
@@ -864,7 +865,8 @@ subroutine Set_Mesh_Motion(nt, dvr, ADI, FED, errStat, errMsg)
          !print*,hubMotion
          wt%hub%rotSpeed  = hubMotion(2)
          wt%hub%rotAcc    = hubMotion(3)
-         wt%hub%azimuth = MODULO(hubMotion(1)*R2D, 360.0_ReKi )
+         ! stored one step back like the other motion types, so theta(1) below is the file azimuth at this time
+         wt%hub%azimuth = MODULO(REAL(hubMotion(1) - dvr%dt*hubMotion(2), ReKi)*R2D, 360.0_ReKi )
       else if (wt%hub%motionType == idHubMotionUserFunction) then
          ! We call a user-defined function to determined the azimuth, speed (and potentially acceleration...)
          call userHubMotion(nt, iWT, dvr, ADI, FED, wt%userSwapArray, wt%hub%azimuth, wt%hub%rotSpeed, wt%hub%rotAcc, errStat2, errMsg2)
@@ -1411,7 +1413,7 @@ subroutine ValidateInputs(dvr, errStat, errMsg)
    
    if (dvr%MHK /= MHK_None .and. dvr%MHK /= MHK_FixedBottom .and. dvr%MHK /= MHK_Floating) call SetErrStat(ErrID_Fatal, 'MHK switch must be 0, 1, or 2.', ErrStat, ErrMsg, RoutineName)
    
-   if (dvr%MHK /= MHK_None .and. dvr%SS_InitInp%CompSeaSt == 1 .and. dvr%IW_InitInp%CompInflow /= 1) call SetErrStat( ErrID_Fatal, 'InflowWind must be activated for MHK turbines when SeaState is used.', ErrStat, ErrMsg, RoutineName )
+   if (dvr%MHK /= MHK_None .and. dvr%SS_InitInp%CompSeaSt == 1 .and. dvr%IW_InitInp%CompInflow == 0 .and. dvr%IW_InitInp%HWindSpeed > 0) call SetErrStat( ErrID_Fatal, 'Steady Wind option in AeroDyn driver cannot be used for MHK turbines with SeaState.', ErrStat, ErrMsg, RoutineName )
 
    if (dvr%MHK == MHK_None .and. dvr%SS_InitInp%CompSeaSt /= 0) call SetErrStat( ErrID_Fatal, 'SeaState cannot be used with wind turbines.', ErrStat, ErrMsg, RoutineName )
 

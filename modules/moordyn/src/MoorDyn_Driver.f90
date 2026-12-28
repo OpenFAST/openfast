@@ -509,11 +509,9 @@ PROGRAM MoorDyn_Driver
          ! any coupled bodies (type -1)
          DO l = 1,MD_p%nCpldBodies(iTurb)
             MD_u(1)%CoupledKinematics(iTurb)%TranslationDisp(:,K) = r_in(i, J:J+2) - MD_u(1)%CoupledKinematics(iTurb)%Position(:,K) - MD_p%TurbineRefPos(:,iTurb)   
-            MD_u(1)%CoupledKinematics(iTurb)%Orientation(  :,:,K) = EulerConstruct( r_in(i, J+3:J+5) ) ! full Euler angle approach
             MD_u(1)%CoupledKinematics(iTurb)%TranslationVel( :,K) = rd_in(i, J:J+2)
-            MD_u(1)%CoupledKinematics(iTurb)%RotationVel(    :,K) = rd_in(i, J+3:J+5)
             MD_u(1)%CoupledKinematics(iTurb)%TranslationAcc( :,K) = rdd_in(i, J:J+2)
-            MD_u(1)%CoupledKinematics(iTurb)%RotationAcc(    :,K) = rdd_in(i, J+3:J+5)
+            CALL SetRotation(MD_u(1)%CoupledKinematics(iTurb), K, r_in(i, J+3:J+5), rd_in(i, J+3:J+5), rdd_in(i, J+3:J+5))
          
             K = K + 1
             J = J + 6            
@@ -522,11 +520,9 @@ PROGRAM MoorDyn_Driver
          ! any coupled rods (type -1 or -2)    >>> need to make rotations ignored if it's a pinned rod <<<
          DO l = 1,MD_p%nCpldRods(iTurb)
             MD_u(1)%CoupledKinematics(iTurb)%TranslationDisp(:,K) = r_in(i, J:J+2) - MD_u(1)%CoupledKinematics(iTurb)%Position(:,K) - MD_p%TurbineRefPos(:,iTurb)   
-            MD_u(1)%CoupledKinematics(iTurb)%Orientation(  :,:,K) = EulerConstruct( r_in(i, J+3:J+5) )
             MD_u(1)%CoupledKinematics(iTurb)%TranslationVel( :,K) = rd_in(i, J:J+2)
-            MD_u(1)%CoupledKinematics(iTurb)%RotationVel(    :,K) = rd_in(i, J+3:J+5)
             MD_u(1)%CoupledKinematics(iTurb)%TranslationAcc( :,K) = rdd_in(i, J:J+2)
-            MD_u(1)%CoupledKinematics(iTurb)%RotationAcc(    :,K) = rdd_in(i, J+3:J+5)
+            CALL SetRotation(MD_u(1)%CoupledKinematics(iTurb), K, r_in(i, J+3:J+5), rd_in(i, J+3:J+5), rdd_in(i, J+3:J+5))
          
             K = K + 1
             J = J + 6            
@@ -597,11 +593,9 @@ PROGRAM MoorDyn_Driver
             ! any coupled bodies (type -1)
             DO l = 1,MD_p%nCpldBodies(iTurb)
                MD_u(1)%CoupledKinematics(iTurb)%TranslationDisp(:,K) = r_in(i, J:J+2) - MD_u(1)%CoupledKinematics(iTurb)%Position(:,K) - MD_p%TurbineRefPos(:,iTurb)   
-               MD_u(1)%CoupledKinematics(iTurb)%Orientation(  :,:,K) = EulerConstruct( r_in(i, J+3:J+5) ) ! full Euler angle approach
                MD_u(1)%CoupledKinematics(iTurb)%TranslationVel( :,K) = rd_in(i, J:J+2)
-               MD_u(1)%CoupledKinematics(iTurb)%RotationVel(    :,K) = rd_in(i, J+3:J+5)
                MD_u(1)%CoupledKinematics(iTurb)%TranslationAcc( :,K) = rdd_in(i, J:J+2)
-               MD_u(1)%CoupledKinematics(iTurb)%RotationAcc(    :,K) = rdd_in(i, J+3:J+5)
+               CALL SetRotation(MD_u(1)%CoupledKinematics(iTurb), K, r_in(i, J+3:J+5), rd_in(i, J+3:J+5), rdd_in(i, J+3:J+5))
             
                K = K + 1
                J = J + 6            
@@ -610,11 +604,9 @@ PROGRAM MoorDyn_Driver
             ! any coupled rods (type -1 or -2)    >>> need to make rotations ignored if it's a pinned rod <<<
             DO l = 1,MD_p%nCpldRods(iTurb)
                MD_u(1)%CoupledKinematics(iTurb)%TranslationDisp(:,K) = r_in(i, J:J+2) - MD_u(1)%CoupledKinematics(iTurb)%Position(:,K) - MD_p%TurbineRefPos(:,iTurb)   
-               MD_u(1)%CoupledKinematics(iTurb)%Orientation(  :,:,K) = EulerConstruct( r_in(i, J+3:J+5) )
                MD_u(1)%CoupledKinematics(iTurb)%TranslationVel( :,K) = rd_in(i, J:J+2)
-               MD_u(1)%CoupledKinematics(iTurb)%RotationVel(    :,K) = rd_in(i, J+3:J+5)
                MD_u(1)%CoupledKinematics(iTurb)%TranslationAcc( :,K) = rdd_in(i, J:J+2)
-               MD_u(1)%CoupledKinematics(iTurb)%RotationAcc(    :,K) = rdd_in(i, J+3:J+5)
+               CALL SetRotation(MD_u(1)%CoupledKinematics(iTurb), K, r_in(i, J+3:J+5), rd_in(i, J+3:J+5), rdd_in(i, J+3:J+5))
             
                K = K + 1
                J = J + 6            
@@ -706,6 +698,35 @@ CONTAINS
       end if
 
    END SUBROUTINE AbortIfFailed
+
+   !> Sets the orientation, angular velocity and angular acceleration of a mesh node from the roll, pitch and yaw of a
+   !! coupled Body or Rod in the input time series and their first and second time derivatives. The angles are applied
+   !! as yaw, then pitch, then roll (as in MoorDyn and the other OpenFAST modules), so the angular velocity is
+   !! rollRate*e1 + pitchRate*e2 + yawRate*z, where e1 and e2 are the axes that roll and pitch turn about.
+   SUBROUTINE SetRotation(mesh, K, th, thd, thdd)
+      TYPE(MeshType), INTENT(INOUT) :: mesh       ! the mesh with the coupled kinematics
+      INTEGER(IntKi), INTENT(IN   ) :: K          ! node of the mesh
+      REAL(ReKi),     INTENT(IN   ) :: th(3)      ! roll, pitch and yaw [rad]
+      REAL(ReKi),     INTENT(IN   ) :: thd(3)     ! their rates [rad/s]
+      REAL(ReKi),     INTENT(IN   ) :: thdd(3)    ! their second time derivatives [rad/s^2]
+
+      REAL(R8Ki)                    :: sp, cp, sy, cy
+      REAL(R8Ki)                    :: e1(3), e2(3)      ! axes that roll and pitch turn about, in the global frame
+      REAL(R8Ki)                    :: e1d(3), e2d(3)    ! their time derivatives
+
+      sp = sin(real(th(2),R8Ki));  cp = cos(real(th(2),R8Ki))
+      sy = sin(real(th(3),R8Ki));  cy = cos(real(th(3),R8Ki))
+
+      e1  = (/  cp*cy,  cp*sy, -sp      /)
+      e2  = (/ -sy   ,  cy   ,  0.0_R8Ki /)
+      e1d = thd(2)*(/ -sp*cy, -sp*sy, -cp /) + thd(3)*(/ -cp*sy, cp*cy, 0.0_R8Ki /)
+      e2d = thd(3)*(/ -cy, -sy, 0.0_R8Ki /)
+
+      mesh%Orientation(:,:,K) = EulerConstructZYX( real(th,R8Ki) )
+      mesh%RotationVel(  :,K) = real( thd(1)*e1  + thd(2)*e2  + (/ 0.0_R8Ki, 0.0_R8Ki, real(thd(3),R8Ki)  /), ReKi )
+      mesh%RotationAcc(  :,K) = real( thdd(1)*e1 + thdd(2)*e2 + (/ 0.0_R8Ki, 0.0_R8Ki, real(thdd(3),R8Ki) /) + thd(1)*e1d + thd(2)*e2d, ReKi )
+
+   END SUBROUTINE SetRotation
    !-------------------------------------------------------------------------------------------------------------------------------
    SUBROUTINE EndAndCleanUp()
       CALL SeaSt_DestroyInitOutput( InitOutData_SeaSt, ErrStat2, ErrMsg2 )

@@ -1,4 +1,7 @@
 #----------------------------------------------------------------------------------------------------------------------------------
+# Copyright (C) 2022-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # Data structures for representing flow fields.
 #----------------------------------------------------------------------------------------------------------------------------------
 # <KW>   <Module>       <TypeName>             <FieldType>         <FieldName>      <Dims> <Ctrl>  <DNA ME> <Description> <Units>
@@ -96,7 +99,7 @@ typedef  ^              Grid4DFieldType        IntKi               n            
 typedef  ^              ^                      DbKi                delta               4     -         -     "size between 2 consecutive grid points in each grid direction"            "m,m,m,s"
 typedef  ^              ^                      ReKi                pZero               3     -         -     "fixed position of the XYZ grid (i.e., XYZ coordinates of m%V(:,1,1,1,:))" "m"
 typedef  ^              ^                      SiKi               *Vel                 ::::: -         -     "this is the 4-d velocity field for each wind component [{uvw},nx,ny,nz,nt]" -
-typedef  ^              ^                      ReKi                TimeStart           -     -         -     "this is the time where the first time grid in m%V starts (i.e, the time associated with m%V(:,:,:,:,1))" s
+typedef  ^              ^                      DbKi                TimeStart           -     -         -     "this is the time where the first time grid in m%V starts (i.e, the time associated with m%V(:,:,:,:,1))" s
 typedef  ^              ^                      ReKi                RefHeight           -     -         -     "reference height; used to center the wind"                   meters
 
 #----------------------------------------------------------------------------------------------------------------------------------

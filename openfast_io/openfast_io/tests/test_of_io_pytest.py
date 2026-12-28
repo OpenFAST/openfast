@@ -1,3 +1,22 @@
+#*********************************************************************************************************************************
+# LICENSING
+# Copyright (C) 2024-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
+#    This file is part of openfast_io.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#*********************************************************************************************************************************
 import pytest
 import os.path as osp
 import subprocess, sys
@@ -243,15 +262,14 @@ def test_DLLs_exist(request):
     request (fixture): pytest request
     """
 
-    path_dict = getPaths(OF_PATH=osp.join(request.config.getoption("--build_dir")))
+    path_dict = getPaths(BUILD_DIR=osp.join(request.config.getoption("--build_dir")))
 
     # Check if the DISCON.dll file exists
     DISCON_DLL = osp.join(path_dict['discon_dir'], "DISCON.dll")
     if osp.exists(DISCON_DLL):
         assert True, f"DISCON.dll found at {DISCON_DLL}"
-    else: # stop the test if the DISCON.dll is not found
-        print(f"DISCON.dll not found at {DISCON_DLL}. Please build with ''' make regression_test_controllers ''' and try again.")
-        sys.exit(1)
+    else: # fail the test if the DISCON.dll is not found
+        pytest.fail(f"DISCON.dll not found at {DISCON_DLL}. Please build with ''' make regression_test_controllers ''' and try again.")
 
 def test_openfast_executable_exists(request):
     """

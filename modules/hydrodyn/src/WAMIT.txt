@@ -1,4 +1,7 @@
 ###################################################################################################################################
+# Copyright (C) 2013-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # Registry for WAMIT in the FAST Modularization Framework
 # This Registry file is used to create MODULE WAMIT  which contains all of the user-defined types needed in WAMIT.
 # It also contains copy, destroy, pack,  and unpack routines associated with each defined data types.
@@ -98,6 +101,9 @@ typedef   ^                            ^                             Conv_Rdtn_M
 typedef   ^                            ^                             Conv_Rdtn_InputType      Conv_Rdtn_u                     -              -         -         ""   -
 typedef   ^                            ^                             Conv_Rdtn_OutputType     Conv_Rdtn_y                     -              -         -         ""   -
 typedef   ^                            ^                             GridInterp_MiscVarType   WaveField_m                     -              -         -         "misc var information from the Grid Interpolation module"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgR                   -              .TRUE.    -         "First warning about a large roll angle (later ones are suppressed)"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgP                   -              .TRUE.    -         "First warning about a large pitch angle (later ones are suppressed)"   -
+typedef   ^                            ^                             LOGICAL                  FrstWarn_LrgY                   -              .TRUE.    -         "First warning about a large yaw angle relative to PtfmRefY (later ones are suppressed)"   -
 
 # ..... Parameters ................................................................................................................
 # Define parameters here:

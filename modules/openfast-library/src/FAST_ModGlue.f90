@@ -2,7 +2,8 @@
 ! FAST_ModGlue.f90 performs linearization using the ModVars module.
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2024  National Renewable Energy Laboratory
+! Copyright (C) 2024-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of FAST.
 !
@@ -1075,7 +1076,7 @@ subroutine ModGlue_SaveOperatingPoint(p, m, OPIndex, NewCopy, Turbine, ErrStat, 
    StateIndex = NumStateTimes + OPIndex
 
    ! Index into input save array where linearization data will be stored for OP
-   InputIndex = Turbine%p_FAST%InterpOrder + 1 + OPIndex
+   InputIndex = FAST_InputIndexLin(Turbine%p_FAST%InterpOrder, OPIndex)
 
    ! Loop through modules by index
    do i = 1, size(p%Lin%iMod)
@@ -1086,7 +1087,7 @@ subroutine ModGlue_SaveOperatingPoint(p, m, OPIndex, NewCopy, Turbine, ErrStat, 
          if (Failed()) return
 
          ! Copy current module output to linearization save location
-         call FAST_CopyInput(ModData, Turbine, INPUT_CURR, -InputIndex, CtrlCode, ErrStat2, ErrMsg2)
+         call FAST_CopyInput(ModData, Turbine, INPUT_CURR, InputIndex, CtrlCode, ErrStat2, ErrMsg2)
          if (Failed()) return
 
       end associate
@@ -1119,7 +1120,7 @@ subroutine ModGlue_RestoreOperatingPoint(p, m, OPIndex, Turbine, ErrStat, ErrMsg
    StateIndex = NumStateTimes + OPIndex
 
    ! Index into input save array where linearization data will be stored for OP
-   InputIndex = -(Turbine%p_FAST%InterpOrder + 1 + OPIndex)
+   InputIndex = FAST_InputIndexLin(Turbine%p_FAST%InterpOrder, OPIndex)
 
    ! Loop through modules by index
    do i = 1, size(p%Lin%iMod)

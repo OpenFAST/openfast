@@ -1,4 +1,7 @@
 ##################################################################################################################################
+# Copyright (C) 2019-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # Registry for FVW
 # Entries are of the form
 # keyword <modulename/modname> <TypeBeingDefined> <FieldType> <FieldName> <Dims> <InitialValue> <Ctrl> "<DESCRIP>" "<UNITS>"
@@ -28,6 +31,12 @@ typedef     ^                   ^               IntKi                           
 typedef     ^                   ^               ReKi                             uGrid    {:}{:}{:}{:} - -  "Grid velocity 3 x nz x ny x nx" -
 typedef     ^                   ^               ReKi                             omGrid   {:}{:}{:}{:} - -  "Grid vorticity 3 x nz x ny x nx" -
 typedef     ^                   ^               DbKi                             tLastOutput       -  -  -  "Last output time" -
+typedef     ^                   ^               ReKi                             xPts       {:}       -  -  "Explicit x coordinates (non-equidistant grid, if used)" m
+typedef     ^                   ^               ReKi                             yPts       {:}       -  -  "Explicit y coordinates (non-equidistant grid, if used)" m
+typedef     ^                   ^               ReKi                             zPts       {:}       -  -  "Explicit z coordinates (non-equidistant grid, if used)" m
+typedef     ^                   ^               CHARACTER(1024)                  xListFile  -         -  -  "File with explicit x coordinates (empty if equidistant)" -
+typedef     ^                   ^               CHARACTER(1024)                  yListFile  -         -  -  "File with explicit y coordinates (empty if equidistant)" -
+typedef     ^                   ^               CHARACTER(1024)                  zListFile  -         -  -  "File with explicit z coordinates (empty if equidistant)" -
 
 #####################  Segments         ###############
 typedef  FVW/FVW           T_Sgmt               ReKi                             Points     ::    -  -  "Points delimiting the segments" - 
@@ -223,6 +232,8 @@ typedef  FVW/FVW           MiscVarType          Logical                         
 # Variables at wing extent
 typedef     ^                   ^               IntKi                            nNW           -   -  -  "Number of active near wake panels"      -
 typedef     ^                   ^               IntKi                            nFW           -   -  -  "Number of active far  wake panels"      -
+typedef     ^                   ^               IntKi                            nNWPrev       -   -  -  "Number of active near wake panels before the last wake emission (restored if the time step is reevaluated)"      -
+typedef     ^                   ^               IntKi                            nFWPrev       -   -  -  "Number of active far  wake panels before the last wake emission (restored if the time step is reevaluated)"      -
 typedef     ^                   ^               IntKi                            iStep         -   -  -  "Current step number used for update state"      -
 typedef     ^                   ^               IntKi                            VTKstep       -   -  -  "Current vtk output step number"      -
 typedef     ^                   ^               DbKi                             VTKlastTime   -   -   -  "Time the last VTK file set was written out" s

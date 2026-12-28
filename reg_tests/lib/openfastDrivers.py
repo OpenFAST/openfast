@@ -1,5 +1,6 @@
 #
-# Copyright 2017 National Renewable Energy Laboratory
+# Copyright 2017-2025 National Renewable Energy Laboratory
+# Copyright 2025-2026 National Laboratory of the Rockies
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -31,9 +32,9 @@ def _runCase(executable, inputFile, logFile, stdout, restart=False, ExtraFlags="
     if logFile is None:
         command = f"{executable} {inputFile} {ExtraFlags}"
     elif restart:
-        command = f"{executable} -restart {os.path.splitext(inputFile)[0]} > {logFile}"
+        command = f"{executable} -restart {os.path.splitext(inputFile)[0]} > {logFile} 2>&1"
     else:
-        command = f"{executable} {inputFile} {ExtraFlags} > {logFile}"
+        command = f"{executable} {inputFile} {ExtraFlags} > {logFile} 2>&1"
     print(command)
     return subprocess.call(command, stdout=stdout, shell=True)
     

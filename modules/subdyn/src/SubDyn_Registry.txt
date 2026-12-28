@@ -1,4 +1,7 @@
 ##################### Registry for SubDyn ##################
+# Copyright (C) 2013-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # <keyword>	<ModuleName/ModName>	<TypeName>	<FieldType>	<FieldName>	<Dims>	<IO>	<DNAME>	<DESCRIP>	<UNITS>
 #
 # Use ^ as a shortcut for the value in the same column from the previous line.
@@ -15,9 +18,10 @@ typedef  ^  MeshAuxDataType  INTEGER  NodeCnt   {:}           -  -  "Node ordina
 typedef  ^  MeshAuxDataType  INTEGER  NodeIDs   {:}           -  -  "Node IDs associated with ordinal numbers for the output member"
 typedef  ^  MeshAuxDataType  INTEGER  ElmIDs    {:}{:}        -  -  "Element IDs connected to each NodeIDs; max 10 elements"
 typedef  ^  MeshAuxDataType  INTEGER  ElmNds    {:}{:}        -  -  "Flag to indicate 1st or 2nd node of element for each ElmIDs"
-typedef  ^  MeshAuxDataType  R8Ki     Me        {:}{:}{:}{:}  -  -  "Mass matrix connected to each joint element for outAll output"
 typedef  ^  MeshAuxDataType  R8Ki     Ke        {:}{:}{:}{:}  -  -  "Mass matrix connected to each joint element for outAll output"
+typedef  ^  MeshAuxDataType  R8Ki     Me        {:}{:}{:}{:}  -  -  "Element consistent mass matrix connected to each joint element for member output"
 typedef  ^  MeshAuxDataType  R8Ki     Fg        {:}{:}{:}     -  -  "Gravity load vector connected to each joint element for requested member output"
+typedef  ^  MeshAuxDataType  LOGICAL  extrap    {:}           -  -  "Whether to extrapolate force; true for member end nodes if member has more than 1 element"
 
 # CB_MatArrays: Matrices and arrays for CB summary
 typedef  ^  CB_MatArrays  R8Ki     MBB     {:}{:}  -  -  "FULL MBB ( no constraints applied)"
@@ -78,6 +82,7 @@ typedef  ^  InitInputType  ReKi             TP_RefPoint  {3}{:} - -  "global pos
 typedef  ^  InitInputType  ReKi             SubRotateZ   - - -       "Rotation angle in degrees about global Z"
 typedef  ^  InitInputType  ReKi             SoilStiffness ::: - -    "Soil stiffness matrices from SoilDyn" '(N/m, N-m/rad)'
 typedef  ^  InitInputType  MeshType         SoilMesh     - - -       "Mesh for soil stiffness locations" -
+typedef  ^  InitInputType  Logical          SlDNonLinear - - -       "Flag indicating that SoilDyn is returning nonlinear loads"
 typedef  ^  InitInputType  Logical          Linearize    - .FALSE. - "Flag that tells this module if the glue code wants to linearize." -
 
 # ============================== Initialization outputs ============================================================================================================================================
@@ -208,6 +213,7 @@ typedef  ^  ParameterType  IntKi   nDOFM        -  -  -  "retained degrees of fr
 typedef  ^  ParameterType  IntKi   nDOFRB       -  -  -  "number of rigid-body modes"
 typedef  ^  ParameterType  IntKi   SttcSolve    -  -  -  "Solve dynamics about static equilibrium point (flag)"
 typedef  ^  ParameterType  Logical Floating     -  -  -  "True if floating bottom (the 6 DOF are free at all reaction nodes)"
+typedef  ^  ParameterType  Logical SlDNonLinear -  -  -  "Flag indicating that SoilDyn is returning nonlinear loads"
 typedef  ^  ParameterType  ReKi    KMMDiag  {:}    -  -  "Diagonal coefficients of Kmm (OmegaM squared)"
 typedef  ^  ParameterType  ReKi    CMMDiag  {:}    -  -  "Diagonal coefficients of Cmm (~2 Zeta OmegaM))"
 typedef  ^  ParameterType  ReKi    MMB  {:}{:}     -  -  "Matrix after C-B reduction (transpose of MBM"
@@ -230,6 +236,7 @@ typedef  ^  ParameterType  ReKi    MBM  {:}{:}     -  -  "Matrix after C-B reduc
 typedef  ^  ParameterType  ReKi    PhiL_T  {:}{:}  -  -  "Transpose of Matrix of C-B  modes"
 typedef  ^  ParameterType  ReKi    PhiLInvOmgL2  {:}{:}  -  -  "Matrix of C-B  modes times the inverse of OmegaL**2 (Phi_L*(Omg**2)^-1)"
 typedef  ^  ParameterType  ReKi    KLLm1  {:}{:}   -  -  "KLL^{-1}, inverse of matrix KLL, for static solve only"
+typedef  ^  ParameterType  ReKi    SLG  {:}{:}     -  -  "SIM response of truncated modes to Guyan acceleration, KLL^{-1} (MLL PhiR + MLR) TI G - PhiM KMM^{-1} MmB, size nL x nDOFL_TP"
 typedef  ^  ParameterType  ReKi    TI  {:}{:}      -  -  "Matrix to calculate TP reference point reaction at top of structure"
 typedef  ^  ParameterType  ReKi    TIreact  {:}{:} -  -  "Matrix to calculate single point reaction at base of structure"
 typedef  ^  ParameterType  ReKi    GMat {:}{:}     -  -  "Matrix to convert the first 6 Guyan modes to rigid-body modes"

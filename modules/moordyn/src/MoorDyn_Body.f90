@@ -103,8 +103,9 @@ CONTAINS
       Body%r6(4:6) = tempArray(4:6) * (pi/180)
 
       ! calculate orientation matrix based on latest angles
-      !RotMat(r6[3], r6[4], r6[5], OrMat);
-      Body%OrMat = TRANSPOSE( EulerConstruct( Body%r6(4:6) ) )  ! full Euler angle approach <<<< need to check order 
+      ! Body%OrMat rotates from the body frame to the global frame. Roll, pitch and yaw (r6(4:6)) are applied as yaw, then
+      ! pitch, then roll about the turning axes, OrMat = Rz(yaw)*Ry(pitch)*Rx(roll), as in the other OpenFAST modules.
+      Body%OrMat = TRANSPOSE( EulerConstructZYX( Body%r6(4:6) ) )
 
       IF (wordy > 0) print *, "Set up Body ",Body%IdNum, ", type ", Body%typeNum
 
@@ -324,7 +325,7 @@ CONTAINS
 
       ! calculate orientation matrix based on latest angles
       !CALL SmllRotTrans('', Body%r6(4), Body%r6(5), Body%r6(6), Body%TransMat, '', ErrStat2, ErrMsg2)
-      Body%OrMat = TRANSPOSE( EulerConstruct( Body%r6(4:6) ) ) ! full Euler angle approach <<<< need to check order 
+      Body%OrMat = TRANSPOSE( EulerConstructZYX( Body%r6(4:6) ) ) ! body frame to global frame, OrMat = Rz(yaw)*Ry(pitch)*Rx(roll)
   
       ! set kinematics of any dependent points
       do l = 1,Body%nAttachedP
@@ -390,7 +391,8 @@ CONTAINS
          CALL LUsolve(6, Body%M, LU_temp, Body%F6net, y_temp, acc)
 
          ! fill in state derivatives
-         Xd(7:12) = Body%v6       ! dxdt = V   (velocities)
+         Xd(7:9)   = Body%v6(1:3)                                   ! dxdt = V   (velocities)
+         Xd(10:12) = Body_AngleRates(Body%r6(4:6), Body%v6(4:6))    ! rates of roll, pitch and yaw from the angular velocity
          Xd(1:6)  = acc           ! dVdt = a   (accelerations) 
 
          ! store accelerations in case they're useful as output
@@ -406,7 +408,7 @@ CONTAINS
          CALL LUsolve(3, Body%M(4:6,4:6), LU_temp(4:6,4:6), Fnet(4:6), y_temp(4:6), acc(4:6))
 
          ! fill in state derivatives
-         Xd(4:6) = Body%v6(4:6)       ! dxdt = V   (velocities)
+         Xd(4:6) = Body_AngleRates(Body%r6(4:6), Body%v6(4:6))    ! rates of roll, pitch and yaw from the angular velocity
          Xd(1:3)  = acc(4:6)           ! dVdt = a   (accelerations) 
 
          ! store accelerations in case they're useful as output
@@ -426,6 +428,29 @@ CONTAINS
 
 
    END SUBROUTINE Body_GetStateDeriv
+   !--------------------------------------------------------------
+
+   !--------------------------------------------------------------
+   !> Rates of change of a Body's roll, pitch and yaw for a given angular velocity.
+   !! The angles are applied as yaw, then pitch, then roll, OrMat = Rz(yaw)*Ry(pitch)*Rx(roll), so the angular velocity in
+   !! the global frame is  w = rollRate*(Rz*Ry*x) + pitchRate*(Rz*y) + yawRate*z.  This function solves that relation for
+   !! the rates. The rates equal the angular velocity only for small angles. Singular at a pitch of +/-90 deg.
+   FUNCTION Body_AngleRates(theta, w) result(thetaDot)
+
+      Real(DbKi), INTENT(IN) :: theta(3)     ! roll, pitch and yaw [rad]
+      Real(DbKi), INTENT(IN) :: w(3)         ! angular velocity in the global frame [rad/s]
+      Real(DbKi)             :: thetaDot(3)  ! rates of roll, pitch and yaw [rad/s]
+
+      Real(DbKi)             :: cosPitch     ! cosine of the pitch angle, kept away from zero
+
+      cosPitch = cos(theta(2))
+      if (abs(cosPitch) < 1.0E-6_DbKi) cosPitch = sign(1.0E-6_DbKi, cosPitch)
+
+      thetaDot(1) = ( cos(theta(3))*w(1) + sin(theta(3))*w(2) ) / cosPitch
+      thetaDot(2) =  -sin(theta(3))*w(1) + cos(theta(3))*w(2)
+      thetaDot(3) = w(3) + sin(theta(2))*thetaDot(1)
+
+   END FUNCTION Body_AngleRates
    !--------------------------------------------------------------
 
    !--------------------------------------------------------------
@@ -489,7 +514,7 @@ CONTAINS
 
       ! Centripetal force and moment due to COM not being at body origin plus gyroscopic moment
       w = Body%v6(4:6)
-      Fcentripetal = - MATMUL(Body%M(1:3,1:3), CROSS_PRODUCT(w, CROSS_PRODUCT(w, body_rCGrotated)))
+      Fcentripetal = - Body%bodyM * CROSS_PRODUCT(w, CROSS_PRODUCT(w, body_rCGrotated))   ! structural mass only: the added mass is at the reference point
       Mcentripetal = - CROSS_PRODUCT(w, MATMUL(Body%M(4:6,4:6), w)) 
 
       Body%F6net(1:3) = Body%F6net(1:3) + Fcentripetal

@@ -1,4 +1,7 @@
 ##################  Registry for SS Excitation ###############
+# Copyright (C) 2018-2025  National Renewable Energy Laboratory
+# Copyright (C) 2025-2026  National Laboratory of the Rockies
+#
 # column  1: <keyword>
 # column  2: ModuleName/ModName or ^ to use the value from the previous line (ModName is nickname for ModuleName)
 # column  3: Derived data type (without "ModName_" prefix)
@@ -21,6 +24,8 @@ typedef ^                      ^                   IntKi                        
 typedef ^                      ^                   IntKi                        ExctnDisp        -  - -   "0: use undisplaced position, 1: use displaced position, 2: use low-pass filtered displaced position) [only used when PotMod=1 and ExctnMod>0]" -
 typedef ^                      ^                   R8Ki                         PtfmRefztRot    {:} - -   "The rotation about zt of the body reference frame(s) from xt/yt" radians 
 typedef ^                      ^                   SeaSt_WaveFieldType         *WaveField       -  - -    "Pointer to SeaState wave field" -
+typedef ^                      ^                   ReKi                         WvDirOffset      -  0 -   "Angle subtracted from the SeaState wave direction to give the wave direction the excitation file must be for (reference yaw PtfmRefY, plus PtfmRefztRot for NBodyMod=2)" deg
+typedef ^                      ^                   SiKi                         WaveElev0       {:} - -   "Incident wave elevation at the body reference point, used instead of WaveField%WaveElev0 when allocated (ExctnDisp=0, NBodyMod=2 with an offset body)" m
 
 
 
@@ -60,6 +65,7 @@ typedef ^                      ^                   ReKi                         
 typedef ^                      ^                   INTEGER                      numStates        -     0 -   "Number of states" -
 typedef ^                      ^                   DbKi                         Tc               -     - -   "Time shift" s
 typedef ^                      ^                   SeaSt_WaveFieldType         *WaveField       -   -   -    "Pointer to SeaState wave field" -
+typedef ^                      ^                   SiKi                         WaveElev0       {:}    - -   "Incident wave elevation at the body reference point, used instead of WaveField%WaveElev0 when allocated (ExctnDisp=0)" m
 
 # ..... Inputs .............................
 # Define inputs that are contained on the mesh here:

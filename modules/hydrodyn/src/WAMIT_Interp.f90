@@ -7,7 +7,8 @@
 !!
 !..................................................................................................................................
 ! LICENSING
-! Copyright (C) 2014-2015  National Renewable Energy Laboratory
+! Copyright (C) 2014-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of HydroDyn.
 !
@@ -636,7 +637,9 @@ SUBROUTINE CalcIsoparCoords( InCoord, posLo, posHi, isopc )
    do i=1,size(isopc)
       
       dx = posHi(i) - posLo(i) 
-      if (EqualRealNos(dx, 0.0_SiKi)) then
+         ! Only an exactly zero width is degenerate: the tables are padded with steps only a few ulps wide (to zero beyond
+         ! the data range), which EqualRealNos would treat as zero width, returning the padded value at the last data point.
+      if (dx <= 0.0_SiKi) then
          isopc(i) = 1.0_SiKi
       else
          isopc(i) = ( 2.0_SiKi*InCoord(i) - posLo(i) - posHi(i) ) / dx

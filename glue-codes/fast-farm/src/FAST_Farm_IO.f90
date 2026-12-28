@@ -1,3 +1,22 @@
+!*********************************************************************************************************************************
+! LICENSING
+! Copyright (C) 2017-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
+!
+!    This file is part of FAST.Farm.
+!
+! Licensed under the Apache License, Version 2.0 (the "License");
+! you may not use this file except in compliance with the License.
+! You may obtain a copy of the License at
+!
+!     http://www.apache.org/licenses/LICENSE-2.0
+!
+! Unless required by applicable law or agreed to in writing, software
+! distributed under the License is distributed on an "AS IS" BASIS,
+! WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+! See the License for the specific language governing permissions and
+! limitations under the License.
+!*********************************************************************************************************************************
 module FAST_Farm_IO
    
    USE NWTC_Library
@@ -90,6 +109,66 @@ SUBROUTINE Farm_PrintSum( farm, WD_InputFileData, ErrStat, ErrMsg )
    case (4)
       write (UnSum,'(2X,A)') 'AMReX wind directories: '//trim(farm%p%WindFilePath)
    end select
+
+   if (farm%AWAE%p%Mod_AmbWind == 4) then
+      write (UnSum,'(2X,A)')      'AMReX parameters:'
+      write (UnSum,'(4X,A,A)')    'Start directory index:         ', trim(farm%AWAE%p%DirStartIndex)
+      write (UnSum,'(4X,A,I8)')   'Directory index minimum width: ', farm%AWAE%p%DirIndexLen
+      if (allocated(farm%AWAE%p%DirIndexLow)) then
+         write (UnSum,'(4X,A,I8,A,I10,A,I10)') 'Low-res  time steps:', size(farm%AWAE%p%DirIndexLow), &
+               '   first directory index:', farm%AWAE%p%DirIndexLow(lbound(farm%AWAE%p%DirIndexLow,1)), &
+               '   last directory index:',  farm%AWAE%p%DirIndexLow(ubound(farm%AWAE%p%DirIndexLow,1))
+      end if
+      if (allocated(farm%AWAE%p%DirIndexHigh)) then
+         write (UnSum,'(4X,A,I8,A,I10,A,I10)') 'High-res time steps:', size(farm%AWAE%p%DirIndexHigh), &
+               '   first directory index:', farm%AWAE%p%DirIndexHigh(lbound(farm%AWAE%p%DirIndexHigh,1)), &
+               '   last directory index:',  farm%AWAE%p%DirIndexHigh(ubound(farm%AWAE%p%DirIndexHigh,1))
+      end if
+      write (UnSum,'(4X,A,L1)')   'Partial low-res reading:       ', farm%AWAE%p%PartialLowRead
+   end if
+
+   !..................................
+   ! Wind grids and kd-tree search volumes.
+   !..................................
+
+   write (UnSum,'(/,A)')            'Low-Resolution Wind Domain'
+   write (UnSum,'(2X,A,3(F12.3))') 'Origin       (X0, Y0, Z0) (m): ', farm%AWAE%p%LowRes%oXYZ
+   write (UnSum,'(2X,A,3(I12))')   'Grid points  (nX, nY, nZ) (-): ', farm%AWAE%p%LowRes%nXYZ
+   write (UnSum,'(2X,A,3(F12.3))') 'Grid spacing (dX, dY, dZ) (m): ', farm%AWAE%p%LowRes%dXYZ
+   write (UnSum,'(2X,A,3(F12.3))') 'Domain size  (sX, sY, sZ) (m): ', farm%AWAE%p%LowRes%Size
+   write (UnSum,'(2X,A,I12)')      'Total grid points         (-): ', farm%AWAE%p%LowRes%nPoints
+
+   if (allocated(farm%AWAE%p%HighRes)) then
+      write (UnSum,'(/,A)')  'High-Resolution Wind Domains'
+      ! Positions use wider fields than sizes and spacings: precursor domains are often in UTM-like coordinates (millions of meters)
+      write (UnSum,'(2X,A)') 'Turbine    nX    nY    nZ        dX        dY        dZ        sX        sY        sZ            X0            Y0            Z0'
+      write (UnSum,'(2X,A)') '    (-)   (-)   (-)   (-)       (m)       (m)       (m)       (m)       (m)       (m)           (m)           (m)           (m)'
+      do I = 1, size(farm%AWAE%p%HighRes)
+         write (UnSum,'(2X,I7,3(I6),6(F10.3),3(F14.3))') I, farm%AWAE%p%HighRes(I)%nXYZ, farm%AWAE%p%HighRes(I)%dXYZ, &
+                                                farm%AWAE%p%HighRes(I)%Size, farm%AWAE%p%HighRes(I)%oXYZ
+      end do
+   end if
+
+   if (allocated(farm%AWAE%p%LowRes%WakeChunks)) then
+      write (UnSum,'(/,A)')     'Low-Resolution Grid Chunks (kd-tree search volumes for wake-grid interactions)'
+      write (UnSum,'(2X,A,I6)') 'Number of chunks: ', size(farm%AWAE%p%LowRes%WakeChunks)
+      write (UnSum,'(2X,A)')    'Chunk   iX   iY     Points        sX        sY        sZ       CenterX       CenterY       CenterZ    Radius'
+      write (UnSum,'(2X,A)')    '  (-)  (-)  (-)        (-)       (m)       (m)       (m)           (m)           (m)           (m)       (m)'
+      do I = 1, size(farm%AWAE%p%LowRes%WakeChunks)
+         write (UnSum,'(2X,I5,2(I5),I11,3(F10.3),3(F14.3),F10.3)') I, farm%AWAE%p%LowRes%WakeChunks(I)%iChunk(1:2), &
+               farm%AWAE%p%LowRes%WakeChunks(I)%nPoints, farm%AWAE%p%LowRes%WakeChunks(I)%Size, &
+               farm%AWAE%p%LowRes%WakeChunks(I)%Center, farm%AWAE%p%LowRes%WakeChunks(I)%Radius
+      end do
+   end if
+
+   if (allocated(farm%AWAE%p%HighRes)) then
+      write (UnSum,'(/,A)')  'High-Resolution Grid Search Volumes (kd-tree)'
+      write (UnSum,'(2X,A)') 'Turbine       CenterX       CenterY       CenterZ    Radius'
+      write (UnSum,'(2X,A)') '    (-)           (m)           (m)           (m)       (m)'
+      do I = 1, size(farm%AWAE%p%HighRes)
+         write (UnSum,'(2X,I7,3(F14.3),F10.3)') I, farm%AWAE%p%HighRes(I)%Center, farm%AWAE%p%HighRes(I)%Radius
+      end do
+   end if
    
    !..................................
    ! Turbine information.
@@ -775,11 +854,11 @@ SUBROUTINE Farm_ReadPrimaryFile( InputFile, p, WD_InitInp, AWAE_InitInp, OutList
 
    CALL ReadVarWDefault( UnIn, InputFile, WD_InitInp%NumDFull, "NumDFull", &
       "Distance of full wake propagation, expressed as a multiple of RotorDiamRef [>0.0] or DEFAULT [DEFAULT=15]", &
-      15_IntKi, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+      15.0_ReKi, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
 
    CALL ReadVarWDefault( UnIn, InputFile, WD_InitInp%NumDBuff, "NumDBuff", &
       "Length of wake propagation buffer region, expressed as a multiple of RotorDiamRef [>=0.0] or DEFAULT [DEFAULT=5]", &
-       5_IntKi, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
+       5.0_ReKi, ErrStat2, ErrMsg2, UnEc); if (Failed()) return
 
    WD_InitInp%RotorDiamRef = p%RotorDiamRef
 
@@ -1047,6 +1126,7 @@ SUBROUTINE Farm_ValidateInput( p, WD_InitInp, AWAE_InitInp, ErrStat, ErrMsg )
    CHARACTER(*),   PARAMETER     :: RoutineName = 'Farm_ValidateInput'
    INTEGER(IntKi)                :: n_disDT_dt
    character(60)                 :: tmpStr
+   logical                       :: file_exists                               ! Flag for file existence check
 
    ErrStat = ErrID_None
    ErrMsg  = ""
@@ -1066,8 +1146,11 @@ SUBROUTINE Farm_ValidateInput( p, WD_InitInp, AWAE_InitInp, ErrStat, ErrMsg )
    ! TODO : Verify that the DLL file exists
 
    ! --- SHARED MOORING SYSTEM ---
-   ! TODO : Verify that p%MD_FileName file exists
-   if ((p%DT_mooring <= 0.0_ReKi) .or. (p%DT_mooring > p%DT_high)) CALL SetErrStat(ErrID_Fatal,'DT_mooring must be greater than zero and no greater than dt_high.',ErrStat,ErrMsg,RoutineName)
+   if (p%MooringMod == 3) then
+      inquire(file=trim(p%MD_FileName), exist=file_exists)
+      if (.not. file_exists) call SetErrStat(ErrID_Fatal,'Cannot find MoorDyn input file '//trim(p%MD_FileName),ErrStat,ErrMsg,RoutineName)
+      if ((p%DT_mooring <= 0.0_ReKi) .or. (p%DT_mooring > p%DT_high)) CALL SetErrStat(ErrID_Fatal,'DT_mooring must be greater than zero and no greater than dt_high.',ErrStat,ErrMsg,RoutineName)
+   end if
 
    ! --- AMBIENT WIND: INFLOWWIND MODULE --- [used only for Mod_AmbWind=2 or 3] ---
    ! FIXME: this really should be checked with the turbine specific size diameter -- maybe relocate this check to AWAE or in FF after initializing all turbines?

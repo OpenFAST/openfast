@@ -38,7 +38,9 @@ wake. The time interval must be a multiple of the time step used by
 *AeroDyn*. The blade circulation is updated at each intermediate time
 step based on the intermediate blades positions and wind velocities. The default
 value is :math:`dt_{aero}`, where :math:`dt_{aero}` is the time step used by
-AeroDyn.
+AeroDyn. When used with *OpenFAST*, the time interval must also be a multiple
+of the glue-code time step if a time step can be repeated (see
+:ref:`glue-repeated-time-step`).
 
 **FreeWakeStart** [sec] specifies at what time the wake evolution is classified
 as “free." Before this point is reached, the Lagrangian markers are simply
@@ -93,19 +95,19 @@ Wake Extent and Discretization Options
 See :numref:`Guidelines-OLAF` for recommendations on setting this parameter.
 
 **nNWPanelsFree** [-] specifies the number of near-wake panels (in FVW time steps), for which the
-wake is convected as "free." 
-If *nNWPanelsFree* is equal to 
-*nNWPanels*, then the entire near wake is free. 
+wake is convected as "free."
+If *nNWPanelsFree* is equal to
+*nNWPanels*, then the entire near wake is free.
 Otherwise, the Lagrangian markers
 located within the buffer zone ("frozen near wake") delimited by *nNWPanelsFree* and *nNWsPanel*
-are all convected with a common and decaying induced velocity but with a varying free-stream.  
+are all convected with a common and decaying induced velocity (one per rotor) but with a varying free-stream.
 (see :numref:`sec:vortconvfrozen`).
 This option can be used to speed up the simulation and stabilize the end of the "near-wake" region.
 It can potentially remove the need for the far wake region.
-Currently, the induced velocity of the frozen near wake is arbitrarily determined as the average over 
-the last 20 panels of the free near wake. 
+Currently, the induced velocity of the frozen near wake is arbitrarily determined as the average over
+the last 20 panels of the free near wake.
 The decay of the convection velocity is such that the induced velocity is about 50% at the end of the frozen near wake.
-The convection velocity of the frozen wake requires additional verification and validation, and  
+The convection velocity of the frozen wake requires additional verification and validation, and
 might change in future releases.
 If a "frozen" near-wake region is used then the "free" far-wake region needs to be of zero length (**nFWPanelsFree=0**)
 By default, this variable is set to **nNWPanels** (no frozen wake).
@@ -114,16 +116,16 @@ See :numref:`Guidelines-OLAF` for recommendations on setting up this parameter.
 **nFWPanels** [-] specifies the number of panels (FVW time steps) used for the far wake (where the tip and root vortex are rolled-up to speed up computational time).
 See :numref:`Guidelines-OLAF` for recommendations on setting this parameter.
 Default value: 0.
- 
+
 
 **nFWPanelsFree** [-] specifies the number of far-wake panels (in FVW time steps), for which the
-wake is convected as "free." 
+wake is convected as "free."
 If *nFWPanelsFree* is equal to
 *nFWPanels*, then the entire far-wake is free. Otherwise, the Lagrangian markers
-located within the buffer zone ("frozen far wake") delimited by *nNWPanelsFree* and *nNWPanels*
-are all convected with a common induced velocity but with a varying free-stream.  
-Currently, the induced velocity for the frozen far wake is determined as 
-the average over the free far-wake when **nNWPanelsFree=nNWPanels** (i.e. no frozen near wake), 
+located within the buffer zone ("frozen far wake") delimited by *nFWPanelsFree* and *nFWPanels*
+are all convected with a common induced velocity (one per rotor) but with a varying free-stream.
+Currently, the induced velocity for the frozen far wake is determined as
+the average over the free far-wake when **nNWPanelsFree=nNWPanels** (i.e. no frozen near wake),
 or, using the same convection as the end of the frozen near wake otherwise.
 By default, this variable is set to **nFWPanels**.
 See :numref:`Guidelines-OLAF` for recommendations on setting up this parameter.
@@ -187,7 +189,7 @@ The default option is *[3]*.
 
 **WakeRegMethod** [switch] specifies the method of determining viscous core
 radius (i.e., the regularization parameter). There are three options: 1)
-constant *[1]*, 2) stretching *[2]*, and 3) age *[3]*. The methods are
+constant *[1]*, 2) stretching *[2]* (not yet implemented), and 3) age *[3]*. The methods are
 described in :numref:`sec:corerad`. 
 The default option is *[3]*.
 
@@ -310,6 +312,59 @@ An example of input is given below:
 In this example, the first grid, named "box", is exported at the AeroDyn time step, and consists 
 of a box of shape 5x20x30 and dimension 1200x300x295.  The grid contains both the velocity and vorticity.
 The two other grids are vertical and horizontal planes containing only the velocity.
+
+
+Non-equidistant grid points
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default, grid points along each axis (X, Y, Z) are equidistant, defined by
+the ``Start``, ``End``, and ``n`` columns of the grid output table.
+
+Alternatively, a ``Start`` cell can be given as a quoted filename instead of a
+number. In that case, the corresponding axis uses an explicit, user-defined
+list of coordinates read from that file, and the ``End``/``n`` columns for
+that axis are ignored.
+
+This choice is made independently for each axis, so a single grid can mix
+equidistant and list-defined axes (e.g., equidistant in X and Z, list-defined
+in Y), and a filename can be given for ``XStart``, ``YStart``, ``ZStart``, or
+any combination of the three.
+
+The referenced file must:
+
+- contain exactly one coordinate value per line,
+- list values in strictly ascending order (no duplicates),
+- contain no comments or blank lines,
+- be located in the same directory as the main OLAF input file.
+
+Example, requesting a non-equidistant Y-axis::
+
+    GridName  GridType  TStart  TEnd     DTOut     XStart    XEnd   nX      YStart     YEnd    nY   ZStart   ZEnd   nZ
+    (-)         (-)      (s)     (s)      (s)        (m)      (m)   (-)       (m)       (m)   (-)    (m)      (m)  (-)
+    "Yline"      1     default default  default      90       90     1   "Ypoints.dat"   -     -     100      100   1
+
+with ``Ypoints.dat`` (located next to the OLAF input file) containing::
+
+    -125
+    -100
+    -75
+    -50
+    -37.5
+    -25
+    -12.5
+     0
+     12.5
+     25
+     37.5
+     50
+     75
+     100
+     125
+
+.. note::
+   Vorticity output (``GridType=2``) requires equidistant spacing
+   and is not available for a grid that uses a list-defined axis.
+   Use ``GridType=1`` (velocity only) for such grids.
 
 
 Advanced Options

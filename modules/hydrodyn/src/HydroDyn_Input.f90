@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2013-2015  National Renewable Energy Laboratory
+! Copyright (C) 2013-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of HydroDyn.
 !
@@ -1222,7 +1223,7 @@ SUBROUTINE HydroDyn_ParseInput( InputFileName, OutRootName, FileInfo_In, InputFi
       if (Failed())  return;
 
          ! OutAll - Whether or not to output information for every member and joint
-   call ParseVar( FileInfo_In, CurLine, 'OutAll', InputFileData%OutAll, ErrStat2, ErrMsg2, UnEc )
+   call ParseVar( FileInfo_In, CurLine, 'OutAll', InputFileData%Morison%OutAll, ErrStat2, ErrMsg2, UnEc )
       if (Failed())  return;
 
          ! OutSwtch - Specify how to write to an output file
@@ -1481,7 +1482,7 @@ SUBROUTINE HydroDynInput_ProcessInitData( InitInp, Interval, InputFileData, ErrS
 !TODO: Deal with WAMIT2 and check each WAMITULEN not just the first
       InputFileData%WAMIT2%WAMITULEN = InputFileData%WAMITULEN(1)    ! Copy to the WAMIT2 module info
       do i = 1,InputFileData%nWAMITObj
-         IF ( InputFileData%WAMITULEN(i) < 0.0 ) THEN
+         IF ( InputFileData%WAMITULEN(i) <= 0.0 ) THEN
             CALL SetErrStat( ErrID_Fatal,'WAMITULEN must be positive.',ErrStat,ErrMsg,RoutineName)
             RETURN
          END IF
@@ -1543,6 +1544,15 @@ SUBROUTINE HydroDynInput_ProcessInitData( InitInp, Interval, InputFileData, ErrS
    IF ( InputFileData%PotMod == 1 .and. InputFileData%hasAddDOF .and. InputFileData%NBody > 1 ) THEN
       CALL SetErrStat( ErrID_Fatal,'Nonzero NAddDOF is currently only allowed with NBody=1.',ErrStat,ErrMsg,RoutineName)
       RETURN
+   END IF
+   IF ( InputFileData%PotMod == 1 .and. InputFileData%hasAddDOF ) THEN
+      ! With additional DOFs, the WAMIT coefficients are redimensionalized without the length scale (see WAMIT_Init)
+      DO i = 1,InputFileData%nWAMITObj
+         IF ( .NOT. EqualRealNos( InputFileData%WAMITULEN(i), 1.0_ReKi ) ) THEN
+            CALL SetErrStat( ErrID_Fatal,'WAMITULEN must be 1 when NAddDOF is nonzero.',ErrStat,ErrMsg,RoutineName)
+            RETURN
+         END IF
+      END DO
    END IF
    IF ( InputFileData%PotMod == 1 .and. InputFileData%hasAddDOF .and. InputFileData%Wamit%ExctnMod == 2 ) THEN
       CALL SetErrStat( ErrID_Fatal,'Nonzero NAddDOF currently cannot be used with state-space wave exctiation model (ExctnMod=2). Need ExctnMod = 0 or 1.',ErrStat,ErrMsg,RoutineName)
@@ -2803,15 +2813,6 @@ SUBROUTINE HydroDynInput_ProcessInitData( InitInp, Interval, InputFileData, ErrS
    !-------------------------------------------------------------------------------------------------
    ! Data section for OUTPUT
    !-------------------------------------------------------------------------------------------------
-
-
-      ! OutAll - output all member and joint data
-
-   IF ( InputFileData%OutAll ) THEN    !TODO: Alter this check once OutAll is supported
-         CALL SetErrStat( ErrID_Fatal,'OutAll must be FALSE. Future versions of HydroDyn will once again support values of either TRUE or FALSE.',ErrStat,ErrMsg,RoutineName)
-         RETURN
-   END IF
-
 
       ! OutSwtch - output file switch
 

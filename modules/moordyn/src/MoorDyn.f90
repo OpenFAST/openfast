@@ -78,6 +78,7 @@ CONTAINS
       INTEGER(IntKi)                               :: il              ! index
       INTEGER(IntKi)                               :: iil              ! index
       INTEGER(IntKi)                               :: Success        ! flag for checking whether line is attached to failure point
+      LOGICAL                                      :: FailAllLines   ! flag for a failure that lists all lines of a free point
       INTEGER(IntKi)                               :: I              ! Current line number of input file 
       INTEGER(IntKi)                               :: J              ! index
       INTEGER(IntKi)                               :: K              ! index
@@ -487,6 +488,8 @@ CONTAINS
                      read (OptValue,*) p%inertialF
                   else if ( OptString == 'INERTIALF_RAMPT') then
                      read (OptValue,*) p%inertialF_rampT
+                  else if ( OptString == 'WAVEKIN_RAMPT') then 
+                     read (OptValue,*) p%waveKin_rampT
                   else if ( OptString == 'OUTSWITCH') then
                      read (OptValue,*) p%OutSwitch
                   else if ( OptString == 'DISABLEOUTTIME') then
@@ -501,6 +504,14 @@ CONTAINS
                   Line = NextLine(i)
 
                END DO
+
+               ! extract dtCoupling from input and warn if dtOut is invalid
+               p%dtCoupling = DTcoupling  ! store coupling time step for use in updatestates
+               IF (p%dtOut > 0.0_DbKi .and. p%dtOut < DTcoupling) THEN
+                  ErrStat2 = ErrID_Info
+                  ErrMsg2 = 'MoorDyn dtOut is less than the coupling time step. Output will be written at the coupling time step.'
+                  CALL CheckError( ErrStat2, ErrMsg2 )
+               END IF
                
                if (p%writeLog > 1) then
                   write(p%UnLog, '(A)'        ) "  - Options List:"
@@ -540,7 +551,7 @@ CONTAINS
      
       end do
 
-      p%nPointsExtra = p%nPoints + 2*p%nLines    ! set maximum number of points, accounting for possible detachment of each line end and a point for that
+      p%nPointsExtra = p%nPoints + p%nFails      ! size of the point arrays: each line failure gets a point for the detached line ends
 
       IF (wordy > 0) print *, "  Identified ", p%nLineTypes  , "LineTypes in input file."
       IF (wordy > 0) print *, "  Identified ", p%nRodTypes   , "RodTypes in input file."
@@ -1635,24 +1646,28 @@ CONTAINS
                   ! process output flag characters (LineOutString) and set line output flag array (OutFlagList)
                   m%LineList(l)%OutFlagList = 0  ! first set array all to zero
                   ! per node 3 component
-                  IF ( scan( LineOutString, 'p') > 0 )  m%LineList(l)%OutFlagList(2) = 1  ! node position (p)
-                  IF ( scan( LineOutString, 'v') > 0 )  m%LineList(l)%OutFlagList(3) = 1  ! node velocity (v)
-                  IF ( scan( LineOutString, 'U') > 0 )  m%LineList(l)%OutFlagList(4) = 1  ! node displacement (U)
-                  IF ( scan( LineOutString, 'D') > 0 )  m%LineList(l)%OutFlagList(5) = 1  ! node rotation (D)
-                  IF ( scan( LineOutString, 'b') > 0 )  m%LineList(l)%OutFlagList(6) = 1  ! seabed contact forces (B)
-                  IF ( scan( LineOutString, 'V') > 0 )  m%LineList(l)%OutFlagList(7) = 1   ! VIV forces
+                  IF ( scan( LineOutString, 'p') > 0 )  m%LineList(l)%OutFlagList(2)  = 1  ! node position (p)
+                  IF ( scan( LineOutString, 'v') > 0 )  m%LineList(l)%OutFlagList(3)  = 1  ! node velocity (v)
+                  IF ( scan( LineOutString, 'a') > 0 )  m%LineList(l)%OutFlagList(4)  = 1  ! node acceleration (a)
+                  IF ( scan( LineOutString, 'U') > 0 )  m%LineList(l)%OutFlagList(5)  = 1  ! wave velocity (U)
+                  IF ( scan( LineOutString, 'D') > 0 )  m%LineList(l)%OutFlagList(6)  = 1  ! hydrodynamic force (D)
+                  IF ( scan( LineOutString, 'b') > 0 )  m%LineList(l)%OutFlagList(7)  = 1  ! seabed contact forces (b)
+                  IF ( scan( LineOutString, 'V') > 0 )  m%LineList(l)%OutFlagList(8)  = 1  ! VIV forces
                   ! per node 1 component
-                  IF ( scan( LineOutString, 'W') > 0 )  m%LineList(l)%OutFlagList(8) = 1  ! node weight/buoyancy (positive up)
-                  IF ( scan( LineOutString, 'K') > 0 )  m%LineList(l)%OutFlagList(9) = 1  ! curvature at node
+                  IF ( scan( LineOutString, 'W') > 0 )  m%LineList(l)%OutFlagList(9)  = 1  ! node weight/buoyancy (positive up)
+                  IF ( scan( LineOutString, 'K') > 0 )  m%LineList(l)%OutFlagList(10) = 1  ! curvature at node
                   ! per element 1 component
-                  IF ( scan( LineOutString, 't') > 0 )  m%LineList(l)%OutFlagList(10) = 1  ! segment tension force (just EA)
-                  IF ( scan( LineOutString, 'c') > 0 )  m%LineList(l)%OutFlagList(11) = 1  ! segment internal damping force
-                  IF ( scan( LineOutString, 's') > 0 )  m%LineList(l)%OutFlagList(12) = 1  ! Segment strain
-                  IF ( scan( LineOutString, 'd') > 0 )  m%LineList(l)%OutFlagList(13) = 1  ! Segment strain rate
-                  IF ( scan( LineOutString, 'l') > 0 )  m%LineList(l)%OutFlagList(14) = 1  ! Segment stretched length
+                  IF ( scan( LineOutString, 't') > 0 )  m%LineList(l)%OutFlagList(11) = 1  ! segment tension force (just EA)
+                  IF ( scan( LineOutString, 'c') > 0 )  m%LineList(l)%OutFlagList(12) = 1  ! segment internal damping force
+                  IF ( scan( LineOutString, 's') > 0 )  m%LineList(l)%OutFlagList(13) = 1  ! Segment strain
+                  IF ( scan( LineOutString, 'd') > 0 )  m%LineList(l)%OutFlagList(14) = 1  ! Segment strain rate
+                  IF ( scan( LineOutString, 'l') > 0 )  m%LineList(l)%OutFlagList(15) = 1  ! Segment stretched length
 
                   IF (SUM(m%LineList(l)%OutFlagList) > 0)   m%LineList(l)%OutFlagList(1) = 1  ! this first entry signals whether to create any output file at all
                   ! the above letter-index combinations define which OutFlagList entry corresponds to which output type
+
+                  ! set flag to store node accelerations if needed for VIV or acceleration output
+                  m%LineList(l)%store_rdd = (m%LineTypeList(m%LineList(l)%PropsIdNum)%Cl > 0) .OR. (m%LineList(l)%OutFlagList(4) == 1)
 
 
                   if (p%writeLog > 1) then
@@ -2045,6 +2060,13 @@ CONTAINS
                            return                     
                         endif 
 
+                        ! a line end can be detached only once
+                        if (any(m%FailList(l)%lineIDs(1:il-1) == TempIDnums(il))) then
+                           CALL SetErrStat( ErrID_Fatal, ' Line '//TRIM(Int2LStr(TempIDnums(il)))//' is listed more than once in line failure '//trim(Num2LStr(l))//'.', ErrStat, ErrMsg, RoutineName )
+                           CALL CleanUp()
+                           return
+                        endif
+
                         ! check whether line is attached to fail point at fairlead or anchor and assing line tops
                         if (m%FailList(l)%isRod == 0) then ! point
 
@@ -2109,7 +2131,11 @@ CONTAINS
                         CALL SetErrStat( ErrID_Info, ' MoorDyn failure condition checks time before tension. If time reached before tension, failure '//trim(Num2LStr(m%FailList(l)%IdNum))//' will trigger.', ErrStat, ErrMsg, RoutineName )
                      endif
 
-                     if ((m%PointList(m%FailList(l)%attachID)%typeNum == 0) .AND. (m%PointList(m%FailList(l)%attachID)%nAttached == m%FailList(l)%nLinesToDetach)) then 
+                     ! (attachID is a Point number only if the failure is not on a Rod)
+                     FailAllLines = .false.
+                     if (m%FailList(l)%isRod == 0) FailAllLines = (m%PointList(m%FailList(l)%attachID)%typeNum == 0) .AND. (m%PointList(m%FailList(l)%attachID)%nAttached == m%FailList(l)%nLinesToDetach)
+
+                     if (FailAllLines) then
 
                         ! if X lines called to fail from a free point with only X lines attached
                         Call SetErrStat(ErrID_Warn, trim(num2lstr(m%FailList(l)%nLinesToDetach))//" lines called to fail from a free point with only "//trim(num2lstr(m%FailList(l)%nLinesToDetach))//" lines attached. Failure "//trim(num2lstr(l))//" ignored.", ErrStat, ErrMsg, RoutineName )
@@ -2128,6 +2154,25 @@ CONTAINS
 
                   endif
                enddo 
+               ! Two failures at the same attachment cannot detach the same line: a line end can be detached only once
+               ! (a failure that is ignored never detaches a line)
+               DO l = 1,p%nFails
+                  if (m%FailList(l)%failStatus == 2) cycle
+                  DO K = l+1,p%nFails
+                     if (m%FailList(K)%failStatus == 2) cycle
+                     if ((m%FailList(l)%attachID == m%FailList(K)%attachID) .AND. (m%FailList(l)%isRod == m%FailList(K)%isRod)) then
+                        DO il = 1, m%FailList(l)%nLinesToDetach
+                           DO iil = 1, m%FailList(K)%nLinesToDetach
+                              if (m%FailList(l)%lineIDs(il) == m%FailList(K)%lineIDs(iil)) then
+                                 CALL SetErrStat( ErrID_Fatal, ' Line failures '//trim(Num2LStr(l))//' and '//trim(Num2LStr(K))//' both detach line '//trim(Num2LStr(m%FailList(l)%lineIDs(il)))//' from the same attachment. A line end can be listed in one failure only; use the time and tension conditions of a single failure instead.', ErrStat, ErrMsg, RoutineName )
+                                 CALL CleanUp()
+                                 return
+                              endif
+                           ENDDO
+                        ENDDO
+                     endif
+                  ENDDO
+               ENDDO
 
                
             !-------------------------------------------------------------------------------------------
@@ -2335,12 +2380,49 @@ CONTAINS
  
  
       !------------------------------------------------------------------------------------
+      !               add the points that take the line ends detached by line failures
+      !------------------------------------------------------------------------------------
+      ! Each valid line failure gets a massless free point here, so that the number of points and
+      ! the number of states do not change during the simulation. The point has no lines attached
+      ! and is held in place until its failure occurs. Which failures have occurred is held in the
+      ! other states, and the line attachments are derived from them in MD_UpdateFailures.
+      DO l = 1,p%nFails
+         if (m%FailList(l)%failStatus /= 0) cycle           ! invalid failure
+
+         p%nPoints     = p%nPoints + 1                      ! the number of the new point
+         p%nFreePoints = p%nFreePoints + 1
+         m%FreePointIs(  p%nFreePoints) = p%nPoints
+         m%PointStateIs1(p%nFreePoints) = Nx+1              ! start and end index of this point's states
+         m%PointStateIsN(p%nFreePoints) = Nx+6
+         Nx = Nx + 6
+
+         m%FailList(l)%pointID       = p%nPoints
+         m%FailList(l)%pointStateIs1 = m%PointStateIs1(p%nFreePoints)
+
+         m%PointList(p%nPoints)%IdNum     = p%nPoints
+         m%PointList(p%nPoints)%typeNum   = 0_IntKi         ! free point
+         m%PointList(p%nPoints)%failID    = l
+         m%PointList(p%nPoints)%nAttached = 0_IntKi
+         m%PointList(p%nPoints)%r         = 0.0_DbKi        ! set from the old attachment when the failure occurs
+         m%PointList(p%nPoints)%rd        = 0.0_DbKi
+         m%PointList(p%nPoints)%pointM    = 0.0_DbKi
+         m%PointList(p%nPoints)%pointV    = 0.0_DbKi
+         m%PointList(p%nPoints)%pointCa   = 0.0_DbKi
+         m%PointList(p%nPoints)%pointCdA  = 0.0_DbKi
+         m%PointList(p%nPoints)%pointFX   = 0.0_DbKi        ! not used
+         m%PointList(p%nPoints)%pointFY   = 0.0_DbKi
+         m%PointList(p%nPoints)%pointFZ   = 0.0_DbKi
+      END DO
+
+      ALLOCATE(other%FailStatus(p%nFails), STAT = ErrStat2); if(AllocateFailed("FailStatus")) return
+      other%FailStatus = 0_IntKi                            ! no line failure has occurred
+      !------------------------------------------------------------------------------------
       !                               prepare state vector etc.
       !------------------------------------------------------------------------------------
 
-      ! the number of states is Nx and Nxtra includes additional states (points) for potential line failures
+      ! the number of states is Nx (this includes the points for potential line failures, so Nxtra is the same)
       m%Nx = Nx
-      m%Nxtra = m%Nx + 6*2*p%nLines
+      m%Nxtra = m%Nx
       
       IF (wordy > 0) print *, "allocating state vectors to size ", m%Nxtra
 
@@ -2440,11 +2522,11 @@ CONTAINS
             J = J + 1
          
             rRef = m%BodyList(m%CpldBodyIs(l,iTurb))%r6  ! set reference position as per input file
-            OrMatRef = ( m%BodyList(m%CpldBodyIs(l,iTurb))%OrMat )  ! set reference orientation as per input file
+            OrMatRef = TRANSPOSE( m%BodyList(m%CpldBodyIs(l,iTurb))%OrMat )  ! reference orientation as per input file, as a DCM (global to local) like all orientations on a mesh
             CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2, OrMatRef)
 
             ! set absolute initial positions in MoorDyn 
-            OrMat2 = MATMUL(OrMat, OrMatRef)  ! combine the Body's relative orientation with the turbine's initial orientation
+            OrMat2 = MATMUL(OrMatRef, OrMat)  ! combine the Body's relative orientation with the turbine's initial orientation (DCM of the reference orientation turned by the platform rotation; this is what the mesh mapping gives at run time)
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2  ! set the result as the current orientation of the body
 
             ! calculate initial body relative position, adjusted due to initial platform translations
@@ -2452,7 +2534,7 @@ CONTAINS
             u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
             u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
             m%BodyList(m%CpldBodyIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = EulerExtract( TRANSPOSE(OrMat2) )   ! apply rotation from PtfmInit onto input file's body orientation to get its true initial orientation
+            m%BodyList(m%CpldBodyIs(l,iTurb))%r6(4:6) = EulerExtractZYX( OrMat2 )   ! apply rotation from PtfmInit onto input file's body orientation to get its true initial orientation (same conversion as at run time)
 
             CALL MeshConstructElement(u%CoupledKinematics(iTurb), ELEMENT_POINT, ErrStat2, ErrMsg2, J)      ! set node as point element
             
@@ -2467,9 +2549,9 @@ CONTAINS
             rRef = m%RodList(m%CpldRodIs(l,iTurb))%r6          ! for now set reference position as per input file <<< 
 
             ! set absolute initial positions in MoorDyn
-            OrMatRef = ( m%RodList(m%CpldRodIs(l,iTurb))%OrMat )  ! set reference orientation as per input file
+            OrMatRef = TRANSPOSE( m%RodList(m%CpldRodIs(l,iTurb))%OrMat )  ! reference orientation as per input file, as a DCM (global to local); its third row is the Rod axis
             CALL MeshPositionNode(u%CoupledKinematics(iTurb), J, rRef(1:3), ErrStat2, ErrMsg2, OrMatRef)  ! assign the reference position and orientation
-            OrMat2 = MATMUL(OrMat, OrMatRef)  ! combine the Rod's relative orientation with the turbine's initial orientation
+            OrMat2 = MATMUL(OrMatRef, OrMat)  ! combine the Rod's relative orientation with the turbine's initial orientation
             u%CoupledKinematics(iTurb)%Orientation(:,:,J) = OrMat2          ! set the result as the current orientation of the rod <<<
             
             ! calculate initial rod relative position, adjusted due to initial platform rotations and translations  <<< could convert to array math
@@ -2477,13 +2559,12 @@ CONTAINS
             u%CoupledKinematics(iTurb)%TranslationDisp(2,J) = InitInp%PtfmInit(2,iTurb) + OrMat(1,2)*rRef(1) + OrMat(2,2)*rRef(2) + OrMat(3,2)*rRef(3) - rRef(2)
             u%CoupledKinematics(iTurb)%TranslationDisp(3,J) = InitInp%PtfmInit(3,iTurb) + OrMat(1,3)*rRef(1) + OrMat(2,3)*rRef(2) + OrMat(3,3)*rRef(3) - rRef(3)
             m%RodList(m%CpldRodIs(l,iTurb))%r6(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) = MATMUL(OrMat2 , (/0.0, 0.0, 1.0/) )     ! apply rotation from PtfmInit onto input file's rod orientation to get its true initial orientation
-            
-            ! >>> still need to set Rod initial orientations accounting for PtfmInit rotation <<<
+            m%RodList(m%CpldRodIs(l,iTurb))%r6(4:6) = OrMat2(3,:)     ! apply rotation from PtfmInit onto input file's rod orientation to get its true initial orientation (the Rod axis is the third row of the DCM)
 
             CALL MeshConstructElement(u%CoupledKinematics(iTurb), ELEMENT_POINT, ErrStat2, ErrMsg2, J)
             
             ! lastly, do this to set the attached line endpoint positions:
+            rRef = m%RodList(m%CpldRodIs(l,iTurb))%r6   ! the initial pose, including the initial platform offsets
             CALL Rod_SetKinematics(m%RodList(m%CpldRodIs(l,iTurb)), REAL(rRef,R8Ki), m%zeros6, m%zeros6, 0.0_DbKi, m)
          END DO 
 
@@ -2503,7 +2584,7 @@ CONTAINS
             CALL MeshConstructElement(u%CoupledKinematics(iTurb), ELEMENT_POINT, ErrStat2, ErrMsg2, J)
 
             ! lastly, do this to set the attached line endpoint positions:
-            rRefDub = rRef(1:3)
+            rRefDub = m%PointList(m%CpldPointIs(l,iTurb))%r   ! the initial position, including the initial platform offsets
             CALL Point_SetKinematics(m%PointList(m%CpldPointIs(l,iTurb)), rRefDub, m%zeros6(1:3), m%zeros6(1:3), 0.0_DbKi, m)
          END DO 
 
@@ -2930,9 +3011,6 @@ CONTAINS
          END DO
 
       end if ! InputFileDat%TMaxIC > 0
-      
-
-      p%dtCoupling = DTcoupling  ! store coupling time step for use in updatestates
 
       other%dummy = 0
       xd%dummy    = 0
@@ -2943,6 +3021,12 @@ CONTAINS
          ErrMsg2 = "Linearization cannot be used with the VIV or Viscoelastic model in MoorDyn"
          CALL CheckError( ErrStat2, ErrMsg2 )
       endif
+      if (InitInp%Linearize .and. (p%nFails > 0)) then
+         ErrStat2 = ErrID_Fatal
+         ErrMsg2 = "Linearization cannot be used with line failures in MoorDyn"
+         CALL CheckError( ErrStat2, ErrMsg2 )
+      endif
+      IF (ErrStat >= AbortErrLev) RETURN
 
       !--------------------------------------------------
       ! initialize line visualization meshes if needed
@@ -3390,7 +3474,7 @@ CONTAINS
       INTEGER(IntKi)                  , INTENT(IN   ) :: n
       TYPE(MD_InputType)              , INTENT(INOUT) :: u(:)       ! INTENT(INOUT) ! had to change this to INOUT
       REAL(DbKi)                      , INTENT(IN   ) :: t_array(:)
-      TYPE(MD_ParameterType)          , INTENT(INOUT) :: p          ! INTENT(IN   )
+      TYPE(MD_ParameterType)          , INTENT(IN   ) :: p          ! INTENT(IN   )
       TYPE(MD_ContinuousStateType)    , INTENT(INOUT) :: x          ! INTENT(INOUT)
       TYPE(MD_DiscreteStateType)      , INTENT(INOUT) :: xd         ! INTENT(INOUT)
       TYPE(MD_ConstraintStateType)    , INTENT(INOUT) :: z          ! INTENT(INOUT)
@@ -3412,8 +3496,10 @@ CONTAINS
       INTEGER(IntKi)                                  :: NdtM        ! number of time steps to integrate through with RK2
       INTEGER(IntKi)                                  :: I
       INTEGER(IntKi)                                  :: J
-      INTEGER(IntKi)                                  :: l, li, lii, il            ! index
-      INTEGER(IntKi)                                  :: tension      ! tension at line attachment to failure point
+      INTEGER(IntKi)                                  :: l, il                     ! index
+      REAL(DbKi)                                      :: tension      ! tension at line attachment to failure point
+      LOGICAL                                         :: failNow      ! whether a line failure occurs in this call
+      REAL(DbKi)                                      :: endState(6)  ! velocity and position of the attachment the lines are detached from (in the order of a point's states)
 
       nTime = size(u) ! the number of times of input data provided? <<<<<<< not used
 
@@ -3494,174 +3580,77 @@ CONTAINS
 
       ! do we want to check failures here (at the coupling step level? Or at the dtM level?) TODO: move this to the dtM level
       ! --------------- check for line failures (detachments!) ----------------
+      ! NOTE: a failure is recorded in the other states, and the line attachments in m follow from them
+      !       (MD_UpdateFailures). A failure is therefore undone if MoorDyn is returned to the states of
+      !       an earlier time, for example when the glue code repeats a time step.
       DO l= 1,p%nFails 
 
-         if (m%FailList(l)%failStatus == 0) then
+         if (m%FailList(l)%failStatus /= 0) cycle   ! this failure has already occurred or is invalid
 
-            if ((t >= m%FailList(l)%failTime) .AND. (m%FailList(l)%failTime .NE. 0.0)) then  
-               
-               ! step 1: check for time-triggered failures
-               
-               CALL WrScr("Failure number "//trim(Num2LStr(l))//" triggered by t = "//trim(Num2LStr(t)))
-               if (p%writeLog > 0) then
-                  write(p%UnLog,'(A)') "Failure number "//trim(Num2LStr(l))//" triggered by t = "//trim(Num2LStr(t))
-               end if
+         failNow = .false.
 
-               m%FailList(l)%failStatus = 1; ! set status to failed so it's not checked again
-               CALL DetachLines(m%FailList(l)%attachID, m%FailList(l)%isRod, m%FailList(l)%lineIDs, m%FailList(l)%lineTops, m%FailList(l)%nLinesToDetach, t)
-               
-            elseif (m%FailList(l)%failTen .NE. 0.0) then
+         if ((t >= m%FailList(l)%failTime) .AND. (m%FailList(l)%failTime .NE. 0.0)) then
 
-               ! step 2: check for tension-triggered failures (this will require specifying max tension things)
+            ! step 1: check for time-triggered failures
 
-               DO il = 1,m%FailList(l)%nLinesToDetach ! for each line in the failure, check the tension at the attachment
+            CALL WrScr("Failure number "//trim(Num2LStr(l))//" triggered by t = "//trim(Num2LStr(t)))
+            if (p%writeLog > 0) then
+               write(p%UnLog,'(A)') "Failure number "//trim(Num2LStr(l))//" triggered by t = "//trim(Num2LStr(t))
+            end if
 
-                  ! check line ID is right
-                  if (m%FailList(l)%lineIDs(il) .NE. m%LineList(m%FailList(l)%lineIDs(il))%IdNum) then
-                     CALL CheckError(ErrID_Fatal, " Line ID's dont match for failure "//trim(num2lstr(m%FailList(l)%IdNum)))
-                  endif
+            failNow = .true.
 
-                  ! if fairlead else anchor
-                  if (m%FailList(l)%lineTops(il) == 1) then
-                     tension = Line_GetNodeTen(m%LineList(m%FailList(l)%lineIDs(il)), m%LineList(m%FailList(l)%lineIDs(il))%N)
-                  else
-                     tension = Line_GetNodeTen(m%LineList(m%FailList(l)%lineIDs(il)), 0)
-                  endif
-                  
-                  if (tension >= m%FailList(l)%failTen) then
-                     CALL WrScr("Failure number "//trim(Num2LStr(l))//" triggered by line "//trim(num2lstr(m%FailList(l)%lineIDs(il)))//" tension = "//trim(Num2LStr(tension))//" at time = "//trim(Num2LStr(t)))
-                     if (p%writeLog > 0) then
-                        write(p%UnLog,'(A)') "Failure number "//trim(Num2LStr(l))//" triggered by line "//trim(num2lstr(m%FailList(l)%lineIDs(il)))//" tension = "//trim(Num2LStr(tension))//" at time = "//trim(Num2LStr(t))
-                     end if
+         elseif (m%FailList(l)%failTen .NE. 0.0) then
 
-                     m%FailList(l)%failStatus = 1; ! set status to failed so it's not checked again
-                     CALL DetachLines(m%FailList(l)%attachID, m%FailList(l)%isRod, m%FailList(l)%lineIDs, m%FailList(l)%lineTops, m%FailList(l)%nLinesToDetach, t)
-                     exit ! dont need to check the other lines becasue failure already detected
+            ! step 2: check for tension-triggered failures (this will require specifying max tension things)
 
-                  endif
+            DO il = 1,m%FailList(l)%nLinesToDetach ! for each line in the failure, check the tension at the attachment
 
-               ENDDO ! il = 1,m%FailList(l)%nLinesToDetach
-               
-            endif ! end checking time and tension thresholds non-zero
+               ! check line ID is right
+               if (m%FailList(l)%lineIDs(il) .NE. m%LineList(m%FailList(l)%lineIDs(il))%IdNum) then
+                  CALL CheckError(ErrID_Fatal, " Line ID's dont match for failure "//trim(num2lstr(m%FailList(l)%IdNum)))
+               endif
 
-            if (m%FailList(l)%failStatus == 1) then
+               ! if fairlead else anchor
 
-               ! if a failure is triggered, remove all lines from that failure from all other failures
-               DO li = 1, p%nFails
-                  if (m%FailList(li)%IdNum .NE. m%FailList(l)%IdNum) then ! if not this failure
-                     if ((m%FailList(l)%attachID == m%FailList(li)%attachID) .AND. (m%FailList(l)%isRod == m%FailList(li)%isRod)) then ! if failures are for the same point
+               if (m%FailList(l)%lineTops(il) == 1) then
+                  tension = Line_GetNodeTen(m%LineList(m%FailList(l)%lineIDs(il)), m%LineList(m%FailList(l)%lineIDs(il))%N)
+               else
+                  tension = Line_GetNodeTen(m%LineList(m%FailList(l)%lineIDs(il)), 0)
+               endif
 
-                        DO il = 1, m%FailList(l)%nLinesToDetach ! loop through lines of this failure
-                           DO lii = 1, m%FailList(li)%nLinesToDetach ! loop through lines of the other failure
+               if (tension >= m%FailList(l)%failTen) then
+                  CALL WrScr("Failure number "//trim(Num2LStr(l))//" triggered by line "//trim(num2lstr(m%FailList(l)%lineIDs(il)))//" tension = "//trim(Num2LStr(tension))//" at time = "//trim(Num2LStr(t)))
+                  if (p%writeLog > 0) then
+                     write(p%UnLog,'(A)') "Failure number "//trim(Num2LStr(l))//" triggered by line "//trim(num2lstr(m%FailList(l)%lineIDs(il)))//" tension = "//trim(Num2LStr(tension))//" at time = "//trim(Num2LStr(t))
+                  end if
 
-                              if (m%FailList(l)%lineIDs(il) == m%FailList(li)%lineIDs(lii)) then ! if this failure's line IDs are found in any of the other failure's line IDs
+                  failNow = .true.
+                  exit ! dont need to check the other lines becasue failure already detected
+               endif
 
-                                 m%FailList(li)%nLinesToDetach = m%FailList(li)%nLinesToDetach - 1 ! reduce the size of nLinesToDetach of the other failure 
-                                 m%FailList(li)%lineIDs(lii) = m%FailList(li)%lineIDs(lii+1) ! move subsequent line ID's forward one spot in the list to eliminate this line ID
-                                 CALL CheckError(ErrID_Warn, " Line "//trim(num2lstr(m%FailList(l)%lineIDs(il)))//" removed from Failure "//trim(num2lstr(li))//" becasue it already failed by Failure "//trim(num2lstr(l)))
-                              
-                              endif
+            ENDDO ! il = 1,m%FailList(l)%nLinesToDetach
 
-                           ENDDO
-                        ENDDO
+         endif
 
-                        if (m%FailList(li)%nLinesToDetach == 0) then
-                           ! invalid failure
-                           m%FailList(li)%failStatus = 2
-                           CALL CheckError (ErrID_Warn, " Failure "//trim(num2lstr(li))//" is a duplicate of Failure "//trim(num2lstr(l))//" and will be ignored.")
-                        endif
+         if (failNow) then
 
-                     endif
-                  endif
-               ENDDO !li = 1, p%nFails
-            endif ! m%FailList(l)%failStatus == 1
+            ! record the failure in the states and move the line ends to the point created for them
+            other%FailStatus(l) = 1
+            CALL MD_DetachLines(m%FailList(l), m, .true., endState, ErrStat2, ErrMsg2)
+            CALL CheckError(ErrStat2, ErrMsg2)
+            IF (ErrStat >= AbortErrLev) RETURN
 
-         endif    ! m%FailList(l)%failStatus == 0
+            ! start that point with the kinematics of the old attachment (this also sets the positions of the attached line ends)
+            x%states(m%FailList(l)%pointStateIs1 : m%FailList(l)%pointStateIs1+5) = endState
+            CALL Point_SetState(m%PointList(m%FailList(l)%pointID), endState, t, m)
+
+         endif
 
       ENDDO ! l= 0,nFails
 
    CONTAINS
 
-      SUBROUTINE DetachLines (attachID, isRod, lineIDs, lineTops, nLinesToDetach, time)
-         INTEGER(IntKi), INTENT(IN) :: attachID
-         INTEGER(IntKi), INTENT(IN) :: isRod
-         INTEGER(IntKi), INTENT(IN   ) :: lineIDs(:)
-         INTEGER(IntKi), INTENT(  OUT) :: lineTops(:)
-         INTEGER(IntKi), INTENT(IN) :: nLinesToDetach
-         REAL(DbKi), INTENT(IN   ) :: time
-         INTEGER(IntKi) :: k        ! index
-         REAL(DbKi) :: dummyPointState(6) = 0.0_DbKi  ! dummy state array to hold kinematics of old attachment point (format in terms of part of point state vector: r[J]  = X[3 + J]; rd[J] = X[J]; )
-         integer(IntKi)       :: ErrStat3
-         character(ErrMsgLen) :: ErrMsg3
-
-         ! add point to list of free ones and add states for it
-         p%nPoints = p%nPoints + 1  ! add 1 to the number of points (this is now the number of the new point)
-         p%nFreePoints=p%nFreePoints+1          
-         m%FreePointIs(p%nFreePoints) = p%nPoints 
-         m%PointStateIs1(p%nFreePoints) = m%Nx+1 ! assign start index of this point's states
-         m%PointStateIsN(p%nFreePoints) = m%Nx+6  
-         m%Nx = m%Nx + 6                             ! add 6 state variables for each point
-      
-         ! note: for the DetachLines subroutine, p%nPoints == m%FreePointIs(p%nFreePoints) and can be used interchangeably for indexing. p%nPoints is used to make things easier to read
-
-         ! check to make sure we haven't gone beyond the extra size allotted to the state arrays or the points list <<<< really should throw an error here
-         if (p%nPoints > p%nPointsExtra) then
-            CALL CheckError(ErrID_Fatal, " DetachLines: p%nPoints > p%nPointsExtra")
-         endif
-         if (m%Nx > m%Nxtra) then
-            CALL CheckError(ErrID_Fatal, " DetachLines: nX > m%Nx")
-         endif
-         
-         ! create new massless point for detached end(s) of line(s)
-         m%PointList(p%nPoints)%IdNum = p%nPoints
-         m%PointList(p%nPoints)%r = 0.0_DbKi ! will be set by Point_SetState
-         m%PointList(p%nPoints)%rd = 0.0_DbKi ! will be set by Point_SetState
-         m%PointList(p%nPoints)%pointM = 0.0_DbKi
-         m%PointList(p%nPoints)%pointV = 0.0_DbKi
-         m%PointList(p%nPoints)%pointCa = 0.0_DbKi
-         m%PointList(p%nPoints)%pointCda = 0.0_DbKi
-         m%PointList(p%nPoints)%typeNum = 0_IntKi ! free point
-         ! not used
-         m%PointList(p%nPoints)%pointFX = 0.0_DbKi 
-         m%PointList(p%nPoints)%pointFY = 0.0_DbKi
-         m%PointList(p%nPoints)%pointFZ = 0.0_DbKi
-         CALL Point_Initialize(m%PointList(p%nPoints), x%states(m%PointStateIs1(p%nFreePoints) : m%pointStateIsN(p%nFreePoints)), m)
-
-         ! detach lines from old Rod or Point, and get kinematics of the old attachment point
-
-         DO k=1,nLinesToDetach
-
-            if (isRod==1) then ! end A
-               CALL Rod_RemoveLine(m%RodList(attachID), lineIDs(k), lineTops(k), 0, dummyPointState(4:6), dummyPointState(1:3))
-            elseif (isRod==2) then ! end B
-               CALL Rod_RemoveLine(m%RodList(attachID), lineIDs(k), lineTops(k), 1, dummyPointState(4:6), dummyPointState(1:3))
-            elseif (isRod==0) then
-               CALL Point_RemoveLine(m%PointList(attachID), lineIDs(k), lineTops(k), dummyPointState(4:6), dummyPointState(1:3))
-            else
-               CALL CheckError(ErrID_Fatal, " DetachLines: Failure doesn't have a valid isRod value of 0, 1, or 2.")
-            endif
-            
-         ENDDO
-         
-         ! attach lines to new point
-         DO k=1,nLinesToDetach ! for each relevant line 
-            CALL Point_AddLine(m%PointList(p%nPoints), lineIDs(k), lineTops(k), ErrStat3, ErrMsg3)
-            call CheckError(ErrStat3, ErrMsg3)
-            if (ErrStat >= AbortErrLev) return
-         ENDDO
-         
-         ! update point kinematics to match old line attachment point kinematics and set positions of attached line ends
-         CALL Point_SetState(m%PointList(p%nPoints),dummyPointState, time, m)
-         
-         ! now make the state vector up to date!
-         DO k=1,6 
-            x%states(m%PointStateIs1(p%nFreePoints)+(k-1)) = dummyPointState(k)
-         ENDDO
-
-         IF (wordy > 0) print *, "Set up new Point ", p%nPoints, " of type ",  m%PointList(p%nPoints)%typeNum
-
-      END SUBROUTINE DetachLines
-      
       SUBROUTINE CheckError(ErrId, Msg)
         ! This subroutine sets the error message and level and cleans up if the error is >= AbortErrLev
 
@@ -3691,6 +3680,168 @@ CONTAINS
       END SUBROUTINE CheckError
 
    END SUBROUTINE MD_UpdateStates
+
+   !----------------------------------------------------------------------------------------======
+   !> Makes the line attachments in the misc vars consistent with the line-failure states.
+   !!
+   !! A line failure moves the ends of its lines from their attachment (a Point or a Rod end) to a
+   !! free Point that was created for this purpose at initialization. Which failures have occurred is
+   !! held in the other states (FailStatus). The attachment lists in m are data derived from those
+   !! states and are brought up to date here, so that they follow the states when MoorDyn is returned
+   !! to an earlier time (the glue code repeating a time step) or is given the states of another time.
+   SUBROUTINE MD_UpdateFailures(p, other, m, ErrStat, ErrMsg)
+
+      TYPE(MD_ParameterType)          , INTENT(IN   ) :: p          ! parameters
+      TYPE(MD_OtherStateType)         , INTENT(IN   ) :: other      ! other states, with the status of each line failure
+      TYPE(MD_MiscVarType)            , INTENT(INOUT) :: m          ! misc vars, with the line attachments
+      INTEGER(IntKi)                  , INTENT(  OUT) :: ErrStat    ! Error status of the operation
+      CHARACTER(*)                    , INTENT(  OUT) :: ErrMsg     ! Error message if ErrStat /= ErrID_None
+
+      INTEGER(IntKi)                                  :: l          ! index of the failure
+      REAL(DbKi)                                      :: endState(6) ! kinematics of the old attachment (not used here: the states already hold those of the point)
+      INTEGER(IntKi)                                  :: ErrStat2
+      CHARACTER(ErrMsgLen)                            :: ErrMsg2
+
+      ErrStat = ErrID_None
+      ErrMsg  = ""
+
+      DO l = 1,p%nFails
+
+         if (m%FailList(l)%failStatus == 2) cycle                    ! invalid failure
+         if (m%FailList(l)%failStatus == other%FailStatus(l)) cycle  ! the attachments are up to date
+
+         if (other%FailStatus(l) == 0) then
+            CALL WrScr("Failure number "//trim(Num2LStr(l))//" undone: MoorDyn was returned to states from before the failure.")
+         end if
+
+         CALL MD_DetachLines(m%FailList(l), m, other%FailStatus(l) == 1, endState, ErrStat2, ErrMsg2)
+         CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_UpdateFailures')
+         IF (ErrStat >= AbortErrLev) RETURN
+
+      END DO
+
+   END SUBROUTINE MD_UpdateFailures
+
+
+   !----------------------------------------------------------------------------------------======
+   !> Moves the line ends of a line failure from their attachment to the free Point of that failure
+   !! (detach = true) or back to their attachment (detach = false). Only the attachment lists in the
+   !! misc vars are changed; the states are not touched.
+   SUBROUTINE MD_DetachLines(Fail, m, detach, endState, ErrStat, ErrMsg)
+
+      TYPE(MD_Fail)                   , INTENT(INOUT) :: Fail        ! the line failure
+      TYPE(MD_MiscVarType)            , INTENT(INOUT) :: m           ! misc vars, with the line attachments
+      LOGICAL                         , INTENT(IN   ) :: detach      ! true: detach the lines; false: put them back
+      REAL(DbKi)                      , INTENT(  OUT) :: endState(6) ! when detaching: velocity (1:3) and position (4:6) of the old attachment, in the order of a point's states
+      INTEGER(IntKi)                  , INTENT(  OUT) :: ErrStat     ! Error status of the operation
+      CHARACTER(*)                    , INTENT(  OUT) :: ErrMsg      ! Error message if ErrStat /= ErrID_None
+
+      INTEGER(IntKi)                                  :: k           ! index of the line in the failure
+      INTEGER(IntKi)                                  :: top         ! which end of the line was attached
+      REAL(DbKi)                                      :: tLine       ! time held by a line
+      INTEGER(IntKi)                                  :: ErrStat2
+      CHARACTER(ErrMsgLen)                            :: ErrMsg2
+
+      ErrStat  = ErrID_None
+      ErrMsg   = ""
+      endState = 0.0_DbKi
+
+      if ((Fail%isRod < 0) .or. (Fail%isRod > 2) .or. (Fail%pointID < 1)) then
+         CALL SetErrStat(ErrID_Fatal, "Failure "//trim(Num2LStr(Fail%IdNum))//" is not valid.", ErrStat, ErrMsg, 'MD_DetachLines')
+         RETURN
+      end if
+
+      if (detach) then
+
+         ! detach the lines from the Rod or Point, and get the kinematics of that attachment
+         DO k = 1,Fail%nLinesToDetach
+            if (Fail%isRod == 1) then       ! Rod end A
+               CALL Rod_RemoveLine(m%RodList(Fail%attachID), Fail%lineIDs(k), top, 0, endState(4:6), endState(1:3))
+            elseif (Fail%isRod == 2) then   ! Rod end B
+               CALL Rod_RemoveLine(m%RodList(Fail%attachID), Fail%lineIDs(k), top, 1, endState(4:6), endState(1:3))
+            else                            ! Point
+               CALL Point_RemoveLine(m%PointList(Fail%attachID), Fail%lineIDs(k), top, endState(4:6), endState(1:3))
+            endif
+         ENDDO
+
+         ! attach the lines to the free Point of this failure
+         DO k = 1,Fail%nLinesToDetach
+            CALL Point_AddLine(m%PointList(Fail%pointID), Fail%lineIDs(k), Fail%lineTops(k), ErrStat2, ErrMsg2)
+            CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_DetachLines')
+            IF (ErrStat >= AbortErrLev) RETURN
+         ENDDO
+
+         Fail%failStatus = 1
+
+      else
+
+         ! take the lines off the free Point of this failure
+         DO k = 1,Fail%nLinesToDetach
+            CALL Point_RemoveLine(m%PointList(Fail%pointID), Fail%lineIDs(k), top, endState(4:6), endState(1:3))
+         ENDDO
+         endState = 0.0_DbKi
+
+         ! Put them back on the Rod or Point, in their original place in its list, and give the line ends the
+         ! kinematics of that attachment again (an attachment that does not move sets them only at initialization).
+         ! The time held by the line is left as it is.
+         DO k = 1,Fail%nLinesToDetach
+            ASSOCIATE (Line => m%LineList(Fail%lineIDs(k)))
+            tLine = Line%time
+            if (Fail%isRod == 1) then       ! Rod end A
+               ASSOCIATE (Rod => m%RodList(Fail%attachID))
+               CALL Rod_AddLine(Rod, Fail%lineIDs(k), Fail%lineTops(k), 0, ErrStat2, ErrMsg2)
+               CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_DetachLines')
+               IF (ErrStat >= AbortErrLev) RETURN
+               CALL SortLastAttached(Rod%AttachedA, Rod%TopA, Rod%nAttachedA)
+               CALL Line_SetEndKinematics(Line, Rod%r(:,0), Rod%rd(:,0), tLine, Fail%lineTops(k))
+               CALL Line_SetEndOrientation(Line, Rod%q, Fail%lineTops(k), 0)
+               END ASSOCIATE
+            elseif (Fail%isRod == 2) then   ! Rod end B
+               ASSOCIATE (Rod => m%RodList(Fail%attachID))
+               CALL Rod_AddLine(Rod, Fail%lineIDs(k), Fail%lineTops(k), 1, ErrStat2, ErrMsg2)
+               CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_DetachLines')
+               IF (ErrStat >= AbortErrLev) RETURN
+               CALL SortLastAttached(Rod%AttachedB, Rod%TopB, Rod%nAttachedB)
+               CALL Line_SetEndKinematics(Line, Rod%r(:,Rod%N), Rod%rd(:,Rod%N), tLine, Fail%lineTops(k))
+               CALL Line_SetEndOrientation(Line, Rod%q, Fail%lineTops(k), 1)
+               END ASSOCIATE
+            else                            ! Point
+               ASSOCIATE (Point => m%PointList(Fail%attachID))
+               CALL Point_AddLine(Point, Fail%lineIDs(k), Fail%lineTops(k), ErrStat2, ErrMsg2)
+               CALL SetErrStat(ErrStat2, ErrMsg2, ErrStat, ErrMsg, 'MD_DetachLines')
+               IF (ErrStat >= AbortErrLev) RETURN
+               CALL SortLastAttached(Point%Attached, Point%Top, Point%nAttached)
+               CALL Line_SetEndKinematics(Line, Point%r, Point%rd, tLine, Fail%lineTops(k))
+               END ASSOCIATE
+            endif
+            END ASSOCIATE
+         ENDDO
+
+         Fail%failStatus = 0
+
+      end if
+
+   CONTAINS
+
+      !> Moves the last entry of an attachment list forward to keep the list ordered by line number
+      !! (and then by line end), which is the order in which lines are attached at initialization.
+      SUBROUTINE SortLastAttached(Attached, Top, nAttached)
+         INTEGER(IntKi), INTENT(INOUT) :: Attached(:)   ! lines attached
+         INTEGER(IntKi), INTENT(INOUT) :: Top(:)        ! which end of each line is attached
+         INTEGER(IntKi), INTENT(IN   ) :: nAttached     ! number of lines attached
+         INTEGER(IntKi)                :: i, iTmp
+
+         i = nAttached
+         DO WHILE (i > 1)
+            if (Attached(i-1) < Attached(i)) exit
+            if ((Attached(i-1) == Attached(i)) .and. (Top(i-1) <= Top(i))) exit
+            iTmp = Attached(i-1);  Attached(i-1) = Attached(i);  Attached(i) = iTmp
+            iTmp = Top(i-1);       Top(i-1)      = Top(i);       Top(i)      = iTmp
+            i = i - 1
+         END DO
+      END SUBROUTINE SortLastAttached
+
+   END SUBROUTINE MD_DetachLines
    !----------------------------------------------------------------------------------------
 
 
@@ -3943,6 +4094,12 @@ CONTAINS
       ErrStat = ErrID_None
       ErrMsg = ""
 
+      ! make the line attachments in m consistent with the line-failure states in other
+      IF (p%nFails > 0) THEN
+         CALL MD_UpdateFailures(p, other, m, ErrStat2, ErrMsg2)
+         CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)
+         IF ( ErrStat >= AbortErrLev ) RETURN
+      END IF
       ! allocate dxdt if not already allocated (e.g. if called for linearization)
       IF (.NOT. ALLOCATED(dxdt%states) ) THEN
          CALL AllocAry( dxdt%states,  SIZE(x%states),  'dxdt%states',  ErrStat2, ErrMsg2 )
@@ -3981,7 +4138,7 @@ CONTAINS
          DO l = 1,p%nCpldBodies(iTurb)
             J = J + 1
             r6_in(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            r6_in(4:6) = EulerExtract( u%CoupledKinematics(iTurb)%Orientation(:,:,J) )   ! No Transpose becasue these are extrinsic
+            r6_in(4:6) = EulerExtractZYX( u%CoupledKinematics(iTurb)%Orientation(:,:,J) )   ! roll, pitch and yaw of the body (yaw-pitch-roll sequence), from the DCM on the mesh
             v6_in(1:3) = u%CoupledKinematics(iTurb)%TranslationVel(:,J)
             v6_in(4:6) = u%CoupledKinematics(iTurb)%RotationVel(:,J)
             a6_in(1:3) = u%CoupledKinematics(iTurb)%TranslationAcc(:,J)
@@ -3995,7 +4152,7 @@ CONTAINS
             J = J + 1
 
             r6_in(1:3) = u%CoupledKinematics(iTurb)%Position(:,J) + u%CoupledKinematics(iTurb)%TranslationDisp(:,J) + p%TurbineRefPos(:,iTurb)
-            r6_in(4:6) = MATMUL( u%CoupledKinematics(iTurb)%Orientation(:,:,J) , (/0.0, 0.0, 1.0/) ) ! <<<< CHECK ! adjustment because rod's rotational entries are a unit vector, q
+            r6_in(4:6) = u%CoupledKinematics(iTurb)%Orientation(3,:,J)   ! rod's rotational entries are a unit vector, q: the rod axis is the third row of the DCM (global to local) on the mesh
             v6_in(1:3) = u%CoupledKinematics(iTurb)%TranslationVel(:,J)
             v6_in(4:6) = u%CoupledKinematics(iTurb)%RotationVel(:,J)
             a6_in(1:3) = u%CoupledKinematics(iTurb)%TranslationAcc(:,J)
@@ -4130,6 +4287,12 @@ CONTAINS
          CALL Line_SetState(m%LineList(l), x%states(m%LineStateIs1(l):m%LineStateIsN(l)), t, m)
       END DO
 
+      ! A zero-length Rod gets its orientation from the end segments of its lines. Set it again now that all line
+      ! nodes have the kinematics of this call (the nodes of an end segment may be set after the Rod).
+      DO l = 1,p%nRods
+         if (m%RodList(l)%N == 0)  CALL Rod_SetDependentKin(m%RodList(l), t, m, .FALSE.)
+      END DO
+
       ! calculate dynamics of free objects (will also calculate forces (doRHS()) from any child/dependent objects)...
          
       ! calculate line dynamics (and calculate line forces and masses attributed to points)
@@ -4143,6 +4306,13 @@ CONTAINS
       ! calculate point dynamics (including contributions from attached lines
       ! as well as hydrodynamic forces etc. on point object itself if applicable)
       DO l = 1,p%nFreePoints
+         ! a point that takes the line ends of a line failure is held in place until that failure occurs
+         if (m%PointList(m%FreePointIs(l))%failID > 0) then
+            if (m%FailList(m%PointList(m%FreePointIs(l))%failID)%failStatus /= 1) then
+               dxdt%states(m%PointStateIs1(l):m%PointStateIsN(l)) = 0.0_DbKi
+               cycle
+            end if
+         end if
          CALL Point_GetStateDeriv(m%PointList(m%FreePointIs(l)), dxdt%states(m%PointStateIs1(l):m%PointStateIsN(l)), m, p)
       END DO
       

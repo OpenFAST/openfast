@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2024  National Renewable Energy Laboratory
+! Copyright (C) 2024-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of AeroDisk
 !
@@ -888,8 +889,8 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    ! return if we are not providing outputs
    if (.not. CalcWriteOutput) return
 
-   ! rotation matrix
-!FIXME: make sure this is actually correct and not the transpose of what we want
+   ! Rotation matrix: columns are the local (skew-aligned) x, y, z axes in global coordinates.
+   ! matmul(Rxyz, v_local) gives the global vector; matmul(v_global, Rxyz) gives the local components.
    Rxyz(1:3,1) = real(m%x_hat, ReKi)
    Rxyz(1:3,2) = real(m%y_hat, ReKi)
    Rxyz(1:3,3) = real(m%z_hat, ReKi)
@@ -901,9 +902,12 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    m%AllOuts( ADTSR     ) = real(m%lambda, ReKi)      ! TSR -- tip speed ratio   (-)
    m%AllOuts( ADVRel    ) = real(m%VRel, ReKi)        ! magnitude of VRel vector (m/s)
    m%AllOuts( ADSkew    ) = real(m%Chi * 180.0_ReKi / Pi, ReKi)
+   m%AllOuts( ADYawErr  ) = y%YawErr * 180.0_ReKi / Pi  ! nacelle-yaw error, same as passed to FAST.Farm (deg)
 
-   ! Wind in local frame, inertial frame
-   Tmp3 = matmul(Rxyz(1:3,1:3), m%DiskAvgVel)
+   ! Wind in local frame, inertial frame.  DiskAvgVel is inertial, so this is a
+   ! projection onto the disk axes: Rxyz holds them as columns, so v is the left
+   ! operand.  With z_hat perpendicular to VRel by construction, ADVWindz is zero.
+   Tmp3 = matmul(m%DiskAvgVel, Rxyz(1:3,1:3))
    m%AllOuts( ADVWindx  ) = Tmp3(1)
    m%AllOuts( ADVWindy  ) = Tmp3(2)
    m%AllOuts( ADVWindz  ) = Tmp3(3)
@@ -911,8 +915,8 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    m%AllOuts( ADVWindyi ) = m%DiskAvgVel(2)
    m%AllOuts( ADVWindzi ) = m%DiskAvgVel(3)
 
-   ! Rotor velocity in local frame, inertial frame
-   Tmp3 = matmul(Rxyz(1:3,1:3), u%HubMotion%TranslationVel(1:3,1))
+   ! Rotor velocity in local frame, inertial frame.  Projection, as for the wind.
+   Tmp3 = matmul(u%HubMotion%TranslationVel(1:3,1), Rxyz(1:3,1:3))
    m%AllOuts( ADSTVx    ) = Tmp3(1)
    m%AllOuts( ADSTVy    ) = Tmp3(2)
    m%AllOuts( ADSTVz    ) = Tmp3(3)
@@ -939,13 +943,14 @@ subroutine Calc_WriteOutput( u, p, y, m, ErrStat, ErrMsg, CalcWriteOutput )
    m%AllOuts( ADMx      ) = real(m%Moment(1),ReKi)
    m%AllOuts( ADMy      ) = real(m%Moment(2),ReKi)
    m%AllOuts( ADMz      ) = real(m%Moment(3),ReKi)
-   !Tmp3 = m%Force( 1)*m%x_hat + m%Force( 2)*m%y_hat + m%Force( 3)*m%z_hat
-   Tmp3 = matmul(real(m%Force(1:3),ReKi), Rxyz(1:3,1:3))
+   ! Force is held in disk components, so this rebuilds the inertial vector
+   ! m%Force(1)*x_hat + m%Force(2)*y_hat + m%Force(3)*z_hat; Rxyz is the left operand.
+   Tmp3 = matmul(Rxyz(1:3,1:3), real(m%Force(1:3),ReKi))
    m%AllOuts( ADFxi     ) = Tmp3(1)
    m%AllOuts( ADFyi     ) = Tmp3(2)
    m%AllOuts( ADFzi     ) = Tmp3(3)
-   !Tmp3 = m%Moment(1)*m%x_hat + m%Moment(2)*m%y_hat + m%Moment(3)*m%z_hat
-   Tmp3 = matmul(real(m%Force(1:3),ReKi), Rxyz(1:3,1:3))
+   ! Likewise for the moment, from the moment components.
+   Tmp3 = matmul(Rxyz(1:3,1:3), real(m%Moment(1:3),ReKi))
    m%AllOuts( ADMxi     ) = Tmp3(1)
    m%AllOuts( ADMyi     ) = Tmp3(2)
    m%AllOuts( ADMzi     ) = Tmp3(3)

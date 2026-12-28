@@ -271,7 +271,7 @@ CONTAINS
       v_out = MATMUL( H, v_in(4:6)) + v_in(1:3)  
       
       ! absolute accelerations
-      a_out = MATMUL( H, a_in(4:6)) + a_in(1:3)   ! << should add second order terms!
+      a_out = MATMUL( H, a_in(4:6)) + a_in(1:3) + CROSS_PRODUCT( v_in(4:6), CROSS_PRODUCT(v_in(4:6), rRel) )   ! includes the centripetal acceleration
         
 
    END SUBROUTINE TransformKinematicsA
@@ -439,7 +439,7 @@ CONTAINS
    
    
    
-   ! calculates rotation matrix R to rotate from global axes to a member's local axes
+   ! calculates rotation matrix R to rotate from a member's local axes to global axes (its third column is the member axis in the global frame)
    !-----------------------------------------------------------------------
    FUNCTION CalcOrientation(phi, beta, gamma) result(R)
       
@@ -944,7 +944,7 @@ CONTAINS
 
       ! local 
       CHARACTER(120)             :: RoutineName = 'getWaterKin'   
-   
+
       ErrStat = ErrID_None
       ErrMsg  = ""
 
@@ -1010,9 +1010,6 @@ CONTAINS
       ! SeaState wave kinematics
       case (3)
 
-         ! disable wavekin 3 during IC_gen, otherwise will never find steady state (because of waves)
-         if (m%IC_gen) return
-
          ! SeaState throws warning when queried location is out of bounds from the SeaState grid, so no need to handle here
 
          ! Pack all MD inputs to WaveGrid input data types (double to single)
@@ -1032,6 +1029,14 @@ CONTAINS
       case default
          call SetErrStat(ErrID_Fatal, "Invalid value of p%WaterKin", ErrStat, ErrMsg, RoutineName)
       end select
+
+      ! Apply ramp time
+      IF (t < p%waveKin_rampT) THEN 
+         U = U * t / p%waveKin_rampT
+         Ud = Ud * t / p%waveKin_rampT
+         zeta = zeta * t / p%waveKin_rampT
+         PDyn = PDyn * t / p%waveKin_rampT
+      END IF
 
    END SUBROUTINE getWaterKin
 

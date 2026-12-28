@@ -1,6 +1,7 @@
 !**********************************************************************************************************************************
 ! LICENSING
-! Copyright (C) 2022  National Renewable Energy Laboratory
+! Copyright (C) 2022-2025  National Renewable Energy Laboratory
+! Copyright (C) 2025-2026  National Laboratory of the Rockies
 !
 !    This file is part of the NWTC Subroutine Library.
 !
@@ -78,9 +79,19 @@ subroutine IfW_FlowField_GetVelAcc(FF, IStart, Time, PositionXYZ, VelocityUVW, A
 
    ! Determine if acceleration should be calculated and returned
    OutputAccel = allocated(AccelUVW)
-   if (OutputAccel .and. .not. FF%AccFieldValid) then
-      call SetErrStat(ErrID_Fatal, "Accel output requested, but accel field is not valid", &
-                      ErrStat, ErrMsg, RoutineName)
+   ! Cubic velocity interpolation also requires a valid acceleration field,
+   ! since its formula uses the derivative data even when acceleration output is not requested.
+   if ((OutputAccel .or. FF%VelInterpCubic) .and. .not. FF%AccFieldValid) then
+      if (OutputAccel .and. FF%VelInterpCubic) then
+         call SetErrStat(ErrID_Fatal, "Acceleration output and cubic velocity interpolation both require a valid acceleration field, but the acceleration field is not valid", &
+                         ErrStat, ErrMsg, RoutineName)
+      else if (OutputAccel) then
+         call SetErrStat(ErrID_Fatal, "Acceleration output requested, but the acceleration field is not valid", &
+                         ErrStat, ErrMsg, RoutineName)
+      else  ! FF%VelInterpCubic
+         call SetErrStat(ErrID_Fatal, "Cubic velocity interpolation requires a valid acceleration field, but the acceleration field is not valid", &
+                         ErrStat, ErrMsg, RoutineName)
+      end if
       return
    end if
 
@@ -224,8 +235,10 @@ subroutine IfW_FlowField_GetVelAcc(FF, IStart, Time, PositionXYZ, VelocityUVW, A
 
          ! Calculate grid cells for interpolation, returns velocity and acceleration
          ! components at corners of grid cell containing time and position. Also
-         ! returns interpolation values Xi.
-         call Grid3DField_GetCell(FF%Grid3D, Time, Position(:, i), OutputAccel, GridExceedAllow, &
+         ! returns interpolation values Xi. AccCell is required whenever cubic
+         ! velocity interpolation is used (its formula uses the derivative data),
+         ! not only when acceleration is explicitly requested as an output.
+         call Grid3DField_GetCell(FF%Grid3D, Time, Position(:, i), OutputAccel .or. FF%VelInterpCubic, GridExceedAllow, &
                                   VelCell, AccCell, Xi, Is3D, TmpErrStat, TmpErrMsg)
          if (TmpErrStat >= AbortErrLev) then
             call SetErrStat(TmpErrStat, TmpErrMsg, ErrStat, ErrMsg, RoutineName)
@@ -777,7 +790,7 @@ subroutine Grid3DField_GetCell(G3D, Time, Position, CalcAccel, AllowExtrap, &
    if (ErrStat >= AbortErrLev) return
 
    !----------------------------------------------------------------------------
-   ! Extract interpolation cells from grids based on poisiont
+   ! Extract interpolation cells from grids based on position
    !----------------------------------------------------------------------------
 
    ! If position is inside grid
@@ -1266,7 +1279,7 @@ contains
          ! so take modulus again to ensure that T_GRID is less than NSteps
          T_GRID = MODULO(T_GRID, real(G3D%NSteps, ReKi))
       end if
-      
+
       ! Calculate bounding grid indices
       IT_LO = floor(T_GRID, IntKi) + 1
       IT_HI = IT_LO + 1
@@ -1277,6 +1290,11 @@ contains
       ! Adjust indices and interpolant
       if (IT_LO >= 1 .and. IT_HI <= G3D%NSteps) then
          ! Point is within grid
+      else if (IT_LO == 0 .and. T_GRID >= -GridTol) then
+         ! Within tolerance of the first time step
+         IT_LO = 1
+         IT_HI = 1
+         DT = -1.0_ReKi
       else if (IT_LO == G3D%NSteps) then
          if (G3D%Periodic) then
             ! Time wraps back to beginning
@@ -1294,7 +1312,7 @@ contains
          ! Time exceeds array bounds
          call SetErrStat(ErrID_Fatal, ' Error: GF wind array was exhausted at '// &
                          TRIM(Num2LStr(TIME))//' seconds (trying to access data at '// &
-                         TRIM(Num2LStr(TimeShifted))//' seconds). IT_Lo='//TRIM(Num2LStr(IT_Lo))// &
+                         TRIM(Num2LStr(TimeShifted))//' seconds). IT_LO='//TRIM(Num2LStr(IT_Lo))// &
                          ', IT_HI='//TRIM(Num2LStr(IT_Hi)), &
                          ErrStat, ErrMsg, RoutineName)
       end if
@@ -1442,9 +1460,18 @@ subroutine IfW_Grid3DField_CalcAccel(G3D, ErrStat, ErrMsg)
    call SetErrStat(TmpErrStat, TmpErrMsg, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
 
-   ! If number of time grids is 1 or 2, set all accelerations to zero, return
-   if (G3D%NTGrids < 3) then
+   ! If number of time steps is 1 or 2, set all accelerations to zero, return
+   if (G3D%NSteps < 3) then
       G3D%Acc = 0.0_SiKi
+      ! Also allocate/zero tower acceleration so GetCellInTower has a valid array to reference
+      if (G3D%NTGrids > 0) then
+         call AllocAry(G3D%AccTower, size(G3D%VelTower, dim=1), &
+                       size(G3D%VelTower, dim=2), size(G3D%VelTower, dim=3), &
+                       'tower wind acceleration data.', TmpErrStat, TmpErrMsg)
+         call SetErrStat(TmpErrStat, TmpErrMsg, ErrStat, ErrMsg, RoutineName)
+         if (ErrStat >= AbortErrLev) return
+         G3D%AccTower = 0.0_SiKi
+      end if
       return
    end if
 
@@ -1477,16 +1504,14 @@ subroutine IfW_Grid3DField_CalcAccel(G3D, ErrStat, ErrMsg)
    call SetErrStat(TmpErrStat, TmpErrMsg, ErrStat, ErrMsg, RoutineName)
    if (ErrStat >= AbortErrLev) return
 
-   ! If number of time grids is 1 or 2, set all accelerations to zero
-   if (G3D%NTGrids < 3) then
-      G3D%Acc = 0.0_SiKi
-   else  ! Otherwise, calculate acceleration at each grid point
-      do iz = 1, G3D%NTGrids
-         do ic = 1, G3D%NComp
-            call CalcCubicSplineDeriv(G3D%NSteps, G3D%DTime, G3D%VelTower(ic, iz, :), G3D%AccTower(ic, iz, :))
-         end do
+   ! Calculate acceleration at each tower grid point. NSteps < 3 is already handled by the
+   ! early return above, and each tower height is interpolated independently in time, so no
+   ! minimum tower height count is required here.
+   do iz = 1, G3D%NTGrids
+      do ic = 1, G3D%NComp
+         call CalcCubicSplineDeriv(G3D%NSteps, G3D%DTime, G3D%VelTower(ic, iz, :), G3D%AccTower(ic, iz, :))
       end do
-   end if
+   end do
 
 contains
 
