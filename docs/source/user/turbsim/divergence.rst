@@ -206,8 +206,17 @@ Python and NumPy available, build ``turbsim`` and run the focused test.
 
 The test generates its own small wind fields in a temporary directory.
 
-Reference
----------
+References
+----------
 
-N. Dangi, J. Sodja and W. Yu (2025), "Divergence-Free Correction for
-Synthetic Wind Fields", *Wind Energy* 28(11), e70062.
+The implementation builds on the Helmholtz–Hodge approach described in
+the following work.
+
+* N. S. Dangi, J. Sodja and W. Yu (2025).
+  `Divergence-Free Correction for Synthetic Wind Fields
+  <https://doi.org/10.1002/we.70062>`_. *Wind Energy*.
+* N. S. Dangi (2026).
+  `Swift Wind field synthesis: Characterisation and modelling for
+  aeroservoelastic simulations of large wind turbines
+  <https://doi.org/10.4233/uuid:9c0ff8ee-d445-4398-9884-51df51b0b425>`_.
+  PhD dissertation, Delft University of Technology.
