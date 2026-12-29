@@ -95,6 +95,7 @@ def read_SeaState(fst_vt, ss_file):
     fst_vt['SeaState']['CurrNSDir']     = float_read(f.readline().split()[0])
     fst_vt['SeaState']['CurrDIV']       = float_read(f.readline().split()[0])
     fst_vt['SeaState']['CurrDIDir']     = float_read(f.readline().split()[0])
+    fst_vt['SeaState']['CurrFile']      = quoted_read(f.readline().split()[0])
 
     # MacCamy-Fuchs Diffraction Model
     f.readline()
@@ -202,7 +203,7 @@ def write_SeaState(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CrestXi'], 'CrestXi', '- X-position of the crest.   (m)     [unused when ConstWaveMod=0]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CrestYi'], 'CrestYi', '- Y-position of the crest.   (m)     [unused when ConstWaveMod=0]\n'))
     f.write('---------------------- CURRENT ------------------------------------------------- [unused with WaveMod=6]\n')
-    f.write('{:<22d} {:<11} {:}'.format(fst_vt['SeaState']['CurrMod'], 'CurrMod', '- Current profile model {0: none=no current, 1: standard, 2: user-defined from routine UserCurrent} (switch)\n'))
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['SeaState']['CurrMod'], 'CurrMod', '- Current profile model {0: none=no current, 1: standard, 2: user-defined from routine UserCurrent, 3: user-defined from ASCII profile file} (switch)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrSSV0'], 'CurrSSV0', '- Sub-surface current velocity at still water level  (m/s) [used only when CurrMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrSSDir'], 'CurrSSDir', '- Sub-surface current heading direction (degrees) or DEFAULT (string) [used only when CurrMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrNSRef'], 'CurrNSRef', '- Near-surface current reference depth            (meters) [used only when CurrMod=1]\n'))
@@ -210,6 +211,7 @@ def write_SeaState(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrNSDir'], 'CurrNSDir', '- Near-surface current heading direction         (degrees) [used only when CurrMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrDIV'], 'CurrDIV', '- Depth-independent current velocity                 (m/s) [used only when CurrMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['CurrDIDir'], 'CurrDIDir', '- Depth-independent current heading direction    (degrees) [used only when CurrMod=1]\n'))
+    f.write('{:<22} {:<11} {:}'.format('"'+fst_vt['SeaState']['CurrFile']+'"', 'CurrFile', '- User-defined current profile file (ASCII depth, x-velocity, y-velocity table) [used only when CurrMod=3]\n'))
     f.write('---------------------- MacCamy-Fuchs Diffraction Model -------------------------\n')
     f.write('{:<22} {:<11} {:}'.format(fst_vt['SeaState']['MCFD'],'MCFD', '- MacCamy-Fuchs member radius (ignored if radius <= 0) [must be 0 when WaveMod 0 or 6] \n'))
     f.write('---------------------- OUTPUT --------------------------------------------------\n')
