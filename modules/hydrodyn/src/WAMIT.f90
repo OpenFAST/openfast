@@ -417,16 +417,11 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
 
          ! Linear restoring from the hydrostatics problem:
-<<<<<<< HEAD
-=======
-
-      CALL GetNewUnit( UnWh, ErrStat2, ErrMsg2 )
-      CALL OpenFInpFile ( UnWh, TRIM(InitInp%WAMITFile)//'.hst', ErrStat2, ErrMsg2 ); IF (Failed()) RETURN  ! Open file.
->>>>>>> OpenFAST/main
       p%HdroSttc (:,:) = 0.0 ! Initialize to zero
 
       if (p%FKMod(1)==FKMod_none) then ! Currently requires all coupled bodies to have the same FKMod
 
+         CALL GetNewUnit( UnWh, ErrStat2, ErrMsg2 )
          CALL OpenFInpFile ( UnWh, TRIM(InitInp%WAMITFile)//'.hst', ErrStat2, ErrMsg2 ); IF (Failed()) RETURN  ! Open file.
 
          DO    ! Loop through all rows in the file
@@ -435,21 +430,11 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
             IF ( Sttus == 0 )  THEN                ! .TRUE. when data is read in successfully
 
-<<<<<<< HEAD
             ! In case NBodyMod = 1, we now have WAMIT matrices which are potentially larger than 6x6, so we need to determine how the SttcDim multiplier matrix (a 6x6)
             !   should be applied to the larger WAMIT matrix.
-=======
-            IF ( I < 1 .or. J < 1 .or. I > p%NDOF .or. J > p%NDOF ) THEN
-               CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.hst'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
-               CALL Cleanup()
-               RETURN
-            END IF
-            
-            IF ( p%HasAddDOF ) THEN
->>>>>>> OpenFAST/main
 
-               IF ( I > p%NDOF .or. J > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.hst'//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
+               IF ( I < 1 .or. J < 1 .or. I > p%NDOF .or. J > p%NDOF ) THEN
+                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.hst'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
@@ -476,21 +461,10 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          END DO ! End loop through all rows in the file
 
          CLOSE ( UnWh ) ! Close file.
+         UnWh = -1
 
-<<<<<<< HEAD
             ! need to transform p%HdroSttc when PtfmRefztRot is nonzero per plan
          call TransformWAMITMatrices( p, InitInp%PtfmRefztRot, p%HdroSttc )
-=======
-         END IF
-
-      END DO ! End loop through all rows in the file
-
-      CLOSE ( UnWh ) ! Close file.
-      UnWh = -1
-
-         ! need to transform p%HdroSttc when PtfmRefztRot is nonzero per plan
-      call TransformWAMITMatrices( p, InitInp%PtfmRefztRot, p%HdroSttc )
->>>>>>> OpenFAST/main
 
       end if
 
@@ -748,12 +722,8 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
          !   excitation force per unit wave amplitude vector from the diffraction
          !   problem:
 
-<<<<<<< HEAD
-      CALL OpenFInpFile ( UnW3, TRIM(InitInp%WAMITFile)//trim(dot3ext), ErrStat2, ErrMsg2   )  ! Open file.
-=======
       CALL GetNewUnit( UnW3, ErrStat2, ErrMsg2 )
-      CALL OpenFInpFile ( UnW3, TRIM(InitInp%WAMITFile)//'.3', ErrStat2, ErrMsg2   )  ! Open file.
->>>>>>> OpenFAST/main
+      CALL OpenFInpFile ( UnW3, TRIM(InitInp%WAMITFile)//trim(dot3ext), ErrStat2, ErrMsg2   )  ! Open file.
          CALL SetErrStat( ErrStat2, ErrMsg2, ErrStat, ErrMsg, RoutineName)      
          IF ( ErrStat >= AbortErrLev )  THEN
             CALL Cleanup()
@@ -780,7 +750,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
             IF ( LEN_TRIM(Line) == 0 ) CYCLE    ! Skip blank lines
             READ (Line,*,IOSTAT=Sttus)  TmpPer, TmpDir ! Read in only the period and direction from the WAMIT file
             IF ( Sttus /= 0 ) THEN
-               CALL SetErrStat( ErrID_Fatal, 'Error reading period and direction from WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3".', ErrStat, ErrMsg, RoutineName)
+               CALL SetErrStat( ErrID_Fatal, 'Error reading period and direction from WAMIT file "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'".', ErrStat, ErrMsg, RoutineName)
                CALL Cleanup()
                RETURN
             END IF
@@ -816,7 +786,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
 
 
       IF ( NInpWvDir == 0 )  THEN  ! No data lines were found
-         CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3" contains no data.', ErrStat, ErrMsg, RoutineName)
+         CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'" contains no data.', ErrStat, ErrMsg, RoutineName)
          CALL Cleanup()
          RETURN
       END IF
@@ -874,7 +844,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
             IF ( FirstPass .OR. ( TmpPer /= PrvPer ) )  THEN   ! .TRUE. if we are on the first pass or if the period    currently read in is different than the previous period    read in; thus we found a new period    in the WAMIT file!
 
                IF ( .NOT. FirstPass .AND. J /= NInpWvDir ) THEN  ! The previous frequency had fewer directions than the first one
-                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'"'// &
                                ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
@@ -889,7 +859,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                   K = K + 1
                END DO
                IF ( K > NInpFreq )  THEN
-                  CALL SetErrStat( ErrID_Fatal, ' "'//TRIM(InitInp%WAMITFile)//'.3" contains more frequency components than "'// &
+                  CALL SetErrStat( ErrID_Fatal, ' "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'" contains more frequency components than "'// &
                                TRIM(InitInp%WAMITFile)//'.1". Both WAMIT output files must be generated from the same run.', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
@@ -915,7 +885,7 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
                NewPer    = .FALSE.     ! Disable the new period flag
 
                IF ( J > NInpWvDir )  THEN  ! A later frequency has more directions than the first one
-                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+                  CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'"'// &
                                ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
@@ -955,14 +925,14 @@ SUBROUTINE WAMIT_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, ErrS
       END DO ! End loop through all rows in the file
 
       IF ( J /= NInpWvDir ) THEN  ! The last frequency had fewer directions than the first one
-         CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+         CALL SetErrStat( ErrID_Fatal, ' Not every frequency component in "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'"'// &
                       ' contains the same listing of direction angles.  Check for errors in the WAMIT output file.', ErrStat, ErrMsg, RoutineName)
          CALL Cleanup()
          RETURN
       END IF
       DO I = K+1,NInpFreq
          IF ( WAMITPer(I) > 0.0 ) THEN  ! A positive, finite frequency of the .1 file is missing from the .3 file
-            CALL SetErrStat( ErrID_Fatal, ' Other than zero and infinite frequencies, "'//TRIM(InitInp%WAMITFile)//'.3"'// &
+            CALL SetErrStat( ErrID_Fatal, ' Other than zero and infinite frequencies, "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'"'// &
                          ' contains fewer frequency components than "'//TRIM(InitInp%WAMITFile)//'.1".'// &
                          ' Both WAMIT output files must be generated from the same run.', ErrStat, ErrMsg, RoutineName)
             CALL Cleanup()
@@ -999,13 +969,8 @@ if (p%ExctnMod == 1 ) then
                   CALL Cleanup()
                   RETURN
                END IF
-<<<<<<< HEAD
-               IF ( I > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'" contains more modes than expected ('//trim(num2lstr(p%NDOF))//'). ', ErrStat, ErrMsg, RoutineName)
-=======
                IF ( I < 1 .or. I > p%NDOF ) THEN
-                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//'.3'//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
->>>>>>> OpenFAST/main
+                  CALL SetErrStat( ErrID_Fatal, ' WAMIT file "'//TRIM(InitInp%WAMITFile)//trim(dot3ext)//'" contains mode indices outside the expected range of 1 to '//trim(num2lstr(p%NDOF))//'. ', ErrStat, ErrMsg, RoutineName)
                   CALL Cleanup()
                   RETURN
                END IF
