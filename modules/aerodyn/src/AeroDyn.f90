@@ -7665,16 +7665,11 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CopyRotInputType(u, u_perturb, MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
    call AD_VarsPackInput(Vars, u, m%Jac%u)
 
-<<<<<<< HEAD
-   ! Copy rotor and GS inflow types for perturbation (shared by the dYdu and dXdu loops below)
-   call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
-   call AD_CopyElemInflowType(GSInflow, GSInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
-=======
-   ! Copy rotor inflow type for perturbation (used by both the dYdu and dXdu calculations)
+   ! Copy rotor and GS inflow types for perturbation (used by both the dYdu and dXdu calculations)
    if (present(dYdu) .or. (present(dXdu) .and. (Vars%Nx > 0))) then
       call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+      call AD_CopyElemInflowType(GSInflow, GSInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
    end if
->>>>>>> OpenFAST/main
 
    ! Calculate the partial derivative of the output functions (Y) with respect to the inputs (u) here:
    if (present(dYdu)) then
@@ -7683,11 +7678,7 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
       if (.not. allocated(dYdu)) then
          call AllocAry(dYdu, Vars%Ny, Vars%Nu, 'dYdu', ErrStat2, ErrMsg2); if (Failed()) return
       end if
-<<<<<<< HEAD
 
-=======
-   
->>>>>>> OpenFAST/main
       ! Loop through input variables
       do i = 1, size(Vars%u)
 
