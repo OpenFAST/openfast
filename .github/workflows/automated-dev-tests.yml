@@ -57,11 +57,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-<<<<<<< HEAD
         with:
           submodules: recursive   # BUILD_TESTING requires reg_tests/r-test
-=======
->>>>>>> OpenFAST/main
       - name: Install dependencies
         run: |
           sudo apt-get update -y
