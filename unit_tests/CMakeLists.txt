@@ -114,12 +114,9 @@ add_executable(nwtc_library_utest
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_IO_FileInfo.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_RandomNumber.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_C_Binding.F90
-<<<<<<< HEAD
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_FFTPACK.F90
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_BlockTriSolve.F90
-=======
   ${PROJECT_SOURCE_DIR}/modules/nwtc-library/tests/test_NWTC_VTK_SP.F90
->>>>>>> OpenFAST/main
 )
 target_link_libraries(nwtc_library_utest nwtclibs testdrivelib)
 

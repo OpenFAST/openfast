@@ -25,12 +25,9 @@ use test_NWTC_IO_FileInfo, only: test_NWTC_IO_FileInfo_suite
 use test_NWTC_IEEE, only: test_NWTC_IEEE_suite
 use test_NWTC_RandomNumber, only: test_NWTC_RandomNumber_suite
 use test_NWTC_C_Binding, only: test_NWTC_C_Binding_suite
-<<<<<<< HEAD
 use test_NWTC_FFTPACK, only: test_NWTC_FFTPACK_suite
 use test_NWTC_BlockTriSolve, only: test_NWTC_BlockTriSolve_suite
-=======
 use test_NWTC_VTK_SP, only: test_NWTC_VTK_SP_suite
->>>>>>> OpenFAST/main
 use NWTC_Num
 
 implicit none
@@ -47,12 +44,9 @@ testsuites = [ &
              new_testsuite("test_NWTC_IO_FileInfo", test_NWTC_IO_FileInfo_suite), &
              new_testsuite("test_NWTC_RandomNumber_suite", test_NWTC_RandomNumber_suite), &
              new_testsuite("test_NWTC_C_Binding", test_NWTC_C_Binding_suite), &
-<<<<<<< HEAD
              new_testsuite("test_NWTC_FFTPACK", test_NWTC_FFTPACK_suite), &
-             new_testsuite("test_NWTC_BlockTriSolve", test_NWTC_BlockTriSolve_suite) &
-=======
+             new_testsuite("test_NWTC_BlockTriSolve", test_NWTC_BlockTriSolve_suite), &
              new_testsuite("test_NWTC_VTK_SP", test_NWTC_VTK_SP_suite) &
->>>>>>> OpenFAST/main
              ]
 
 do is = 1, size(testsuites)
