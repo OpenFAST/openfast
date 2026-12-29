@@ -51,10 +51,14 @@ def read_HydroDyn(fst_vt, hd_file):
     fst_vt['HydroDyn']['NBodyMod']      = int_read(f.readline().split()[0])
         
     # Get multiple potential files
-    pot_strings = read_array(f,fst_vt['HydroDyn']['NBody'],str) #re.split(',| ',f.readline().strip())
-    pot_strings = [os.path.normpath(os.path.join(os.path.split(hd_file)[0],ps)) for ps in pot_strings]  # make relative to hd_file
-    fst_vt['HydroDyn']['PotFile']       = pot_strings
-    fst_vt['HydroDyn']['WAMITULEN']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
+    if fst_vt['HydroDyn']['NBodyMod'] == 1:
+        fst_vt['HydroDyn']['PotFile']   = [os.path.normpath(os.path.join(os.path.split(hd_file)[0],quoted_read(f.readline().split()[0])))]
+        fst_vt['HydroDyn']['WAMITULEN'] = [float_read(f.readline().split()[0])]
+    else:
+        pot_strings = read_array(f,fst_vt['HydroDyn']['NBody'],str) #re.split(',| ',f.readline().strip())
+        pot_strings = [os.path.normpath(os.path.join(os.path.split(hd_file)[0],ps)) for ps in pot_strings]  # make relative to hd_file
+        fst_vt['HydroDyn']['PotFile']   = pot_strings
+        fst_vt['HydroDyn']['WAMITULEN'] = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
     fst_vt['HydroDyn']['PtfmRefxt']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
     fst_vt['HydroDyn']['PtfmRefyt']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
     fst_vt['HydroDyn']['PtfmRefzt']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
@@ -63,6 +67,13 @@ def read_HydroDyn(fst_vt, hd_file):
     fst_vt['HydroDyn']['PtfmCOBxt']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
     fst_vt['HydroDyn']['PtfmCOByt']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=float)
     fst_vt['HydroDyn']['NAddDOF']       = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=int)
+    if fst_vt['HydroDyn']['NBodyMod'] == 1:
+        fst_vt['HydroDyn']['FKMod']     = int_read(f.readline().split()[0])
+    else:
+        fst_vt['HydroDyn']['FKMod']     = read_array(f,fst_vt['HydroDyn']['NBody'], array_type=int)
+    geo_strings = read_array(f,fst_vt['HydroDyn']['NBody'],str) #re.split(',| ',f.readline().strip())
+    geo_strings = [os.path.normpath(os.path.join(os.path.split(hd_file)[0],gs)) for gs in geo_strings]  # make relative to hd_file
+    fst_vt['HydroDyn']['GeoFile']       = geo_strings
 
     # 2ND-ORDER FLOATING PLATFORM FORCES
     f.readline()
@@ -89,7 +100,6 @@ def read_HydroDyn(fst_vt, hd_file):
     #STRIP THEORY OPTIONS
     f.readline()
     fst_vt['HydroDyn']['WaveDisp']     = int_read(f.readline().split()[0])
-    fst_vt['HydroDyn']['AMMod']        = int_read(f.readline().split()[0])
     fst_vt['HydroDyn']['HstMod']       = int_read(f.readline().split()[0])
 
     #AXIAL COEFFICIENTS
@@ -554,11 +564,11 @@ def write_HydroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('------- HydroDyn Input File --------------------------------------------\n')
     f.write('Generated with OpenFAST_IO\n')
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['Echo'], 'Echo', '- Echo the input file data (flag)\n'))
-    f.write('---------------------- FLOATING PLATFORM --------------------------------------- [unused with WaveMod=6]\n')
+    f.write('---------------------- FLOATING PLATFORM --------------------------------------- [only ExctnDisp, ExctnCutOff, PtfmYMod, PtfmRefY, and PtfmYCutOff used with WaveMod=6]\n')
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['PotMod'], 'PotMod', '- Potential-flow model {0: none=no potential flow, 1: frequency-to-time-domain transforms based on WAMIT output, 2: fluid-impulse theory (FIT)} (switch)\n'))
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['ExctnMod'], 'ExctnMod', '- Wave-excitation model {0: no wave-excitation calculation, 1: DFT, 2: state-space} (switch) [only used when PotMod=1; STATE-SPACE REQUIRES *.ssexctn INPUT FILE]\n'))
-    f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['ExctnDisp'], 'ExctnDisp','- Method of computing Wave Excitation {0: use undisplaced position, 1: use displaced position, 2: use low-pass filtered displaced position) [only used when PotMod=1 and ExctnMod>0 and SeaState\'s WaveMod>0]} (switch)\n'))
-    f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['ExctnCutOff'], 'ExctnCutOff','- Cutoff (corner) frequency of the low-pass time-filtered displaced position (Hz) [>0.0] [used only when PotMod=1, ExctnMod>0, and ExctnDisp=2]) [only used when PotMod=1 and ExctnMod>0 and SeaState\'s WaveMod>0]} (switch)\n'))
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['ExctnDisp'], 'ExctnDisp','- Method of computing Wave Excitation {0: use undisplaced position, 1: use displaced position, 2: use low-pass filtered displaced position} [used by potential flow when PotMod=1, ExctnMod>0, and SeaState\'s WaveMod>0; also used by strip theory when WaveDisp=0] (switch)\n'))
+    f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['ExctnCutOff'], 'ExctnCutOff','- Cutoff (corner) frequency of the low-pass time-filtered displaced position (Hz) [>0.0; only used when ExctnDisp=2]\n'))
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['PtfmYMod'], 'PtfmYMod', '- Model for large platform yaw offset {0: Static reference yaw offset based on PtfmRefY, 1: dynamic reference yaw offset based on low-pass filtering the PRP yaw motion with cutoff frequency PtfmYCutOff} (switch)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['PtfmRefY'], 'PtfmRefY', '- Constant (if PtfmYMod=0) or initial (if PtfmYMod=1) platform reference yaw offset (deg)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['PtfmYCutOff'], 'PtfmYCutOff', '- Cutoff frequency for the low-pass filtering of PRP yaw motion when PtfmYMod=1 [unused when PtfmYMod=0] (Hz)\n'))
@@ -568,7 +578,7 @@ def write_HydroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['RdtnDT'], 'RdtnDT', '- Time step for wave radiation kernel calculations (sec) [only used when PotMod=1 and ExctnMod>0 or RdtnMod>0; DT<=RdtnDT<=0.1 recommended; determines RdtnOmegaMax=Pi/RdtnDT in the cosine transform]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['NBody'], 'NBody', '- Number of WAMIT bodies to be used (-) [>=1; only used when PotMod=1. If NBodyMod=1, the WAMIT data contains a vector of size 6*NBody x 1 and matrices of size 6*NBody x 6*NBody; if NBodyMod>1, there are NBody sets of WAMIT data each with a vector of size 6 x 1 and matrices of size 6 x 6]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['NBodyMod'], 'NBodyMod', '- Body coupling model {1: include coupling terms between each body and NBody in HydroDyn equals NBODY in WAMIT, 2: neglect coupling terms between each body and NBODY=1 with XBODY=0 in WAMIT, 3: Neglect coupling terms between each body and NBODY=1 with XBODY=/0 in WAMIT} (switch) [only used when PotMod=1]\n'))
-    f.write('{:<22} {:<11} {:}'.format('"{}"'.format('", "'.join(fst_vt['HydroDyn']['PotFile']) if isinstance(fst_vt['HydroDyn']['PotFile'], list) else fst_vt['HydroDyn']['PotFile']), 'PotFile', '- Root name of potential-flow model data; WAMIT output files containing the linear, nondimensionalized, hydrostatic restoring matrix (.hst), frequency-dependent hydrodynamic added mass matrix and damping matrix (.1), and frequency- and direction-dependent wave excitation force vector per unit wave amplitude (.3) (quoted string) [1 to NBody if NBodyMod>1] [MAKE SURE THE FREQUENCIES INHERENT IN THESE WAMIT FILES SPAN THE PHYSICALLY-SIGNIFICANT RANGE OF FREQUENCIES FOR THE GIVEN PLATFORM; THEY MUST CONTAIN THE ZERO- AND INFINITE-FREQUENCY LIMITS!]\n'))
+    f.write('{:<22} {:<11} {:}'.format('"{}"'.format('", "'.join(fst_vt['HydroDyn']['PotFile'])), 'PotFile', '- Root name of potential-flow model data; WAMIT output files containing the linear, nondimensionalized, hydrostatic restoring matrix (.hst), frequency-dependent hydrodynamic added mass matrix and damping matrix (.1), and frequency- and direction-dependent wave excitation force vector per unit wave amplitude (.3 if FKMod=0 and .3sc if FKMod=1) (quoted string) [1 to NBody if NBodyMod>1] [MAKE SURE THE FREQUENCIES INHERENT IN THESE WAMIT FILES SPAN THE PHYSICALLY-SIGNIFICANT RANGE OF FREQUENCIES FOR THE GIVEN PLATFORM; THEY MUST CONTAIN THE ZERO- AND INFINITE-FREQUENCY LIMITS!]\n'))
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['WAMITULEN']]), 'WAMITULEN', '- Characteristic body length scale used to redimensionalize WAMIT output (meters) [1 to NBody if NBodyMod>1] [only used when PotMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['PtfmRefxt']]), 'PtfmRefxt', '- The xt offset of the body reference point(s) from (0,0,0) (meters) [1 to NBody] [only used when PotMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['PtfmRefyt']]), 'PtfmRefyt', '- The yt offset of the body reference point(s) from (0,0,0) (meters) [1 to NBody] [only used when PotMod=1]\n'))
@@ -578,6 +588,9 @@ def write_HydroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['PtfmCOBxt']]), 'PtfmCOBxt', '- The xt offset of the center of buoyancy (COB) from (0,0) (meters) [1 to NBody] [only used when PotMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['PtfmCOByt']]), 'PtfmCOByt', '- The yt offset of the center of buoyancy (COB) from (0,0) (meters) [1 to NBody] [only used when PotMod=1]\n'))
     f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['NAddDOF']]), 'NAddDOF', '- Number of additional generalized DOF of each WAMIT body (-) [1 to NBody] [>=0; =0 if NBody>1; only used when PotMod=1]\n'))
+    f.write('{:<22} {:<11} {:}'.format(', '.join([f'{val}' for val in fst_vt['HydroDyn']['FKMod']]) if isinstance(fst_vt['HydroDyn']['FKMod'], list) else fst_vt['HydroDyn']['FKMod'], 'FKMod', '- Nonlinear Froude-Krylov and hydrostatic load model {0: none, 1: nonlinear F-K and hydrostatics} (switch) [1 to NBody if NBodyMod>1; only used when PotMod=1; must provide GeoFile if FKMod=1]\n'))
+    f.write('{:<22} {:<11} {:}'.format('"{}"'.format('", "'.join(fst_vt['HydroDyn']['GeoFile']) if isinstance(fst_vt['HydroDyn']['GeoFile'], list) else fst_vt['HydroDyn']['GeoFile']), 'GeoFile', '- Full name(s) of geometry file (ASCII STL format) for nonlinear Froude-Krylov and hydrostatic load integration [1 to NBody; only used when PotMod=1 and when the corresponding FKMod=1]\n'))
+
     f.write('---------------------- 2ND-ORDER FLOATING PLATFORM FORCES ---------------------- [unused with WaveMod=0 or 6, or PotMod=0 or 2]\n')
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['MnDrift'], 'MnDrift', "- Mean-drift 2nd-order forces computed                                       {0: None; [7, 8, 9, 10, 11, or 12]: WAMIT file to use} [Only one of MnDrift, NewmanApp, or DiffQTF can be non-zero]\n"))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['HydroDyn']['NewmanApp'], 'NewmanApp', "- Mean- and slow-drift 2nd-order forces computed with Newman's approximation {0: None; [7, 8, 9, 10, 11, or 12]: WAMIT file to use} [Only one of MnDrift, NewmanApp, or DiffQTF can be non-zero. Used only when WaveDirMod=0]\n"))
@@ -629,8 +642,7 @@ def write_HydroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
         f.write(ln)
 
     f.write('---------------------- STRIP THEORY OPTIONS --------------------------------------\n')
-    f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['WaveDisp'], 'WaveDisp', '- Method of computing Wave Kinematics {0: use undisplaced position, 1: use displaced position) } (switch)\n'))
-    f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['AMMod'], 'AMMod', '- Method of computing distributed added-mass force. (0: Only and always on nodes below SWL at the undisplaced position. 1: Up to the instantaneous free surface) [overwrite to 0 when WaveStMod = 0 in SeaState]]\n'))
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['WaveDisp'], 'WaveDisp', '- Method of displacing strip-theory members and joints {0: use potential-flow consistent displacement, 1: use exact instantaneous displacement} (switch)\n'))
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['HydroDyn']['HstMod'], 'HstMod', '- Method of computing hydrostatic loads. (0: Up to the still water level. 1: Up to the instantaneous free surface) [overwrite to 0 when WaveStMod = 0 in SeaState]]\n'))
         
     f.write('---------------------- AXIAL COEFFICIENTS --------------------------------------\n')
