@@ -44,6 +44,9 @@ def read_AeroDyn(fst_vt, *, FAST_directory):
     fst_vt['AeroDyn']['TwrPotent']     = int(f.readline().split()[0])
     fst_vt['AeroDyn']['TwrShadow']     = int(f.readline().split()[0])
     fst_vt['AeroDyn']['TwrAero']       = bool_read(f.readline().split()[0])
+    fst_vt['AeroDyn']['GSPotent']      = int(f.readline().split()[0])
+    fst_vt['AeroDyn']['GSShadow']      = int(f.readline().split()[0])
+    fst_vt['AeroDyn']['GSAero']        = bool_read(f.readline().split()[0])
     fst_vt['AeroDyn']['CavitCheck']    = bool_read(f.readline().split()[0])
     fst_vt['AeroDyn']['NacelleDrag']      = bool_read(f.readline().split()[0])
     fst_vt['AeroDyn']['CompAA']        = bool_read(f.readline().split()[0])
@@ -175,6 +178,50 @@ def read_AeroDyn(fst_vt, *, FAST_directory):
         fst_vt['AeroDyn']['TwrCp'][i]   = data[5]
         fst_vt['AeroDyn']['TwrCa'][i]   = data[6]
 
+    # Generalized support structure joints
+    f.readline()
+    fst_vt['AeroDyn']['NumGSJoints']    = int(f.readline().split()[0])
+    f.readline()
+    f.readline()
+    fst_vt['AeroDyn']['GSJointID'] = [None]*fst_vt['AeroDyn']['NumGSJoints']
+    fst_vt['AeroDyn']['GSJointXi'] = [None]*fst_vt['AeroDyn']['NumGSJoints']
+    fst_vt['AeroDyn']['GSJointYi'] = [None]*fst_vt['AeroDyn']['NumGSJoints']
+    fst_vt['AeroDyn']['GSJointZi'] = [None]*fst_vt['AeroDyn']['NumGSJoints']
+    for i in range(fst_vt['AeroDyn']['NumGSJoints']):
+        data = [float(val) for val in f.readline().split()]
+        fst_vt['AeroDyn']['GSJointID'][i] = int(data[0])
+        fst_vt['AeroDyn']['GSJointXi'][i] = data[1]
+        fst_vt['AeroDyn']['GSJointYi'][i] = data[2]
+        fst_vt['AeroDyn']['GSJointZi'][i] = data[3]
+
+    # Generalized support structure members
+    f.readline()
+    fst_vt['AeroDyn']['NumGSMembers']   = int(f.readline().split()[0])
+    f.readline()
+    f.readline()
+    fst_vt['AeroDyn']['GSMemberID']  = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMJointID1'] = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMJointID2'] = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMDia1']     = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMDia2']     = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMCd1']      = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMCd2']      = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMTI1']      = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMTI2']      = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    fst_vt['AeroDyn']['GSMDiv']      = [None]*fst_vt['AeroDyn']['NumGSMembers']
+    for i in range(fst_vt['AeroDyn']['NumGSMembers']):
+        data = [float(val) for val in f.readline().split()]
+        fst_vt['AeroDyn']['GSMemberID'][i]  = int(data[0])
+        fst_vt['AeroDyn']['GSMJointID1'][i] = int(data[1])
+        fst_vt['AeroDyn']['GSMJointID2'][i] = int(data[2])
+        fst_vt['AeroDyn']['GSMDia1'][i]     = data[3]
+        fst_vt['AeroDyn']['GSMDia2'][i]     = data[4]
+        fst_vt['AeroDyn']['GSMCd1'][i]      = data[5]
+        fst_vt['AeroDyn']['GSMCd2'][i]      = data[6]
+        fst_vt['AeroDyn']['GSMTI1'][i]      = data[7]
+        fst_vt['AeroDyn']['GSMTI2'][i]      = data[8]
+        fst_vt['AeroDyn']['GSMDiv'][i]      = data[9]
+
     # Outputs
     f.readline()
     fst_vt['AeroDyn']['SumPrint']    = bool_read(f.readline().split()[0])
@@ -281,6 +328,9 @@ def write_AeroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['TwrPotent'], 'TwrPotent', '- Type tower influence on wind based on potential flow around the tower (switch) {0=none, 1=baseline potential flow, 2=potential flow with Bak correction}\n'))
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['TwrShadow'], 'TwrShadow', '- Calculate tower influence on wind based on downstream tower shadow (switch) {0=none, 1=Powles model, 2=Eames model}\n'))
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['TwrAero'], 'TwrAero', '- Calculate tower aerodynamic loads? (flag)\n'))
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['GSPotent'], 'GSPotent', '- Type of general support structure influence on wind based on potential flow around the member (switch) {0=none, 1=baseline potential flow, 2=potential flow with Bak correction}\n'))
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['GSShadow'], 'GSShadow', '- Calculate general support structure influence on wind based on downstream shadow (switch) {0=none, 1=Powles model, 2=Eames model}\n'))
+    f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['GSAero'], 'GSAero', '- Calculate general support structure aerodynamic loads? (flag)\n'))
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['CavitCheck'], 'CavitCheck', '- Perform cavitation check? (flag) [UA_Mod must be 0 when CavitCheck=true]\n'))
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['NacelleDrag'], 'NacelleDrag', '- Include Nacelle Drag effects? (flag)\n'))
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['CompAA'], 'CompAA', '- Flag to compute AeroAcoustics calculation [used only when Wake_Mod = 1 or 2]\n'))
@@ -363,6 +413,18 @@ def write_AeroDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('(m)            (m)            (-)            (-)            (-)            (-)            (-)\n')
     for TwrElev, TwrDiam, TwrCd, TwrTI, TwrCb, TwrCp, TwrCa in zip(fst_vt['AeroDyn']['TwrElev'], fst_vt['AeroDyn']['TwrDiam'], fst_vt['AeroDyn']['TwrCd'], fst_vt['AeroDyn']['TwrTI'], fst_vt['AeroDyn']['TwrCb'], fst_vt['AeroDyn']['TwrCp'], fst_vt['AeroDyn']['TwrCa']):
         f.write('{: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} \n'.format(TwrElev, TwrDiam, TwrCd, TwrTI, TwrCb, TwrCp, TwrCa))
+    f.write('======  Generalized Support Structure Joints ========================================================\n')
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['NumGSJoints'], 'NumGSJoints', '- Number of general support structure joints used in the analysis  (-)\n'))
+    f.write('GSJointID      GSJointXi       GSJointYi       GSJointZi\n')
+    f.write('(-)            (m)             (m)             (m)\n')
+    for GSJointID, GSJointXi, GSJointYi, GSJointZi in zip(fst_vt['AeroDyn']['GSJointID'], fst_vt['AeroDyn']['GSJointXi'], fst_vt['AeroDyn']['GSJointYi'], fst_vt['AeroDyn']['GSJointZi']):
+        f.write('{:<14d} {: 2.15e} {: 2.15e} {: 2.15e}\n'.format(int(GSJointID), GSJointXi, GSJointYi, GSJointZi))
+    f.write('======  Generalized Support Structure Members =======================================================\n')
+    f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['NumGSMembers'], 'NumGSMembers', '- Number of general support structure members used in the analysis  (-)\n'))
+    f.write('GSMemberID     GSMJointID1     GSMJointID2     GSMDia1         GSMDia2         GSMCd1          GSMCd2          GSMTI1          GSMTI2          GSMDiv\n')
+    f.write('(-)            (-)             (-)             (m)             (m)             (-)             (-)             (-)             (-)             (m)\n')
+    for GSMemberID, GSMJointID1, GSMJointID2, GSMDia1, GSMDia2, GSMCd1, GSMCd2, GSMTI1, GSMTI2, GSMDiv in zip(fst_vt['AeroDyn']['GSMemberID'], fst_vt['AeroDyn']['GSMJointID1'], fst_vt['AeroDyn']['GSMJointID2'], fst_vt['AeroDyn']['GSMDia1'], fst_vt['AeroDyn']['GSMDia2'], fst_vt['AeroDyn']['GSMCd1'], fst_vt['AeroDyn']['GSMCd2'], fst_vt['AeroDyn']['GSMTI1'], fst_vt['AeroDyn']['GSMTI2'], fst_vt['AeroDyn']['GSMDiv']):
+        f.write('{:<14d} {:<15d} {:<15d} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e} {: 2.15e}\n'.format(int(GSMemberID), int(GSMJointID1), int(GSMJointID2), GSMDia1, GSMDia2, GSMCd1, GSMCd2, GSMTI1, GSMTI2, GSMDiv))
     f.write('======  Outputs  ====================================================================================\n')
     f.write('{!s:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['SumPrint'], 'SumPrint', '- Generate a summary file listing input options and interpolated properties to "<rootname>.AD.sum"?  (flag)\n'))
     f.write('{:<22d} {:<11} {:}'.format(fst_vt['AeroDyn']['NBlOuts'], 'NBlOuts', '- Number of blade node outputs [0 - 9] (-)\n'))
@@ -833,6 +895,7 @@ def read_AeroDynOLAF(fst_vt, olaf_filename, *, FAST_directory):
     fst_vt['AeroDyn']['OLAF']['DiffusionMethod'] = int_read(f.readline().split()[0])
     fst_vt['AeroDyn']['OLAF']['RegDeterMethod']  = int_read(f.readline().split()[0])
     fst_vt['AeroDyn']['OLAF']['RegFunction']     = int_read(f.readline().split()[0])
+    fst_vt['AeroDyn']['OLAF']['RegFunctionPart'] = int_read(f.readline().split()[0])
     fst_vt['AeroDyn']['OLAF']['WakeRegMethod']   = int_read(f.readline().split()[0])
     fst_vt['AeroDyn']['OLAF']['WakeRegFactor']   = float(f.readline().split()[0])
     fst_vt['AeroDyn']['OLAF']['WingRegFactor']   = float(f.readline().split()[0])
@@ -884,7 +947,8 @@ def write_OLAF(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('------------------- WAKE REGULARIZATIONS AND DIFFUSION -----------------------------------------\n')
     f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['DiffusionMethod'], 'DiffusionMethod','- Diffusion method to account for viscous effects {0: None, 1: Core Spreading, "default": 0}\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['RegDeterMethod'], 'RegDeterMethod','- Method to determine the regularization parameters {0:  Manual, 1: Optimized, 2: Chord, 3: Span, default: 0 }\n'))
-    f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['RegFunction'], 'RegFunction','- Viscous diffusion function {0: None, 1: Rankine, 2: LambOseen, 3: Vatistas, 4: Denominator, "default": 3} (switch)\n'))
+    f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['RegFunction'], 'RegFunction','- Segment regularization function {0: None, 1: Rankine, 2: LambOseen, 3: Vatistas, 4: Denominator, "default": 3} (switch)\n'))
+    f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['RegFunctionPart'], 'RegFunctionPart','- Particle regularization function {0: None, 1: Exponential, 2: Compact, "default": 2} [only if VelocityMethod=2,3] (switch)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['WakeRegMethod'], 'WakeRegMethod','- Wake regularization method {1: Constant, 2: Stretching, 3: Age, default: 3} (switch)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['WakeRegFactor'], 'WakeRegFactor','- Wake regularization factor (m)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['AeroDyn']['OLAF']['WingRegFactor'], 'WingRegFactor','- Wing regularization factor (m)\n'))
