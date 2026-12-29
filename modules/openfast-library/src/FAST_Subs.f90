@@ -31,7 +31,7 @@ MODULE FAST_Subs
    use FAST_Mapping, only: FAST_InitMappings
    use AeroDisk, only: ADsk_Init
    use AeroDyn, only: AD_Init
-   use BeamDyn, only: BD_Init
+   use BeamDyn, only: BD_Init, BD_InvTransformLinPerturb
    use ElastoDyn, only: ED_Init
    use ExtLoads, only: ExtLd_Init
    use ExtPtfm_MCKF, only: ExtPtfm_Init
@@ -2114,7 +2114,7 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
    IF ( p%n_ChkptTime < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'ChkptTime must be greater than 0 seconds.', ErrStat, ErrMsg, RoutineName )
    IF ( p%KMax        < 1_IntKi   ) CALL SetErrStat( ErrID_Fatal, 'KMax must be greater than 0.', ErrStat, ErrMsg, RoutineName )
 
-   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), 3 (Simplified-ElastoDyn), or 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
+   IF (p%CompElast   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompElast must be 1 (ElastoDyn), 2 (BeamDyn), 3 (Simplified ElastoDyn), or 4 (RigidDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompAero    == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompAero must be 0 (None), 1 (AeroDisk), 2 (AeroDyn), or 3 (ExtLoads).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompServo   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompServo must be 0 (None) or 1 (ServoDyn).', ErrStat, ErrMsg, RoutineName )
    IF (p%CompSeaSt   == Module_Unknown) CALL SetErrStat( ErrID_Fatal, 'CompSeaSt must be 0 (None) or 1 (SeaState).', ErrStat, ErrMsg, RoutineName )
@@ -2230,6 +2230,10 @@ SUBROUTINE ValidateInputData(p, m_FAST, ErrStat, ErrMsg)
       if (p%CompAero /= Module_Unknown .and. p%CompAero /= Module_None .and. p%CompAero /= Module_AD) then
          call SetErrStat(ErrID_Fatal, 'CompAero must be 0 (None) or 2 (AeroDyn) when multiple rotors are present.', ErrStat, ErrMsg, RoutineName)
       end if
+#ifdef COMPILE_SIMULINK
+      ! The Simulink interface passes one set of controller inputs, so it supports only one rotor
+      call SetErrStat(ErrID_Fatal, 'Multiple rotors are not supported with the Simulink interface.', ErrStat, ErrMsg, RoutineName)
+#endif
    end if
 
    if ( p%WrVTK == VTK_Unknown ) then
@@ -5005,6 +5009,7 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
    INTEGER(IntKi), PARAMETER               :: n_t_global = -1     ! loop counter
    INTEGER(IntKi), PARAMETER               :: n_t_global_next = 0 ! loop counter
    REAL(DbKi)                              :: t_initial           ! next simulation time (t_global_next)
+   INTEGER(IntKi)                          :: iRot                ! rotor counter
 
    ErrStat = ErrID_None
    ErrMsg  = ""
@@ -5025,7 +5030,9 @@ SUBROUTINE FAST_Solution0_T(Turbine, ErrStat, ErrMsg)
 
    ! Get initial ServoDyn and IfW/Lidar inputs from Simulink
    IF (Turbine%p_FAST%CompServo == Module_SrvD) then
-      CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,1))
+      do iRot = 1, Turbine%p_FAST%NRotors
+         CALL SrvD_SetExternalInputs(Turbine%p_FAST, Turbine%m_FAST, Turbine%SrvD%Input(INPUT_CURR,iRot))
+      end do
    end if
 
    ! Perform initial solve
@@ -7887,7 +7894,8 @@ contains
       integer(IntKi)          :: ConvIter
       real(DbKi)              :: ConvError
       logical                 :: IsConverged
-      integer(IntKi)          :: i
+      integer(IntKi)          :: i, j
+      real(R8Ki), allocatable :: Perturb_glue(:), Perturb_mod(:)
 
       ! Restore operating point
       call ModGlue_RestoreOperatingPoint(T%p_Glue, T%m_Glue, iLinTime, T, ErrStat2, ErrMsg2)
@@ -7904,8 +7912,33 @@ contains
          end associate
       end do
 
+      ! Map exported BeamDyn state perturbations back to native BD frame before MV_AddDelta
+      allocate(Perturb_glue(size(Perturb)))
+      Perturb_glue = real(Perturb, R8Ki)
+      do i = 1, size(T%m_Glue%ModGlue%ModData)
+         associate (ModData => T%m_Glue%ModGlue%ModData(i))
+            if (ModData%ID == Module_BD .and. allocated(ModData%Lin%x)) then
+               allocate(Perturb_mod(size(ModData%Lin%x)))
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_mod(V%iLoc(1):V%iLoc(2)) = Perturb_glue(V%iGlu(1):V%iGlu(2))
+                  end associate
+               end do
+               call BD_InvTransformLinPerturb(ModData%Vars, T%BD%Input(INPUT_CURR, ModData%Ins), &
+                                              T%BD%OtherSt(ModData%Ins, STATE_CURR), Perturb_mod)
+               do j = 1, size(ModData%Vars%x)
+                  associate (V => ModData%Vars%x(j))
+                     Perturb_glue(V%iGlu(1):V%iGlu(2)) = Perturb_mod(V%iLoc(1):V%iLoc(2))
+                  end associate
+               end do
+               deallocate(Perturb_mod)
+            end if
+         end associate
+      end do
+
       ! Add state perturbation to collected states
-      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb, T%m_Glue%ModGlue%Lin%x)
+      call MV_AddDelta(T%m_Glue%ModGlue%Vars%x, Perturb_glue, T%m_Glue%ModGlue%Lin%x)
+      deallocate(Perturb_glue)
 
       ! Replace states with perturbed states
       do i = 1, size(T%m_Glue%ModGlue%ModData)

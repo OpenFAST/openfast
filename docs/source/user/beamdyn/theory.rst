@@ -751,3 +751,99 @@ We note that if structural damping is considered in the analysis, the
 :math:`{\underline{\mathcal{F}}}^D_d` are incorporated into the internal
 elastic forces, :math:`{\underline{\mathcal{F}}}^C` and
 :math:`{\underline{\mathcal{F}}}^D`, for calculation.
+
+.. _bd-linearization-frames:
+
+Linearization State Frames and Operating Points
+-----------------------------------------------
+
+During dynamic simulation, BeamDyn solves its equations of motion in the
+internal BD coordinate system. After each time step, BeamDyn updates the origin
+and orientation of the BD coordinate system to match the blade root at the new
+time. During a single time step, and at a linearization time :math:`t_0`, the BD
+coordinate system stays fixed (non-rotating) at that root pose, with
+local-to-global rotation tensor :math:`{\underline{\underline{R}}}_0`.
+
+At :math:`t_0`, BeamDyn's internal continuous states are nodal displacements
+and Wiener-Milenković rotations (:math:`{\underline{u}}_{\text{BD}}`,
+:math:`{\underline{c}}_{\text{BD}}`) together with inertial translational and
+angular velocities (:math:`{\underline{v}}_{\text{BD}}`,
+:math:`{\underline{\omega}}_{\text{BD}}`), all resolved along the fixed BD axes.
+
+During OpenFAST system linearization, BeamDyn expresses the state-space
+Jacobians (:math:`{\underline{\underline{A}}}`, :math:`{\underline{\underline{B}}}`,
+:math:`{\underline{\underline{C}}}`, :math:`{\underline{\underline{D}}}`) in the
+coordinate system chosen by ``RotStates``:
+
+- **Blade reference coordinate system** (``RotStates = true``, required for MBC3):
+  At :math:`t_0`, the rotating blade reference axes coincide with the fixed BD
+  axes, so position and rotation perturbations match
+  (:math:`\delta{\underline{u}}_r = \delta{\underline{u}}_{\text{BD}}`,
+  :math:`\delta{\underline{\theta}}_r = \delta{\underline{\theta}}_{\text{BD}}`).
+  Velocity and acceleration perturbations differ because the blade reference
+  frame rotates with root angular velocity :math:`{\underline{\omega}}_r` and
+  angular acceleration :math:`\dot{{\underline{\omega}}}_r` (resolved in the BD
+  axes, with skew-symmetric tensors :math:`\tilde{\omega}_r` and
+  :math:`\dot{\tilde{\omega}}_r`):
+
+  .. math::
+     :label: LinRotKinematics
+
+     \delta{\underline{v}}_{\text{BD}} &= \delta\dot{{\underline{u}}}_r + \tilde{\omega}_r\,\delta{\underline{u}}_r \\
+     \delta{\underline{\omega}}_{\text{BD}} &= \delta\dot{{\underline{\theta}}}_r \\
+     \delta\dot{{\underline{v}}}_{\text{BD}} &= \delta\ddot{{\underline{u}}}_r + 2\tilde{\omega}_r\,\delta\dot{{\underline{u}}}_r + (\tilde{\omega}_r\tilde{\omega}_r + \dot{\tilde{\omega}}_r)\,\delta{\underline{u}}_r \\
+     \delta\dot{{\underline{\omega}}}_{\text{BD}} &= \delta\ddot{{\underline{\theta}}}_r + \tilde{\omega}_r\,\delta\dot{{\underline{\theta}}}_r
+
+  BeamDyn applies this coordinate-rate transform to
+  :math:`{\underline{\underline{A}}}` and :math:`{\underline{\underline{C}}}` so
+  MBC3 receives consistent rotating-frame states. Matrix
+  :math:`{\underline{\underline{B}}}` is already in the blade reference frame
+  (its top displacement-derivative rows are zero and input perturbations do not
+  move the nominal blade frame), and :math:`{\underline{\underline{D}}}` does
+  not change.
+
+- **Global coordinate system** (``RotStates = false``):
+  Because the BD axes stay fixed during linearization, internal displacements
+  and velocities are already non-rotating and need no Coriolis or centrifugal
+  terms. However, the BD axes still change orientation with blade azimuth from
+  one linearization time to the next. BeamDyn rotates all state blocks into the
+  fixed global coordinate system (subscript :math:`G`) using the constant
+  block-diagonal orthogonal matrix
+  :math:`{\underline{\underline{Q}}} = \mathrm{blkdiag}({\underline{\underline{R}}}_0, \dots, {\underline{\underline{R}}}_0)`:
+
+  .. math::
+     :label: LinGlobalTransform
+
+     {\underline{\underline{A}}}_G = {\underline{\underline{Q}}}\,{\underline{\underline{A}}}_{\text{BD}}\,{\underline{\underline{Q}}}^T, \qquad
+     {\underline{\underline{C}}}_G = {\underline{\underline{C}}}_{\text{BD}}\,{\underline{\underline{Q}}}^T, \qquad
+     {\underline{\underline{B}}}_G = {\underline{\underline{Q}}}\,{\underline{\underline{B}}}_{\text{BD}}
+
+  Matrix :math:`{\underline{\underline{D}}}` is already in the global coupling
+  coordinate system and does not change.
+
+.. important::
+   **Operating points vs. state perturbations in ``.lin`` files:** OpenFAST
+   writes BeamDyn continuous-state operating points
+   (:math:`{\underline{x}}_{\text{op}}`, :math:`\dot{{\underline{x}}}_{\text{op}}`)
+   directly from BeamDyn's internal BD coordinate system. They are **not** in
+   the same frame as the state perturbations in the :math:`{\underline{\underline{A}}}`
+   matrix (blade reference frame for ``RotStates = true``, or global frame for
+   ``RotStates = false``).
+
+   Because of this frame difference, reconstructing a perturbed internal state
+   :math:`{\underline{q}}` from a ``.lin`` operating point
+   :math:`{\underline{q}}_{\text{op}}` and a state perturbation
+   :math:`\Delta{\underline{q}}` does not follow simple addition
+   (:math:`{\underline{q}} = {\underline{q}}_{\text{op}} + \Delta{\underline{q}}`).
+   Instead, it requires mapping :math:`\Delta{\underline{q}}` back through the
+   operating-point kinematics:
+
+   .. math::
+      :label: LinOPReconstruct
+
+      {\underline{q}} = {\underline{q}}_{\text{op}} + {\underline{F}}\!\left(\Delta{\underline{q}},\, {\underline{q}}_{\text{op}},\, \dot{{\underline{q}}}_{\text{op}},\, \ddot{{\underline{q}}}_{\text{op}}\right)
+
+   For ``RotStates = true``, :math:`{\underline{F}}` adds
+   :math:`\tilde{\omega}_r\,\delta{\underline{u}}_r` to translational velocity
+   perturbations. For ``RotStates = false``, :math:`{\underline{F}}` rotates
+   perturbations by :math:`{\underline{\underline{R}}}_0^T`.

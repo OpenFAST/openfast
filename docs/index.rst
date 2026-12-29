@@ -60,5 +60,6 @@ Source code, releases, and example regression tests are available on Github at
    source/testing/index.rst
    source/dev/index.rst
    source/license.rst
+   source/faq.rst
    source/help.rst
    source/acknowledgements.rst

@@ -326,7 +326,7 @@ SUBROUTINE SS_Rad_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, Ini
    u%dq = 0 !All DoF's velocities
 
       ! Define system output initializations (set up mesh) here:
-   call AllocAry( y%y,           6*p%NBody+1, 'y%y',           ErrStat2, ErrMsg2); call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,'SS_Rad_Init')
+   call AllocAry( y%y,           6*p%NBody,   'y%y',           ErrStat2, ErrMsg2); call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,'SS_Rad_Init')
    call AllocAry( y%WriteOutput, 6*p%NBody+1, 'y%WriteOutput', ErrStat2, ErrMsg2); call SetErrStat(ErrStat2,ErrMsg2,ErrStat,ErrMsg,'SS_Rad_Init')
    y%y = 0         
    y%WriteOutput = 0

@@ -43,64 +43,64 @@ If the structural solver requires a smaller time step, the time step for the glu
 
 **Wake length and number of panels**
 
-Each vortex element in the wake contributes to the induced velocity on the lifting line of the rotor. 
-The longer the wake, the more contributions will be present. 
-There is yet a trade-off to reach, as an increased wake length leads to more vortex elements, and therefore a higher computational time. 
+Each vortex element in the wake contributes to the induced velocity on the lifting line of the rotor.
+The longer the wake, the more contributions will be present.
+There is yet a trade-off to reach, as an increased wake length leads to more vortex elements, and therefore a higher computational time.
 
 
-If the wake consisted of a vortex cylinder of constant vorticity distribution, it can be shown that a wake length of 4D, 5D and 6D provide 99.2%, 99.5% and 99.7% of the induced velocity respectively. 
+If the wake consisted of a vortex cylinder of constant vorticity distribution, it can be shown that a wake length of 4D, 5D and 6D provide 99.2%, 99.5% and 99.7% of the induced velocity respectively.
 We therefore recommend to have a total wake length equal to at least 4D.
-As an approximation, the distance  convected by the wake length is a function of the mean wind speed :math:`U_0` and the induced velocity within the wake. 
-The induced velocity vary with downstream distance from :math:`-aU_0` at the rotor, where :math:`a` is the average axial induction factor at the rotor, to :math:`-2aU_0` once the wake has reached equilibrium (according to momentum theory). 
-As an approximation, it can be assumed that the convection velocity is :math:`U_c = U_0(1-k_a a)`, with :math:`k_a\approx1.2`. 
-We note that viscous diffusion is not accounted for, so for a simulation without turbulence, the wake convection velocity is not expected to recover to the freestream, 
+As an approximation, the distance  convected by the wake length is a function of the mean wind speed :math:`U_0` and the induced velocity within the wake.
+The induced velocity vary with downstream distance from :math:`-aU_0` at the rotor, where :math:`a` is the average axial induction factor at the rotor, to :math:`-2aU_0` once the wake has reached equilibrium (according to momentum theory).
+As an approximation, it can be assumed that the convection velocity is :math:`U_c = U_0(1-k_a a)`, with :math:`k_a\approx1.2`.
+We note that viscous diffusion is not accounted for, so for a simulation without turbulence, the wake convection velocity is not expected to recover to the freestream,
 and a "large" value of :math:`k_a` should be used (e.g. :math:`k_a\approx1.5`)
 For a simulation with turbulence, meandering will diffuse the wake and a small value of :math:`k_a`  should be used (e.g. :math:`k_a\approx1.0`).
 The axial induction factor is a function of the operating condition and design of the rotor. For estimates below, we will use :math:`a\approx1/3`.
 The approximate time needed for the wake to reach a desired downstream distance :math:`d_\text{target}` is therefore:
 
 
-.. math:: 
-   
+.. math::
+
     T_\text{target} = \frac{d_\text{target}}{U_0(1-k_a a)}
 
 This time corresponds to a number of time steps (i.e. the total number of wake panels) equal to:
 
 .. math:: :label: ntargetDist
 
-   
-    n_\text{target,distance} 
-       =  \frac{T_\text{target}}{\Delta t_\text{FVW}} 
-       =  \frac{d_\text{target}}{U_0(1-k_a a) \Delta t_\text{FVW}} 
-       \approx \frac{d_\text{target}}{0.5 U_0 \Delta t_\text{FVW}} 
-       \approx \frac{12 D}{U_0 \Delta t_\text{FVW}} 
+
+    n_\text{target,distance}
+       =  \frac{T_\text{target}}{\Delta t_\text{FVW}}
+       =  \frac{d_\text{target}}{U_0(1-k_a a) \Delta t_\text{FVW}}
+       \approx \frac{d_\text{target}}{0.5 U_0 \Delta t_\text{FVW}}
+       \approx \frac{12 D}{U_0 \Delta t_\text{FVW}}
        \qquad \text{(integer)}
 
 where the first approximation uses :math:`k_a a\approx 0.5` and the second approximation assumes a target distance of 6D.
 It is also possible to define the number of near-wake panels based on a total number of revolution, :math:`n_\text{rot}`, leading to:
 
 .. math:: :label: ntargetRot
-   
-    n_\text{target, rotations} 
+
+    n_\text{target, rotations}
        = \frac{n_\text{rot} T_\text{rot}}{dt_\text{FVW}}
        = \frac{n_\text{rot} 2 \pi }{\Omega dt_\text{FVW}}
        = \frac{n_\text{rot} 60 }{\Omega_\text{RPM} dt_\text{FVW}}
        \qquad \text{(integer)}
 
 
-The wake of OLAF consists of two regions defined as "near wake" (NW) and "far wake" (FW), where the far consists of rolled-up tip and root vortices. 
-The far wake has reduced accuracy, therefore  velocity profiles crossing the far wake will likely be inaccurate. 
-The role of the far wake is to reduce the computational time. For increased accuracy, it is recommended to use a longer near wake and a shorter far wake. 
+The wake of OLAF consists of two regions defined as "near wake" (NW) and "far wake" (FW), where the far consists of rolled-up tip and root vortices.
+The far wake has reduced accuracy, therefore  velocity profiles crossing the far wake will likely be inaccurate.
+The role of the far wake is to reduce the computational time. For increased accuracy, it is recommended to use a longer near wake and a shorter far wake.
 The far wake may be removed altogether.
 
-The near wake and far wake are further decomposed into two regions, a region where the vortex filaments are free to convect, and another one where the filaments convect with a frozen, averaged induced velocity. 
-The advantage of having a "frozen" wake region, is that it mitigates the impact of wake truncation which is an erroneous boundary condition (vortex lines cannot end in the fluid). If the wake is truncated while still being "free", then the vorticity will rollup in this region. 
-Another advantage is that in the absence of diffusion, the wake tends to become excessively distorted downstream, reaching limit on the validity of the vortex filament representation. 
-It is therefore useful to have a frozen far-wake region. 
+The near wake and far wake are further decomposed into two regions, a region where the vortex filaments are free to convect, and another one where the filaments convect with a frozen, averaged induced velocity (the average is computed per rotor).
+The advantage of having a "frozen" wake region, is that it mitigates the impact of wake truncation which is an erroneous boundary condition (vortex lines cannot end in the fluid). If the wake is truncated while still being "free", then the vorticity will rollup in this region.
+Another advantage is that in the absence of diffusion, the wake tends to become excessively distorted downstream, reaching limit on the validity of the vortex filament representation.
+It is therefore useful to have a frozen far-wake region.
 The total number of wake panels is equal to the number of free near-wake panels, frozen near-wake panels, free far-wake panels and frozen far-wake panels:
 
 .. math::
-   
+
     n_\text{target} = n_\text{NW} + n_\text{FW} = n_\text{NW,Free} + n_\text{NW,Frozen} + n_\text{FW,Free} + n_\text{FW,Frozen}
 
 OLAF input file defines
@@ -125,11 +125,11 @@ The python script provided at the end of this section implements these guideline
 
 General considerations:
 
-- If you obtain a power coefficient above the Betz limit, most likely your number of panels is not set correctly according to these guidelines (number of panels too small). 
+- If you obtain a power coefficient above the Betz limit, most likely your number of panels is not set correctly according to these guidelines (number of panels too small).
 - If a far wake is used, do not set it as "free" for more than half of the length (i.e. nFWPanelsFree =< nFWPanels/2)
 - The near wake is the most accurate. If computational time is not much of a concern, a long near wake is preferred, with a short or no far wake.
-- For now, it's recommended to always have a frozen near wake or frozen far wake to avoid the error introduced by the wake truncation. 
-- Wake velocity profiles may be erroneous within the far wake. 
+- For now, it's recommended to always have a frozen near wake or frozen far wake to avoid the error introduced by the wake truncation.
+- Wake velocity profiles may be erroneous within the far wake.
 - Write the wake (**WrVTK=1, or 2**) at regular interval (e.g. every 100 time steps) for visual inspection
 
 
