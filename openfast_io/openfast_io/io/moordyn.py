@@ -223,7 +223,7 @@ def read_MoorDyn(fst_vt, moordyn_file):
             f.readline()
 
             # Lines
-            fst_vt['MoorDyn']['Line_ID']          = []
+            fst_vt['MoorDyn']['Line_ID']     = []
             fst_vt['MoorDyn']['LineType']    = []
             fst_vt['MoorDyn']['AttachA']     = []
             fst_vt['MoorDyn']['AttachB']     = []
@@ -239,6 +239,38 @@ def read_MoorDyn(fst_vt, moordyn_file):
                 fst_vt['MoorDyn']['UnstrLen'].append(float(data_line[4]))
                 fst_vt['MoorDyn']['NumSegs'].append(int(data_line[5]))
                 fst_vt['MoorDyn']['Outputs'].append(str(data_line[6]))
+                data_line = readline_filterComments(f).split()
+            data_line = ''.join(data_line)  # re-join for reading next section uniformly
+
+        elif '---' in data_line and 'slipsupport' in data_line: 
+            f.readline()
+            f.readline()
+
+            # Lines
+            fst_vt['MoorDyn']['SlipSupport_ID']        = []
+            fst_vt['MoorDyn']['SlipSupport_Point']     = []
+            fst_vt['MoorDyn']['SlipSupport_Line']      = []
+            fst_vt['MoorDyn']['SlipSupport_Width']     = []
+            fst_vt['MoorDyn']['SlipSupport_K']         = []
+            fst_vt['MoorDyn']['SlipSupport_Zeta']      = []
+            fst_vt['MoorDyn']['SlipSupport_MuS']       = []
+            fst_vt['MoorDyn']['SlipSupport_MuK']       = []
+            fst_vt['MoorDyn']['SlipSupport_VTol']      = []
+            fst_vt['MoorDyn']['SlipSupport_VS']        = []
+            fst_vt['MoorDyn']['SlipSupport_StickDisp'] = []
+            data_line = readline_filterComments(f).split()
+            while data_line[0] and data_line[0][:3] != '---': # OpenFAST searches for ---, so we'll do the same
+                fst_vt['MoorDyn']['SlipSupport_ID'].append(int(data_line[0]))
+                fst_vt['MoorDyn']['SlipSupport_Point'].append(int(data_line[1]))
+                fst_vt['MoorDyn']['SlipSupport_Line'].append(int(data_line[2]))
+                fst_vt['MoorDyn']['SlipSupport_Width'].append(float(data_line[3]))
+                fst_vt['MoorDyn']['SlipSupport_K'].append(float(data_line[4]))
+                fst_vt['MoorDyn']['SlipSupport_Zeta'].append(float(data_line[5]))
+                fst_vt['MoorDyn']['SlipSupport_MuS'].append(float(data_line[6]))
+                fst_vt['MoorDyn']['SlipSupport_MuK'].append(float(data_line[7]))
+                fst_vt['MoorDyn']['SlipSupport_VTol'].append(float(data_line[8]))
+                fst_vt['MoorDyn']['SlipSupport_VS'].append(float(data_line[9]))
+                fst_vt['MoorDyn']['SlipSupport_StickDisp'].append(float(data_line[10]))
                 data_line = readline_filterComments(f).split()
             data_line = ''.join(data_line)  # re-join for reading next section uniformly
 
@@ -483,6 +515,25 @@ def write_MoorDyn(fst_vt, *, FAST_runDirectory, FAST_namingOut):
         ln.append('{:^11d}'.format(fst_vt['MoorDyn']['NumSegs'][i]))
         ln.append('{:^11}'.format(fst_vt['MoorDyn']['Outputs'][i]))
         f.write(" ".join(ln) + '\n')
+
+    if 'SlipSupport_ID' in fst_vt['MoorDyn'] and fst_vt['MoorDyn']['SlipSupport_ID']: # there are slip support inputs
+        f.write('---------------------- SLIP SUPPORTS ----------------------\n')
+        f.write(" ".join(['{:<11s}'.format(i) for i in ['ID', 'Point', 'Line', 'Width', 'K', 'Zeta', 'MuS', 'MuK', 'VTol', 'VS', 'StickDisp']])+'\n')
+        f.write(" ".join(['{:<11s}'.format(i) for i in ['(-)', '(-)', '(-)', '(h)', '(N/m)', '(-)',  '(-)', '(-)', '(m/s)', '(m/s)', '(m)']])+'\n')
+        for i in range(len(fst_vt['MoorDyn']['SlipSupport_ID'])):
+            ln = []
+            ln.append('{:<7d}'.format(fst_vt['MoorDyn']['SlipSupport_ID'][i]))
+            ln.append('{:^11d}'.format(fst_vt['MoorDyn']['SlipSupport_Point'][i]))
+            ln.append('{:^11d}'.format(fst_vt['MoorDyn']['SlipSupport_Line'][i]))
+            ln.append('{:^11.4f}'.format(fst_vt['MoorDyn']['SlipSupport_Width'][i]))
+            ln.append('{:^11.4e}'.format(fst_vt['MoorDyn']['SlipSupport_K'][i]))
+            ln.append('{:^11.4f}'.format(fst_vt['MoorDyn']['SlipSupport_Zeta'][i]))
+            ln.append('{:^11.4f}'.format(fst_vt['MoorDyn']['SlipSupport_MuS'][i]))
+            ln.append('{:^11.4f}'.format(fst_vt['MoorDyn']['SlipSupport_MuK'][i]))
+            ln.append('{:^11.4e}'.format(fst_vt['MoorDyn']['SlipSupport_VTol'][i]))
+            ln.append('{:^11.4e}'.format(fst_vt['MoorDyn']['SlipSupport_VS'][i]))
+            ln.append('{:^11.4e}'.format(fst_vt['MoorDyn']['SlipSupport_StickDisp'][i]))
+            f.write(" ".join(ln) + '\n')
 
     if 'Failure_ID' in fst_vt['MoorDyn'] and fst_vt['MoorDyn']['Failure_ID']: # there are failure inputs
         f.write('---------------------- FAILURE ----------------------\n')
