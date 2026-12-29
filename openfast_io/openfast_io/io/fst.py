@@ -46,6 +46,8 @@ def read_MainInput(fst_vt, *, FAST_directory, FAST_InputFile):
     fst_vt['Fst']['RhoInf']  = float_read(f.readline().split()[0])
     fst_vt['Fst']['ConvTol']  = float_read(f.readline().split()[0])
     fst_vt['Fst']['MaxConvIter']  = int(f.readline().split()[0])
+    fst_vt['Fst']['AutoRelax'] = bool_read(f.readline().split()[0])
+    fst_vt['Fst']['RelaxFactor'] = float_read(f.readline().split()[0])
     fst_vt['Fst']['DT_UJac']  = float_read(f.readline().split()[0])
     fst_vt['Fst']['UJacSclFact']  = float_read(f.readline().split()[0])
 
@@ -182,6 +184,8 @@ def write_MainInput(fst_vt, *, FAST_runDirectory, FAST_namingOut):
     f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['RhoInf'], 'RhoInf', '- Numerical damping parameter for tight coupling generalized-alpha integrator (-) [0.0 to 1.0]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['ConvTol'], 'ConvTol', '- Convergence iteration error tolerance for tight coupling generalized alpha integrator (-)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['MaxConvIter'], 'MaxConvIter', '- Maximum number of convergence iterations for tight coupling generalized alpha integrator (-)\n'))
+    f.write('{!s:<22} {:<11} {:}'.format(fst_vt['Fst']['AutoRelax'], 'AutoRelax', '- Adaptive under-relaxation for the tight-coupling iterative solver (flag) [default=true]\n'))
+    f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['RelaxFactor'], 'RelaxFactor', '- Constant or initial (if AutoRelax) under-relaxation factor for the tight-coupling iterative solver (-) [>0 and <=1; default=0.7 if AutoRelax=false; default=0.3 if AutoRelax=true]\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['DT_UJac'], 'DT_UJac', '- Time between calls to get Jacobians (s)\n'))
     f.write('{:<22} {:<11} {:}'.format(fst_vt['Fst']['UJacSclFact'], 'UJacSclFact', '- Scaling factor used in Jacobians (-)\n'))
     f.write('---------------------- FEATURE SWITCHES AND FLAGS ------------------------------\n')
