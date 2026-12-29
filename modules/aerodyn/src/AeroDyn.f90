@@ -2344,7 +2344,7 @@ subroutine AD_CalcWind_GS(t, u, FlowField, p, p_AD, m, GSInflow, StartNode, ErrS
                                        NoAcc, ErrStat2, ErrMsg2, &
                                        BoxExceedAllow=.true.)
       if(Failed()) return
-   else
+   else if (associated(FlowField)) then ! without a flow field (e.g., CompInflow=0), keep the initial (or input) values, as in AD_CalcWind_Rotor
       call IfW_FlowField_GetVelAcc(FlowField, StartNode, t, &
                                     real(u%GSMotion%Position + u%GSMotion%TranslationDisp, ReKi), &
                                     GSInflow%InflowVel, &
