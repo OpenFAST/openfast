@@ -4370,6 +4370,11 @@ subroutine SetOutputsFromBEMT( p, u, m, y )
          ! forces and the x/z-components of moments back into the mirrored rotor frame.
          q = 0.5 * p%airDens * m%BEMT_y%Vrel(j,k)**2              ! dynamic pressure of the jth node in the kth blade
          c = p%BEMT%chord(j,k)
+
+         ! Nodes where the tip- or hub-loss factor F is 0 have no load. The prescribed inductions (a=1, a'=0) remove only the
+         ! axial velocity. BEM_weight brings the load back when the BEM solution is turned off at low TSR.
+         if ( p%BEMT%useInduction .and. p%BEMT%FixedInductions(j,k) ) q = q * (1.0_ReKi - m%BEMT%BEM_weight)
+
          forceAirfoil(1)  = Cxa * q * c
          forceAirfoil(2)  = p%RotDir * Cya * q * c
          forceAirfoil(3)  = 0.0_reki
