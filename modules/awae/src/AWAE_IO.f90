@@ -36,7 +36,9 @@ MODULE AWAE_IO
    character(*),   parameter  :: AWAE_Nickname = 'AWAE'
     
    public :: AWAE_IO_InitGridInfo
-   public :: ReadLowResWindVTK, ReadWindAMReX
+   public :: ReadLowResWindVTK, ReadWindAMReX, ReadWindAMReX_Partial, AMReXBoxLayout
+   public :: AMReXStartTimesDiffer
+   public :: DisWindVTKBinary, DisWindVTKExt
 
    interface
       subroutine ReadVTK_inflow_info(FileName, Desc, dims, origin, gridSpacing, vecLabel, values, read_values, err_stat, err_msg) BIND(C,name='ReadVTK_inflow_info')     
@@ -57,6 +59,29 @@ MODULE AWAE_IO
    
    contains
 
+!> Are the disturbed-wind VTK files of this run written as legacy BINARY files?
+!! With partial reading of the low-resolution AMReX domain, cells that were not read are NaN. The legacy ASCII parser of
+!! VTK (and so ParaView) cannot read the text "NaN" and loses the rest of the file; a BINARY file carries NaN as a bit
+!! pattern and loads correctly. All disturbed-wind files of such a run (low-res volume and slices, and high-res volumes)
+!! are binary, so a run has one format. Runs without partial reading keep the ASCII files.
+pure logical function DisWindVTKBinary(p)
+   type(AWAE_ParameterType), intent(in) :: p   !< Parameters
+   DisWindVTKBinary = p%PartialLowRead
+end function DisWindVTKBinary
+
+!----------------------------------------------------------------------------------------------------------------------------------
+!> File-name ending of the disturbed-wind VTK files: ".bin.vtk" when they are binary (see DisWindVTKBinary), else ".vtk"
+pure function DisWindVTKExt(p) result(Ext)
+   type(AWAE_ParameterType), intent(in) :: p   !< Parameters
+   character(:), allocatable            :: Ext
+   if (DisWindVTKBinary(p)) then
+      Ext = ".bin.vtk"
+   else
+      Ext = ".vtk"
+   end if
+end function DisWindVTKExt
+
+!----------------------------------------------------------------------------------------------------------------------------------
 subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
    integer(IntKi),             intent(in   ) :: n            !< Low-resolution time step increment
    integer(IntKi),             intent(in   ) :: WrDisSkp1    !< Number of low resolution time step increments per one output increment
@@ -74,18 +99,21 @@ subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
    INTEGER(IntKi)                 :: nt, n_out 
    REAL(ReKi)                     :: t_out
    character(p%VTK_tWidth)        :: Tstr  ! string for current VTK write-out step (padded with zeros)
-   
+
+   errStat = ErrID_None
+   errMsg  = ""
+
    n_out = n/WrDisSkp1
    t_out = n*p%DT_low
 
    ! TimeStamp
    write(Tstr, '(i' // trim(Num2LStr(p%VTK_tWidth)) //'.'// trim(Num2LStr(p%VTK_tWidth)) // ')') n_out ! TODO use n instead..
 
-   FileName = trim(p%OutFileVTKRoot)//".Low.Dis."//trim(Tstr)//".vtk"
-   call WrVTK_SP_header( FileName, "Low resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2 )
+   FileName = trim(p%OutFileFFvtkRoot)//".Low.Dis."//trim(Tstr)//DisWindVTKExt(p)
+   call WrVTK_SP_header( FileName, "Low resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
       call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
       if (ErrStat >= AbortErrLev) return
-   call WrVTK_SP_vectors3D( Un, "Velocity", p%LowRes%nXYZ, p%LowRes%oXYZ, p%LowRes%dXYZ, m%Vdist_low, errStat2, errMsg2 )
+   call WrVTK_SP_vectors3D( Un, "Velocity", p%LowRes%nXYZ, p%LowRes%oXYZ, p%LowRes%dXYZ, m%Vdist_low, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
       call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
       if (ErrStat >= AbortErrLev) return
     
@@ -93,12 +121,12 @@ subroutine WriteDisWindFiles( n, WrDisSkp1, p, y, m, errStat, errMsg )
       ! We are only writing out the first of the high res data for a given low res time step
       ! NOTE: y%Vdist_high(nt)%data(:,:,:,:,1) is at T=t_low, and index 0 is at T=t_low-DT_high
       
-      FileName = trim(p%OutFileVTKRoot)//".HighT"//trim(num2lstr(nt))//".Dis."//trim(Tstr)//".vtk"
-      call WrVTK_SP_header( FileName, "High resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2 )
+      FileName = trim(p%OutFileFFvtkRoot)//".HighT"//trim(num2lstr(nt))//".Dis."//trim(Tstr)//DisWindVTKExt(p)
+      call WrVTK_SP_header( FileName, "High resolution disturbed wind for time = "//trim(num2lstr(t_out))//" seconds.", Un, errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
          call SetErrStat(errStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
 
-      call WrVTK_SP_vectors3D( Un, "Velocity", p%HighRes(nt)%nXYZ, p%HighRes(nt)%oXYZ, p%HighRes(nt)%dXYZ, y%Vdist_high(nt)%data(:,:,:,:,1), errStat2, errMsg2 )
+      call WrVTK_SP_vectors3D( Un, "Velocity", p%HighRes(nt)%nXYZ, p%HighRes(nt)%oXYZ, p%HighRes(nt)%dXYZ, y%Vdist_high(nt)%data(:,:,:,:,1), errStat2, errMsg2, Binary=DisWindVTKBinary(p) )
          call SetErrStat(ErrStat2, errMsg2, ErrStat, ErrMsg, RoutineName)
          if (ErrStat >= AbortErrLev) return
        
@@ -161,7 +189,7 @@ end subroutine ReadHighResWindVTK
 
 
 !----------------------------------------------------------------------------------------------------------------------------------   
-!> This subroutine read the AMReX at a given time step `n`
+!> This subroutine reads the AMReX sub-volume `sv` at a given time step `n`
 subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
    use amrex_utils
 
@@ -171,28 +199,133 @@ subroutine ReadWindAMReX(sv, n, p, Vamb, ErrStat, ErrMsg)
    real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Array which will contain the grid of ambient wind velocities
    integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
    character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
-  
-   character(len=2048) :: FileName       ! Name of output file
-   character(len=12)   :: DirIndex       ! Directory index suffix 
-   integer(IntKi)      :: i
 
-   ! If sub-volume is 0 then this is low-resolution file
-   if (sv == 0) then
-      write(DirIndex,'(i'//trim(Num2LStr(p%DirIndexLen))//')') p%DirStartNum + p%DirIndexDeltaLow * n
-   else
-      write(DirIndex,'(i'//trim(Num2LStr(p%DirIndexLen))//')') p%DirStartNum + p%DirIndexDeltaHigh * n
-   end if
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
 
-   ! Prepend zeros in front of index number
-   do i = 1, p%DirIndexLen
-      if (DirIndex(i:i) /= " ") exit
-      DirIndex(i:i) = '0'
-   end do
-
-   FileName = trim(p%WindFilePath)//"_"//trim(num2lstr(sv))//"_"//DirIndex(1:p%DirIndexLen)
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
    call amrex_read_data(FileName, Vamb, ErrStat, ErrMsg)
 
 end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> This subroutine reads the AMReX boxes of sub-volume `sv` at time step `n` whose X-Y footprint touches a cell marked in
+!! ReadMask (nonzero = needed; [NX,NY], Z not masked). Boxes that are read are copied whole; cells of Vamb in boxes that
+!! are not read are not modified.
+subroutine ReadWindAMReX_Partial(sv, n, p, Vamb, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+   use amrex_utils
+
+   integer(IntKi),           intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),           intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType), intent(in   )  :: p               !< Parameters
+   real(SiKi), contiguous,   intent(inout)  :: Vamb(:,:,:,:)   !< Full grid of ambient wind velocities; only the boxes read are written
+   integer(IntKi),           intent(in   )  :: ReadMask(:,:)   !< X-Y cells needed (nonzero), [NX,NY]
+   integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+   integer(IntKi), optional, intent(  out)  :: NumBoxesRead    !< Number of AMReX boxes read
+   integer(IntKi), optional, intent(  out)  :: NumBoxes        !< Total number of AMReX boxes in the plotfile
+
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
+
+   if (present(NumBoxesRead)) NumBoxesRead = 0
+   if (present(NumBoxes))     NumBoxes     = 0
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) return
+   call amrex_read_data_masked(FileName, Vamb, ReadMask, ErrStat, ErrMsg, NumBoxesRead, NumBoxes)
+
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> This subroutine returns the box layout of the AMReX plotfile of sub-volume `sv` at time step `n`: the lower and upper
+!! corner cells of each box as 0-based grid indices, in the order of Level_0/Cell_H.
+subroutine AMReXBoxLayout(sv, n, p, dims_expected, BoxLo, BoxHi, ErrStat, ErrMsg)
+   use amrex_utils
+
+   integer(IntKi),              intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),              intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType),    intent(in   )  :: p               !< Parameters
+   integer(IntKi),              intent(in   )  :: dims_expected(3) !< Grid dimensions the plotfile must have
+   integer(IntKi), allocatable, intent(  out)  :: BoxLo(:,:)      !< Lower corner of each box, (3, nBoxes)
+   integer(IntKi), allocatable, intent(  out)  :: BoxHi(:,:)      !< Upper corner of each box, (3, nBoxes)
+   integer(IntKi),              intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),                intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+
+   character(len=2048) :: FileName       ! Name of the AMReX plotfile directory
+
+   call AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   if (ErrStat >= AbortErrLev) then
+      allocate(BoxLo(3,0), BoxHi(3,0))
+      return
+   end if
+   call amrex_box_layout(FileName, dims_expected, BoxLo, BoxHi, ErrStat, ErrMsg)
+
+end subroutine
+
+!----------------------------------------------------------------------------------------------------------------------------------   
+!> Build the AMReX plotfile directory name for sub-volume `sv` at time step `n`
+subroutine AMReXDirName(sv, n, p, FileName, ErrStat, ErrMsg)
+   integer(IntKi),           intent(in   )  :: sv              ! Sub-volume {0: low-res, 1+: high-res turbine}
+   integer(IntKi),           intent(in   )  :: n               !< time increment
+   type(AWAE_ParameterType), intent(in   )  :: p               !< Parameters
+   character(*),             intent(  out)  :: FileName        !< Name of the AMReX plotfile directory
+   integer(IntKi),           intent(  out)  :: ErrStat         !< Error status of the operation
+   character(*),             intent(  out)  :: ErrMsg          !< Error message if errStat /= ErrID_None
+
+   character(*), parameter :: RoutineName = 'ReadWindAMReX'   ! kept so error messages are unchanged
+   character(len=16)   :: DirIndex       ! Directory index suffix
+   character(len=16)   :: NumStr         ! Directory index without padding
+   integer(IntKi)      :: DirIndexNum    ! Directory index for this time step
+   integer(IntKi)      :: nLo, nHi       ! Bounds of the index table
+
+   FileName = ""
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+
+   ! Look up the directory index for this time step. Sub-volume 0 is the low-resolution domain,
+   ! sub-volume 1+ is turbine sv's high-resolution domain. Both tables are indexed by the 0-based
+   ! time step number and were built in AWAE_IO_InitGridInfo by matching header times, so they
+   ! carry no assumption that the LES advanced at a constant time step.
+   if (sv == 0) then
+      if (.not. allocated(p%DirIndexLow)) then
+         call SetErrStat(ErrID_Fatal, 'the low-resolution AMReX directory table was never populated; '// &
+                         'AWAE_IO_InitGridInfo did not complete successfully.', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      nLo = lbound(p%DirIndexLow, 1);  nHi = ubound(p%DirIndexLow, 1)
+      if (n < nLo .or. n > nHi) then
+         call SetErrStat(ErrID_Fatal, 'requested low-resolution AMReX time step '//trim(Num2LStr(n))// &
+                         ', but only steps '//trim(Num2LStr(nLo))//' through '//trim(Num2LStr(nHi))// &
+                         ' were located during initialization.', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      DirIndexNum = p%DirIndexLow(n)
+   else
+      if (.not. allocated(p%DirIndexHigh)) then
+         call SetErrStat(ErrID_Fatal, 'the high-resolution AMReX directory table was never populated; '// &
+                         'AWAE_IO_InitGridInfo did not complete successfully.', ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      nLo = lbound(p%DirIndexHigh, 1);  nHi = ubound(p%DirIndexHigh, 1)
+      if (n < nLo .or. n > nHi) then
+         call SetErrStat(ErrID_Fatal, 'requested high-resolution AMReX time step '//trim(Num2LStr(n))// &
+                         ' for sub-volume '//trim(Num2LStr(sv))//', but only steps '//trim(Num2LStr(nLo))// &
+                         ' through '//trim(Num2LStr(nHi))//' were located during initialization.', &
+                         ErrStat, ErrMsg, RoutineName)
+         return
+      end if
+      DirIndexNum = p%DirIndexHigh(n)
+   end if
+
+   ! Left-pad the index with zeros to DirIndexLen characters, widening the field when the
+   ! index needs more digits.  DirIndexLen is a *minimum* width, matching amrex::Concatenate,
+   ! which pads with setw(mindigits); a fixed-width edit descriptor would overflow to '****'
+   ! once a run passes 10**DirIndexLen steps.
+   write(NumStr,'(I0)') DirIndexNum
+   DirIndex = repeat('0', max(0, p%DirIndexLen - len_trim(NumStr)))//trim(NumStr)
+
+   FileName = trim(p%WindFilePath)//"_"//trim(num2lstr(sv))//"_"//trim(DirIndex)
+
+end subroutine AMReXDirName
 
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> Flat array of Cartesian point coordinates
@@ -216,6 +349,15 @@ subroutine flatCartGridCoordinates(Origin, n, d, GridP)
       end do
    end do
 end subroutine flatCartGridCoordinates
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Do the starting simulation times of two AMReX sub-volumes differ? Uses the tolerance with which the AMReX reader
+!! matches header times to time steps (amrex_find_subvols): 1e-9 relative, and at least 1e-6 s.
+pure logical function AMReXStartTimesDiffer(TimeRef, Time)
+   real(DbKi), intent(in) :: TimeRef   !< Starting time of the reference (low-resolution) sub-volume (s)
+   real(DbKi), intent(in) :: Time      !< Starting time of the sub-volume to check (s)
+   AMReXStartTimesDiffer = abs(Time - TimeRef) > max(1.0e-6_DbKi, 1.0e-9_DbKi*(abs(TimeRef) + abs(Time)))
+end function AMReXStartTimesDiffer
+
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> Initialize low and high res grid from VTK or InflowWind 
 !! Set grid points, perform sanity checks
@@ -238,6 +380,7 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
    real(ReKi)                                 :: gridSpacing(3)       ! spacing between grid points in each of the 3 directions (dX,dY,dZ)
    real(ReKi)                                 :: gridSpacingWAT(3)    ! 
    real(DbKi)                                 :: Time 
+   real(DbKi)                                 :: TimeLow              ! simulation time of the starting low-res AMReX directory
    character(1024)                            :: FileName             ! Name of output file     
    character(1024)                            :: desc                 ! Line describing the contents of the file
    character(1024)                            :: vecLabel             ! descriptor of the vector data
@@ -250,8 +393,9 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
    integer(IntKi)                             :: nChunksX, nChunksY
    integer(IntKi)                             :: nChunkPointsX, nChunkPointsY
    integer(IntKi), allocatable                :: ChunkIndicesX(:,:), ChunkIndicesY(:,:)
-   integer(IntKi)                             :: StartIndexNum, IndexDelta
-   
+   integer(IntKi)                             :: NumStepHigh          ! Number of high-res time slices required
+   integer(IntKi), allocatable                :: DirIndexTmp(:)       ! Per-sub-volume index table, for cross-checking
+
    errStat = ErrID_None
    errMsg  = ""
    
@@ -296,10 +440,11 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
       FileName = trim(p%WindFilePath)//"_0_"//p%DirStartIndex
       call amrex_read_header(FileName, Time, dims, gridSpacing, origin, ErrStat2, ErrMsg2)
       if (Failed()) return
+      TimeLow = Time    ! reference starting time for the high-resolution sub-volumes
 
-      ! Search directory for time slices of this sub-volume
-      call amrex_find_subvols(p%WindFilePath, 0, p%dt_low, p%NumDT, p%DirStartIndex, &
-                              StartIndexNum, p%DirIndexDeltaLow, ErrStat2, ErrMsg2)
+      ! Build the time step -> directory index table for the low-resolution sub-volume
+      call amrex_find_subvols(p%WindFilePath, 0, p%dt_low, p%NumDT, trim(p%DirStartIndex), &
+                              p%DirIndexLow, ErrStat2, ErrMsg2)
       if (Failed()) return
 
    end select
@@ -329,7 +474,6 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
    p%LowRes%nXYZ = dims
    p%LowRes%nPoints = product(dims)
    p%LowRes%Size = gridSpacing * real(dims - 1, ReKi)
-   p%LowRes%Center = origin + 0.5_ReKi * p%LowRes%Size
    
    ! Polar data
    p%dPol = (gridSpacing(1)+gridSpacing(2)+gridSpacing(3))/3.0_ReKi
@@ -501,18 +645,51 @@ subroutine AWAE_IO_InitGridInfo(InitInp, p, InitOut, errStat, errMsg)
          call amrex_read_header(FileName, Time, dims, gridSpacing, origin, ErrStat2, ErrMsg2)
          if (Failed()) return
 
-         ! Search directory for time slices of this sub-volume
-         call amrex_find_subvols(p%WindFilePath, nt, p%dt_high, p%NumDT*p%n_high_low-1, p%DirStartIndex, &
-                                 StartIndexNum, IndexDelta, ErrStat2, ErrMsg2)
+         ! Every sub-volume starts from the same directory index, so every starting directory must hold the same
+         ! simulation time as the low-resolution one. The directory tables below are built from times relative to each
+         ! sub-volume's own start, so without this check sub-volumes offset in time by a constant would pass and wind
+         ! from different instants would be combined.
+         if (AMReXStartTimesDiffer(TimeLow, Time)) then
+            call SetErrStat(ErrID_Fatal, "the starting directory of high-resolution AMReX sub-volume "//trim(Num2LStr(nt))// &
+                            " ('"//trim(FileName)//"') is at simulation time "//trim(Num2LStr(Time))// &
+                            " s, but the starting low-resolution directory is at "//trim(Num2LStr(TimeLow))// &
+                            " s. All sub-volumes must be output at the same times.", ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+
+         ! Number of high-resolution time slices actually read by AWAE_UpdateStates:
+         ! indices n*n_high_low + i_hl for n = 0..NumDT-1 and i_hl = 0..n_high_low, where
+         ! i_hl is forced to 0 on the final low-res step.  The largest index reached is
+         ! therefore (NumDT-1)*n_high_low, so (NumDT-1)*n_high_low + 1 slices are needed.
+         NumStepHigh = (p%NumDT - 1)*p%n_high_low + 1
+
+         ! Build the time step -> directory index table for this sub-volume
+         call amrex_find_subvols(p%WindFilePath, nt, p%dt_high, NumStepHigh, trim(p%DirStartIndex), &
+                                 DirIndexTmp, ErrStat2, ErrMsg2)
          if (Failed()) return
 
-         ! If first turbine, save index delta, otherwise ensure that it is the same
+         ! All high-resolution sub-volumes must be written at the same simulation times: FAST.Farm
+         ! has a single DT_High for the whole farm, so a sub-volume on a different set of times
+         ! would silently supply the wrong instant to its turbine. Keep sub-volume 1's table and
+         ! verify the rest match it element by element -- comparing only the stride, as was done
+         ! previously, accepts a sequence uniformly offset from the others. (When the reader
+         ! fast-verifies a sub-volume by directory name it returns sub-volume 1's table, making
+         ! this compare a formality; it is meaningful whenever a full header scan ran.)
          if (nt == 1) then
-            p%DirIndexDeltaHigh = IndexDelta
-         else if (p%DirIndexDeltaHigh /= IndexDelta) then
-            call SetErrStat(ErrID_Fatal, "got different index delta for sub-volume "//trim(Num2LStr(nt))//" than for sub-volume 1", &
-                            ErrStat, ErrMsg, RoutineName)
-            return
+            call move_alloc(DirIndexTmp, p%DirIndexHigh)
+         else
+            do n = 0, NumStepHigh - 1
+               if (DirIndexTmp(n) /= p%DirIndexHigh(n)) then
+                  call SetErrStat(ErrID_Fatal, "high-resolution AMReX sub-volume "//trim(Num2LStr(nt))// &
+                                  " is not written at the same simulation times as sub-volume 1. At high-resolution"// &
+                                  " time step "//trim(Num2LStr(n))//" sub-volume "//trim(Num2LStr(nt))// &
+                                  " uses directory index "//trim(Num2LStr(DirIndexTmp(n)))//" but sub-volume 1 uses "// &
+                                  trim(Num2LStr(p%DirIndexHigh(n)))//". All sub-volumes must be output at the same times.", &
+                                  ErrStat, ErrMsg, RoutineName)
+                  return
+               end if
+            end do
+            deallocate(DirIndexTmp)
          end if
 
       end select

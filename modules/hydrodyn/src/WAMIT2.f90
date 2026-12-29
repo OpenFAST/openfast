@@ -491,6 +491,30 @@ SUBROUTINE WAMIT2_Init( InitInp, p, y, m, ErrStat, ErrMsg )
       ENDIF
 
 
+         !> Check that each file has data for the bodies this module computes loads for.  The load calculations
+         !! index the data for bodies 1 to p%NBody.
+      IF ( p%MnDriftF ) THEN
+         IF ( MnDriftData%DataIs3D ) THEN
+            CALL CheckNumBodies( MnDriftData%Data3D%NumBodies, MnDriftData%Filename )
+         ELSE
+            CALL CheckNumBodies( MnDriftData%Data4D%NumBodies, MnDriftData%Filename )
+         ENDIF
+      ENDIF
+      IF ( p%NewmanAppF ) THEN
+         IF ( NewmanAppData%DataIs3D ) THEN
+            CALL CheckNumBodies( NewmanAppData%Data3D%NumBodies, NewmanAppData%Filename )
+         ELSE
+            CALL CheckNumBodies( NewmanAppData%Data4D%NumBodies, NewmanAppData%Filename )
+         ENDIF
+      ENDIF
+      IF ( p%DiffQTFF ) CALL CheckNumBodies( DiffQTFData%Data4D%NumBodies, DiffQTFData%Filename )
+      IF ( p%SumQTFF  ) CALL CheckNumBodies( SumQTFData%Data4D%NumBodies,  SumQTFData%Filename  )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
+
+
          !-------------------------------------------------------------------------------------------------------------
          !> 4. At this point, all the data from the WAMIT second order output files should be loaded.  We can now proceed
          !!    to perform the calculations for each of the methods.  For the call to the method, we pass the dataset
@@ -735,6 +759,24 @@ SUBROUTINE WAMIT2_Init( InitInp, p, y, m, ErrStat, ErrMsg )
 
    END SUBROUTINE CleanUp
 
+
+   !-------------------------------------------------------------------------------------------------------------------------------
+   !> This subroutine checks that a second-order file has data for at least the p%NBody bodies this module computes loads for.
+   !-------------------------------------------------------------------------------------------------------------------------------
+   SUBROUTINE CheckNumBodies( NumBodiesFile, FileName )
+      INTEGER(IntKi),   INTENT(IN   )  :: NumBodiesFile    !< Number of bodies found in the file
+      CHARACTER(*),     INTENT(IN   )  :: FileName         !< Name of the file
+
+      IF ( NumBodiesFile < p%NBody ) THEN
+         CALL SetErrStat( ErrID_Fatal, ' '//TRIM(FileName)//' contains data for '//TRIM(Num2LStr(NumBodiesFile))//' WAMIT bodies, but '// &
+                  TRIM(Num2LStr(p%NBody))//' are needed.', ErrStat, ErrMsg, RoutineName )
+      ELSE IF ( NumBodiesFile > p%NBody ) THEN
+         CALL SetErrStat( ErrID_Warn, ' '//TRIM(FileName)//' contains data for '//TRIM(Num2LStr(NumBodiesFile))//' WAMIT bodies, but only '// &
+                  'the first '//TRIM(Num2LStr(p%NBody))//' are used.', ErrStat, ErrMsg, RoutineName )
+      END IF
+
+   END SUBROUTINE CheckNumBodies
+
 END SUBROUTINE WAMIT2_Init
 
 
@@ -860,7 +902,7 @@ END SUBROUTINE WAMIT2_Init
             IF (TmpFlag) EXIT
             DO ThisDim=1,6
                Idx = (IBody-1)*6+ThisDim
-               IF ( p%MnDriftDims(IBody) ) THEN        ! Flag indicating which dimension we are calculating for
+               IF ( p%MnDriftDims(ThisDim) ) THEN        ! Flag indicating which dimension we are calculating for
                   IF ( MnDriftData%Data4D%DataIsSparse(Idx) .AND. MnDriftData%Data4D%LoadComponents(Idx) ) THEN
                      TmpFlag = .TRUE.
                      EXIT ! inner DO
@@ -1014,9 +1056,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                            dirInRange = GetAngleInRange(Coord3(2),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord3(2) = tmpDir
-                           dirInRange = GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord3(3) = tmpDir
+                           IF (.NOT. GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                           Coord3(3) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord3(2) = W2WvDir1Range(1)
+                                 Coord3(3) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,beta1,beta2)
@@ -1035,9 +1085,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                            dirInRange = GetAngleInRange(Coord4(3),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord4(3) = tmpDir
-                           dirInRange = GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord4(4) = tmpDir
+                           IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                           Coord4(4) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord4(3) = W2WvDir1Range(1)
+                                 Coord4(4) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)
@@ -1296,7 +1354,7 @@ END SUBROUTINE WAMIT2_Init
          IF (ErrStatTmp /= 0) CALL SetErrStat(ErrID_Fatal,' Cannot allocate temporary array for interpolation of 3D QTF data.', &
                                                 ErrStat, ErrMsg, RoutineName)
       ELSE
-         ALLOCATE( TmpData4D(NewmanAppData%Data4D%NumWvFreq1,NewmanAppData%Data4D%NumWvFreq1,NewmanAppData%Data4D%NumWvDir1,NewmanAppData%Data4D%NumWvDir2),STAT=ErrStatTmp )
+         ALLOCATE( TmpData4D(NewmanAppData%Data4D%NumWvFreq1,NewmanAppData%Data4D%NumWvFreq2,NewmanAppData%Data4D%NumWvDir1,NewmanAppData%Data4D%NumWvDir2),STAT=ErrStatTmp )
          IF (ErrStatTmp /= 0) CALL SetErrStat(ErrID_Fatal,' Cannot allocate temporary array for interpolation of 4D QTF data.', &
                                                 ErrStat, ErrMsg, RoutineName)
       ENDIF
@@ -1429,9 +1487,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                            dirInRange = GetAngleInRange(Coord3(2),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord3(2) = tmpDir
-                           dirInRange = GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord3(3) = tmpDir
+                           IF (.NOT. GetAngleInRange(Coord3(3),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                           Coord3(3) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord3(2) = W2WvDir1Range(1)
+                                 Coord3(3) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,beta1,beta2)
@@ -1449,9 +1515,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                            dirInRange = GetAngleInRange(Coord4(3),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord4(3) = tmpDir
-                           dirInRange = GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord4(4) = tmpDir
+                           IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                           Coord4(4) = tmpDir
                            IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              IF ( aWaveElevC == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                                 ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                                 ! any heading, so look up an in-range heading instead of stopping
+                                 Coord4(3) = W2WvDir1Range(1)
+                                 Coord4(4) = W2WvDir2Range(1)
+                              ELSE
+                                 CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                              END IF
                            END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)
@@ -1470,6 +1544,8 @@ END SUBROUTINE WAMIT2_Init
                      ELSE     ! outside the frequency range
 
                         QTF_Value = CMPLX(0.0,0.0,SiKi)
+                        ErrStatTmp = ErrID_None    ! no interpolation was done
+                        ErrMsgTmp  = ''
 
                      ENDIF    ! frequency check
 
@@ -1523,11 +1599,6 @@ END SUBROUTINE WAMIT2_Init
             ELSE IF (p%PtfmYMod .EQ. 1) THEN
                PRPHdg = -PI + (iHdg-1) * TwoPi/REAL(p%NExctnHdg,ReKi)
             END IF
-            ! Set rotation
-            ! NOTE: RotateZMatrixT is the rotation from local to global.
-            RotateZMatrixT(1,:) = (/  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg), -sin(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
-            RotateZMatrixT(2,:) = (/  sin(InitInp%PtfmRefztRot(IBody)+PRPHdg),  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
-
             ! Loop through all the frequencies
             DO J=1,InitInp%WaveField%NStepWave2
 
@@ -1544,7 +1615,8 @@ END SUBROUTINE WAMIT2_Init
                   !        direction associated with it through the equal energy approach used in multidirectional waves.
 
                   WaveNmbr1   = WaveNumber ( REAL(Omega1,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
-                  TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J)*D2R) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J)*D2R) )
+                  !  The wave direction is taken relative to the reference yaw (PRPHdg): the body offset rotates with it about the origin, as in the first-order excitation.
+                  TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J)*D2R - PRPHdg) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J)*D2R - PRPHdg) )
                   PhaseShiftXY = CMPLX( cos(TmpReal1), -sin(TmpReal1) )
 
                   ! Apply the phase shift
@@ -1555,13 +1627,8 @@ END SUBROUTINE WAMIT2_Init
                endif
 
 
-               ! Apply the rotation to get back to global frame  -- Term 1
-               NewmanTerm1C(J,iHdg,1:2) = MATMUL(RotateZMatrixT, NewmanTerm1C(J,iHdg,1:2))
-               NewmanTerm1C(J,iHdg,4:5) = MATMUL(RotateZMatrixT, NewmanTerm1C(J,iHdg,4:5))
-
-               ! Apply the rotation to get back to global frame  -- Term 2
-               NewmanTerm2C(J,iHdg,1:2) = MATMUL(RotateZMatrixT, NewmanTerm2C(J,iHdg,1:2))
-               NewmanTerm2C(J,iHdg,4:5) = MATMUL(RotateZMatrixT, NewmanTerm2C(J,iHdg,4:5))
+               ! NOTE: the rotation back to the global frame is applied to the force after squaring (below). The Newman terms
+               !       are square roots of the load, so rotating them before squaring would mix the components incorrectly.
 
             ENDDO    ! J=1,InitInp%WaveField%NStepWave2
          ENDDO    ! iHdg = 1,p%NExctnHdg+1
@@ -1579,7 +1646,7 @@ END SUBROUTINE WAMIT2_Init
 
                ! Now we apply the FFT to the first piece.
                CALL ApplyCFFT(  NewmanTerm1t(:), NewmanTerm1C(:,iHdg,ThisDim), FFT_Data, ErrStatTmp )
-               CALL SetErrStat(ErrStatTmp,ErrMsgTmp,ErrStat,ErrMsg,RoutineName)
+               CALL SetErrStat(ErrStatTmp,'Error occurred while applying the FFT to term 1 of the Newman approximation.',ErrStat,ErrMsg,RoutineName)
                IF ( ErrStat >= AbortErrLev ) THEN
                   IF (ALLOCATED(TmpData3D))        DEALLOCATE(TmpData3D,STAT=ErrStatTmp)
                   IF (ALLOCATED(TmpData4D))        DEALLOCATE(TmpData4D,STAT=ErrStatTmp)
@@ -1593,7 +1660,7 @@ END SUBROUTINE WAMIT2_Init
 
                ! Now we apply the FFT to the second piece.
                CALL ApplyCFFT( NewmanTerm2t(:), NewmanTerm2C(:,iHdg,ThisDim), FFT_Data, ErrStatTmp )
-               CALL SetErrStat(ErrStatTmp,ErrMsgTmp,ErrStat,ErrMsg,RoutineName)
+               CALL SetErrStat(ErrStatTmp,'Error occurred while applying the FFT to term 2 of the Newman approximation.',ErrStat,ErrMsg,RoutineName)
                IF ( ErrStat >= AbortErrLev ) THEN
                   IF (ALLOCATED(TmpData3D))        DEALLOCATE(TmpData3D,STAT=ErrStatTmp)
                   IF (ALLOCATED(TmpData4D))        DEALLOCATE(TmpData4D,STAT=ErrStatTmp)
@@ -1615,6 +1682,22 @@ END SUBROUTINE WAMIT2_Init
                NewmanAppForce(InitInp%WaveField%NStepWave,iHdg,Idx) = NewmanAppForce(0,iHdg,Idx)
 
             ENDDO    ! ThisDim -- index to current dimension
+
+            ! Rotate the force (not the Newman terms) back to the global frame
+            ! NOTE: RotateZMatrixT is the rotation from local to global.
+            IF (p%PtfmYMod .EQ. 0) THEN
+               PRPHdg = InitInp%PtfmRefY
+            ELSE IF (p%PtfmYMod .EQ. 1) THEN
+               PRPHdg = -PI + (iHdg-1) * TwoPi/REAL(p%NExctnHdg,ReKi)
+            END IF
+            RotateZMatrixT(1,:) = (/  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg), -sin(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
+            RotateZMatrixT(2,:) = (/  sin(InitInp%PtfmRefztRot(IBody)+PRPHdg),  cos(InitInp%PtfmRefztRot(IBody)+PRPHdg) /)
+            Idx = (IBody-1)*6
+            DO J=0,InitInp%WaveField%NStepWave
+               NewmanAppForce(J,iHdg,Idx+1:Idx+2) = MATMUL(RotateZMatrixT, NewmanAppForce(J,iHdg,Idx+1:Idx+2))
+               NewmanAppForce(J,iHdg,Idx+4:Idx+5) = MATMUL(RotateZMatrixT, NewmanAppForce(J,iHdg,Idx+4:Idx+5))
+            ENDDO
+
          ENDDO    ! iHdg -- current PRP heading
       ENDDO    ! IBody -- current body
 
@@ -1775,7 +1858,7 @@ END SUBROUTINE WAMIT2_Init
 
 
          ! Setup temporary arrays that we will be passing the data to the interpolation routines in.
-      ALLOCATE( TmpData4D(DiffQTFData%Data4D%NumWvFreq1,DiffQTFData%Data4D%NumWvFreq1,DiffQTFData%Data4D%NumWvDir1,DiffQTFData%Data4D%NumWvDir2),STAT=ErrStatTmp )
+      ALLOCATE( TmpData4D(DiffQTFData%Data4D%NumWvFreq1,DiffQTFData%Data4D%NumWvFreq2,DiffQTFData%Data4D%NumWvDir1,DiffQTFData%Data4D%NumWvDir2),STAT=ErrStatTmp )
       IF (ErrStatTmp /= 0) CALL SetErrStat(ErrID_Fatal,' Cannot allocate temporary array for interpolation of 4D QTF data.', &
                                              ErrStat, ErrMsg, RoutineName)
 
@@ -1903,9 +1986,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                         dirInRange = GetAngleInRange(Coord4(3),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord4(3) = tmpDir
-                        dirInRange = GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord4(4) = tmpDir
+                        IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                        Coord4(4) = tmpDir
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) .OR. aWaveElevC2 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                              ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                              ! any heading, so look up an in-range heading instead of stopping
+                              Coord4(3) = W2WvDir1Range(1)
+                              Coord4(4) = W2WvDir2Range(1)
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -1930,8 +2021,9 @@ END SUBROUTINE WAMIT2_Init
 
                            WaveNmbr1   = WaveNumber ( REAL(Omega1,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
                            WaveNmbr2   = WaveNumber ( REAL(Omega2,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
-                           TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J+K)*D2R) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J+K)*D2R) )
-                           TmpReal2    = WaveNmbr2 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(K)*D2R)   + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(K)*D2R)   )
+                           !  The wave direction is taken relative to the reference yaw (PtfmRefY): the body offset rotates with it about the origin, as in the first-order excitation.
+                           TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J+K)*D2R - InitInp%PtfmRefY) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J+K)*D2R - InitInp%PtfmRefY) )
+                           TmpReal2    = WaveNmbr2 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(K)*D2R - InitInp%PtfmRefY)   + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(K)*D2R - InitInp%PtfmRefY)   )
 
                            ! Set the phase shift for the set of difference frequencies
                            PhaseShiftXY = CMPLX( cos(TmpReal1 - TmpReal2), -sin(TmpReal1 - TmpReal2) )
@@ -2196,7 +2288,7 @@ END SUBROUTINE WAMIT2_Init
 
 
          ! Setup temporary arrays that we will be passing the data to the interpolation routines in.
-      ALLOCATE( TmpData4D(SumQTFData%Data4D%NumWvFreq1,SumQTFData%Data4D%NumWvFreq1,SumQTFData%Data4D%NumWvDir1,SumQTFData%Data4D%NumWvDir2),STAT=ErrStatTmp )
+      ALLOCATE( TmpData4D(SumQTFData%Data4D%NumWvFreq1,SumQTFData%Data4D%NumWvFreq2,SumQTFData%Data4D%NumWvDir1,SumQTFData%Data4D%NumWvDir2),STAT=ErrStatTmp )
       IF (ErrStatTmp /= 0) CALL SetErrStat(ErrID_Fatal,' Cannot allocate temporary array for interpolation of 4D QTF data.', &
                                              ErrStat, ErrMsg, RoutineName)
 
@@ -2287,9 +2379,9 @@ END SUBROUTINE WAMIT2_Init
                LastIndex4 = (/0,0,0,0/)
 
                   ! The limits look a little funny.  But remember we are placing the value in the 2*J location,
-                  ! so we cannot overun the end of the array, and the highest frequency must be zero.  The
-                  ! floor function is just in case (NStepWave2 - 1) is an odd number
-               DO J=1,FLOOR(REAL(InitInp%WaveField%NStepWave2-1)/2.0_SiKi)
+                  ! so we cannot overun the end of the array.  The value at the Nyquist frequency (2*J = NStepWave2)
+                  ! is made real before the FFT (see below).
+               DO J=1,InitInp%WaveField%NStepWave2/2
 
                      ! The frequency
                   Omega1   = REAL(J,ReKi) * InitInp%WaveField%WaveDOmega
@@ -2311,9 +2403,17 @@ END SUBROUTINE WAMIT2_Init
 
                         ! Make sure the wave headings are in the correct range
                      dirInRange = GetAngleInRange(Coord4(3),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord4(3) = tmpDir
-                     dirInRange = GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord4(4) = tmpDir
+                     IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                     Coord4(4) = tmpDir
                      IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                        CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                        IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                           ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                           ! any heading, so look up an in-range heading instead of stopping
+                           Coord4(3) = W2WvDir1Range(1)
+                           Coord4(4) = W2WvDir2Range(1)
+                        ELSE
+                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                        END IF
                      END IF
 
                         ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -2338,7 +2438,8 @@ END SUBROUTINE WAMIT2_Init
                         !        direction associated with it through the equal energy approach used in multidirectional waves.
 
                         WaveNmbr1   = WaveNumber ( REAL(Omega1,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
-                        TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J)*D2R) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J)*D2R) )
+                        !  The wave direction is taken relative to the reference yaw (PtfmRefY): the body offset rotates with it about the origin, as in the first-order excitation.
+                        TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J)*D2R - InitInp%PtfmRefY) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J)*D2R - InitInp%PtfmRefY) )
 
                         ! Set the phase shift for the set of sum frequencies
                         PhaseShiftXY = CMPLX( cos(TmpReal1 + TmpReal1), -sin(TmpReal1 + TmpReal1) )
@@ -2392,6 +2493,7 @@ END SUBROUTINE WAMIT2_Init
 
 
                   ! Outer loop to create the Term2ArrayC. This is stepwise through the sum frequencies.
+                  ! The value at the Nyquist frequency (J = NStepWave2) is made real before the FFT (see below).
                DO J=1,InitInp%WaveField%NStepWave2
 
                      ! Calculate the frequency  -- This is the sum frequency.
@@ -2432,9 +2534,17 @@ END SUBROUTINE WAMIT2_Init
 
                            ! Make sure the wave headings are in the correct range
                         dirInRange = GetAngleInRange(Coord4(3),W2WvDir1Range(1),W2WvDir1Range(2),tmpDir); Coord4(3) = tmpDir
-                        dirInRange = GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir); Coord4(4) = tmpDir
+                        IF (.NOT. GetAngleInRange(Coord4(4),W2WvDir2Range(1),W2WvDir2Range(2),tmpDir)) dirInRange = .FALSE.
+                        Coord4(4) = tmpDir
                         IF (.NOT. dirInRange) THEN ! Somewhat redundant check. Can be removed in the future.
-                           CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           IF ( aWaveElevC1 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) .OR. aWaveElevC2 == CMPLX(0.0_SiKi,0.0_SiKi,SiKi) ) THEN
+                              ! Zero-amplitude component (e.g., WaveMod=7 leaves unlisted frequencies at WaveDirArr = 0): its load is zero for
+                              ! any heading, so look up an in-range heading instead of stopping
+                              Coord4(3) = W2WvDir1Range(1)
+                              Coord4(4) = W2WvDir2Range(1)
+                           ELSE
+                              CALL SetErrStat(ErrID_Fatal,' Wave heading out of range.', ErrStat, ErrMsg, RoutineName)
+                           END IF
                         END IF
 
                            ! get the interpolated value for F(omega1,omega2,beta1,beta2)  --> QTF_Value
@@ -2459,8 +2569,9 @@ END SUBROUTINE WAMIT2_Init
 
                            WaveNmbr1   = WaveNumber ( REAL(Omega1,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
                            WaveNmbr2   = WaveNumber ( REAL(Omega2,SiKi), InitInp%Gravity, InitInp%WaveField%EffWtrDpth )    ! SiKi returned
-                           TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(K)*D2R)   + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(K)*D2R)   )
-                           TmpReal2    = WaveNmbr2 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J-K)*D2R) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J-K)*D2R) )
+                           !  The wave direction is taken relative to the reference yaw (PtfmRefY): the body offset rotates with it about the origin, as in the first-order excitation.
+                           TmpReal1    = WaveNmbr1 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(K)*D2R - InitInp%PtfmRefY)   + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(K)*D2R - InitInp%PtfmRefY)   )
+                           TmpReal2    = WaveNmbr2 * ( InitInp%PtfmRefxt(1)*cos(InitInp%WaveField%WaveDirArr(J-K)*D2R - InitInp%PtfmRefY) + InitInp%PtfmRefyt(1)*sin(InitInp%WaveField%WaveDirArr(J-K)*D2R - InitInp%PtfmRefY) )
 
                            ! Set the phase shift for the set of sum frequencies
                            PhaseShiftXY = CMPLX( cos(TmpReal1 + TmpReal2), -sin(TmpReal1 + TmpReal2) )
@@ -2507,6 +2618,13 @@ END SUBROUTINE WAMIT2_Init
          ENDDO    ! J=1,InitInp%WaveField%NStepWave2
 
 
+
+         !----------------------------------------------------
+         ! Nyquist frequency: at the time steps, a component at the Nyquist frequency is 2*Re(X)*(-1)^n. The FFT
+         ! doubles the other frequencies but not the Nyquist one and requires it to be real, so store 2*Re(X) there.
+         !----------------------------------------------------
+         Term1ArrayC(InitInp%WaveField%NStepWave2,:) = CMPLX( 2.0_SiKi*REAL(Term1ArrayC(InitInp%WaveField%NStepWave2,:),SiKi), 0.0_SiKi, SiKi )
+         Term2ArrayC(InitInp%WaveField%NStepWave2,:) = CMPLX( 2.0_SiKi*REAL(Term2ArrayC(InitInp%WaveField%NStepWave2,:),SiKi), 0.0_SiKi, SiKi )
 
          !----------------------------------------------------
          ! Apply the FFT to get time domain results
@@ -3326,6 +3444,10 @@ END SUBROUTINE WAMIT2_Init
          ! Find out which load components are actually in use
       CALL UniqueRealValues( RawData3D(:,4), TmpRealArr, K, ErrStatTmp,ErrMsgTmp )
       CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
 
          ! Now figure out how many bodies there are. Each body will have up to 6 components.  The component
          ! column can be up to 6*N where N is the number of bodies in the file.  We will assume that we don't
@@ -3343,7 +3465,13 @@ END SUBROUTINE WAMIT2_Init
 
          ! Now that we know how many bodies are in the file, allocate the size of the arrays
       CALL AllocAry( Data3D%DataIsSparse,   6*Data3D%NumBodies, ' Array for tracking which dimension indices are sparsely populated', ErrStatTmp, ErrMsgTmp )
+      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
       CALL AllocAry( Data3D%LoadComponents, 6*Data3D%NumBodies, ' Array for tracking which dimension indices contain information',    ErrStatTmp, ErrMsgTmp )
+      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
       Data3D%DataIsSparse = .TRUE.        ! Assume the data is sparse, then change this after checking on the dimensions of interest.
 
 
@@ -3399,11 +3527,11 @@ END SUBROUTINE WAMIT2_Init
          ! If no zero frequency was supplied, add the two points for step-change before first entered frequency
       IF ( .NOT. HaveZeroFreq1) THEN
          Data3D%WvFreq1( 1 )                 = 0.0_SiKi
-         Data3D%WvFreq1( 2 )                 = MAX( TmpWvFreq1(1) - 10.0_SiKi*EPSILON(0.0_SiKi), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing
+         Data3D%WvFreq1( 2 )                 = MAX( MIN( TmpWvFreq1(1) - 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(TmpWvFreq1(1),-1.0_SiKi) ), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing (also for large frequencies)
       ENDIF
 
          ! add the two points for step-change after last entered frequency
-      Data3D%WvFreq1( Data3D%NumWvFreq1-1 )     = Data3D%WvFreq1(Data3D%NumWvFreq1-2) + 10.0_SiKi*EPSILON(0.0_SiKi)
+      Data3D%WvFreq1( Data3D%NumWvFreq1-1 )     = MAX( Data3D%WvFreq1(Data3D%NumWvFreq1-2) + 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(Data3D%WvFreq1(Data3D%NumWvFreq1-2),1.0_SiKi) )
       Data3D%WvFreq1( Data3D%NumWvFreq1   )     = HUGE(1.0_SiKi)/5 ! floating overflow occurs later with arithmetic so I divided by a small constant
 
 
@@ -3424,6 +3552,7 @@ END SUBROUTINE WAMIT2_Init
       ENDIF
 
       Data3D%DataMask = .FALSE.     ! Populate this later
+      Data3D%DataSet  = CMPLX(0.0_SiKi,0.0_SiKi,SiKi)   ! Entries not given in the file (and not filled by symmetry) are zero
 
 
 
@@ -3517,9 +3646,9 @@ END SUBROUTINE WAMIT2_Init
             !! The value of \f$ \alpha \f$ is 1 for \f$ k = 1,2,3 \f$ and 2 for \f$ k = 4,5,6 \f$.
 
             ! Here K is used for \f$ alpha \f$ in the dimensionalization equation.
-         IF ( TmpCoord(4) <=3 ) THEN
+         IF ( MOD(TmpCoord(4)-1,6) < 3 ) THEN    ! force component of any body (1-3, 7-9, ...)
             K = 1
-         ELSE
+         ELSE                                  ! moment component
             K = 2
          ENDIF
 
@@ -3531,7 +3660,7 @@ END SUBROUTINE WAMIT2_Init
 
          IF ( Data3D%DataMask( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4) ) ) THEN
             IF ( .NOT. EqualRealNos(REAL(Data3D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4) ),SiKi), &
-                                REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData3D(I,7)               ,SiKi)) .AND. &
+                                REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData3D(I,7)               ,SiKi)) .OR. &
                  .NOT. EqualRealNos( AIMAG(Data3D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4) ) ), &
                                 REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData3D(I,8)               ,SiKi)) ) THEN
                CALL SetErrStat( ErrID_Fatal, ' Line '//TRIM(Num2Lstr(NumHeaderLines+I))//' of '//TRIM(Filename3D)// &
@@ -3578,7 +3707,10 @@ END SUBROUTINE WAMIT2_Init
                   ! (beta_2,beta_1) element if it exists.  We don't need to check the beta_1 = beta_2
                   ! elements.
                DO J=1,Data3D%NumWvDir1
-                  DO K=J,Data3D%NumWvDir2
+                  DO K=1,Data3D%NumWvDir2
+
+                        ! The mirror element (K,J) must exist in both direction arrays
+                     IF ( J > Data3D%NumWvDir2 .OR. K > Data3D%NumWvDir1 ) CYCLE
 
                         ! Only non-diagonal elements
                      IF ( .NOT. EqualRealNos( Data3D%WvDir1(J), Data3D%WvDir2(K) ) ) THEN
@@ -3595,7 +3727,7 @@ END SUBROUTINE WAMIT2_Init
                                  ! See if the diagonal mirror one (WvDir2,WvDir1) value is not filled,
                                  ! and fill it if empty
                               IF ( .NOT. Data3D%DataMask( I, K, J, L )  ) THEN
-                                 Data3D%DataSet ( I, K, J, L ) = Data3D%DataSet( I, J, K, L )
+                                 Data3D%DataSet ( I, K, J, L ) = CONJG( Data3D%DataSet( I, J, K, L ) )
                                  Data3D%DataMask( I, K, J, L ) = .TRUE.
                               ENDIF
                            ENDIF
@@ -3935,8 +4067,8 @@ END SUBROUTINE WAMIT2_Init
          IF ( EqualRealNos(RawData4D(I,1), 0.0_SiKi) ) THEN
             RawData4D(I,1) = HighFreq1 * OnePlusEps
          ENDIF
-         IF ( EqualRealNos(RawData4D(I,1), 0.0_SiKi) ) THEN
-            RawData4D(I,1) = HighFreq2 * OnePlusEps
+         IF ( EqualRealNos(RawData4D(I,2), 0.0_SiKi) ) THEN
+            RawData4D(I,2) = HighFreq2 * OnePlusEps
          ENDIF
       ENDDO
 
@@ -4020,12 +4152,17 @@ END SUBROUTINE WAMIT2_Init
 
          ! Find out which load components are actually in use
       CALL UniqueRealValues( RawData4D(:,5), TmpRealArr, K, ErrStatTmp,ErrMsgTmp )
+      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
 
          ! Now figure out how many bodies there are. Each body will have up to 6 components.  The component
          ! column can be up to 6*N where N is the number of bodies in the file.  We will assume that we don't
          ! skip groups of bodies.
       Data4D%NumBodies = ceiling((maxval(TmpRealArr)-0.1_ReKi) / 6.0_ReKi)    ! Account for any uncertainty in the number
-      IF ( Data4D%NumBodies < 1 ) CALL SetErrStat( ErrID_Fatal, ' No WAMIT bodies found (no positive load component numbers in column 4) in '// &
+      IF ( Data4D%NumBodies < 1 ) CALL SetErrStat( ErrID_Fatal, ' No WAMIT bodies found (no positive load component numbers in column 5) in '// &
                      TRIM(Filename4D)//'.', ErrStat,ErrMsg,RoutineName )
       IF ( Data4D%NumBodies > 1 ) CALL SetErrStat( ErrID_Info, ' Found data for '//TRIM(Num2LStr(Data4D%NumBodies))//' WAMIT bodies in '// &
                      TRIM(Filename4D)//'.', ErrStat,ErrMsg,RoutineName )
@@ -4037,7 +4174,13 @@ END SUBROUTINE WAMIT2_Init
 
          ! Now that we know how many bodies are in the file, allocate the size of the arrays
       CALL AllocAry( Data4D%DataIsSparse,   6*Data4D%NumBodies, ' Array for tracking which dimension indices are sparsely populated', ErrStatTmp, ErrMsgTmp )
+      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
       CALL AllocAry( Data4D%LoadComponents, 6*Data4D%NumBodies, ' Array for tracking which dimension indices contain information',    ErrStatTmp, ErrMsgTmp )
+      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
+      IF ( ErrStat >= AbortErrLev ) THEN
+         CALL CleanUp()
+         RETURN
+      ENDIF
       Data4D%DataIsSparse = .TRUE.        ! Assume the data is sparse, then change this after checking on the dimensions of interest.
 
      CALL SetErrStat( ErrStatTmp, ErrMsgTmp, ErrStat, ErrMsg, RoutineName )
@@ -4048,7 +4191,7 @@ END SUBROUTINE WAMIT2_Init
       Data4D%LoadComponents = .FALSE.
       DO I=1,K
          IF ( NINT(TmpRealArr(I)) < 1 .OR. NINT(TmpRealArr(K)) > 6*Data4D%NumBodies ) THEN
-            CALL SetErrStat( ErrID_Fatal, ' Load components listed in column 4 of '//TRIM(Filename4D)// &
+            CALL SetErrStat( ErrID_Fatal, ' Load components listed in column 5 of '//TRIM(Filename4D)// &
                   ' must be between 1 and '//TRIM(Num2LStr(6*Data4D%NumBodies))//' for '//TRIM(Num2LStr(Data4D%NumBodies))// &
                   ' WAMIT bodies.', ErrStat,ErrMsg,RoutineName)
             CALL CleanUp()
@@ -4117,11 +4260,11 @@ END SUBROUTINE WAMIT2_Init
          ! If no zero frequency was supplied, add the two points for step-change before first entered frequency
       IF ( .NOT. HaveZeroFreq1) THEN
          Data4D%WvFreq1( 1 )                 = 0.0_SiKi
-         Data4D%WvFreq1( 2 )                 = MAX( TmpWvFreq1(1) - 10.0_SiKi*EPSILON(0.0_SiKi), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing
+         Data4D%WvFreq1( 2 )                 = MAX( MIN( TmpWvFreq1(1) - 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(TmpWvFreq1(1),-1.0_SiKi) ), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing (also for large frequencies)
       ENDIF
 
          ! add the two points for step-change after last entered frequency
-      Data4D%WvFreq1( Data4D%NumWvFreq1-1 )     = Data4D%WvFreq1(Data4D%NumWvFreq1-2) + 10.0_SiKi*EPSILON(0.0_SiKi)
+      Data4D%WvFreq1( Data4D%NumWvFreq1-1 )     = MAX( Data4D%WvFreq1(Data4D%NumWvFreq1-2) + 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(Data4D%WvFreq1(Data4D%NumWvFreq1-2),1.0_SiKi) )
       Data4D%WvFreq1( Data4D%NumWvFreq1   )     = HUGE(1.0_SiKi)/5 ! floating overflow occurs later with arithmetic so I divided by a small constant
 
 
@@ -4132,11 +4275,11 @@ END SUBROUTINE WAMIT2_Init
          ! If no zero frequency was supplied, add the two points for step-change before first entered frequency
       IF ( .NOT. HaveZeroFreq2) THEN
          Data4D%WvFreq2( 1 )                 = 0.0_SiKi
-         Data4D%WvFreq2( 2 )                 = MAX( TmpWvFreq2(1) - 10.0_SiKi*EPSILON(0.0_SiKi), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing
+         Data4D%WvFreq2( 2 )                 = MAX( MIN( TmpWvFreq2(1) - 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(TmpWvFreq2(1),-1.0_SiKi) ), 0.0_SiKi )  ! make sure the Frequencies are still monotonically increasing (also for large frequencies)
       ENDIF
 
          ! add the two points for step-change after last entered frequency
-      Data4D%WvFreq2( Data4D%NumWvFreq2-1 )     = Data4D%WvFreq2(Data4D%NumWvFreq2-2) + 10.0_SiKi*EPSILON(0.0_SiKi)
+      Data4D%WvFreq2( Data4D%NumWvFreq2-1 )     = MAX( Data4D%WvFreq2(Data4D%NumWvFreq2-2) + 10.0_SiKi*EPSILON(0.0_SiKi), NEAREST(Data4D%WvFreq2(Data4D%NumWvFreq2-2),1.0_SiKi) )
       Data4D%WvFreq2( Data4D%NumWvFreq2   )     = HUGE(1.0_SiKi)/5 ! floating overflow occurs later with arithmetic so I divided by a small constant
 
 
@@ -4160,6 +4303,7 @@ END SUBROUTINE WAMIT2_Init
       ENDIF
 
       Data4D%DataMask = .FALSE.     ! Populate this later
+      Data4D%DataSet  = CMPLX(0.0_SiKi,0.0_SiKi,SiKi)   ! Entries not given in the file (and not filled by symmetry) are zero
 
 
 
@@ -4279,9 +4423,9 @@ END SUBROUTINE WAMIT2_Init
             !! The value of \f$ \alpha \f$ is 1 for \f$ k = 1,2,3 \f$ and 2 for \f$ k = 4,5,6 \f$.
 
             ! Here K is used for \f$ alpha \f$ in the dimensionalization equation.
-         IF ( TmpCoord(5) <=3 ) THEN
+         IF ( MOD(TmpCoord(5)-1,6) < 3 ) THEN    ! force component of any body (1-3, 7-9, ...)
             K = 1
-         ELSE
+         ELSE                                  ! moment component
             K = 2
          ENDIF
 
@@ -4293,7 +4437,7 @@ END SUBROUTINE WAMIT2_Init
 
          IF ( Data4D%DataMask( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) ) THEN
             IF ( .NOT. EqualRealNos( REAL(Data4D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) ),SiKi), &
-                                     REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData4D(I,8)                            ,SiKi)) .AND. &
+                                     REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData4D(I,8)                            ,SiKi)) .OR. &
                  .NOT. EqualRealNos(AIMAG(Data4D%DataSet( TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) )), &
                                      REAL(InitInp%WaveField%RhoXg * InitInp%WAMITULEN**K * RawData4D(I,9)                            ,SiKi))) THEN
                CALL SetErrStat( ErrID_Fatal, ' Line '//TRIM(Num2Lstr(NumHeaderLines+I))//' of '//TRIM(Filename4D)// &
@@ -4342,14 +4486,15 @@ END SUBROUTINE WAMIT2_Init
             ! Check if the corresponding value has been filled in already or not.  If not, check if
             ! the value of the frequencies are compatible with each other (will not be true if the
             ! stepsize in the frequencies is different), and that the heading grids are compatible.
-            IF ( TmpCoord(4) <= Data4D%NumWvDir1 .AND. TmpCoord(3) <= Data4D%NumWvDir2 ) THEN   ! heading indices must exist in both sets
+            IF ( TmpCoord(4) <= Data4D%NumWvDir1 .AND. TmpCoord(3) <= Data4D%NumWvDir2 .AND. &      ! heading indices must exist in both sets
+                 TmpCoord(2) <= Data4D%NumWvFreq1 .AND. TmpCoord(1) <= Data4D%NumWvFreq2 ) THEN     ! and so must the frequency indices
             IF ( EqualRealNos( Data4D%WvDir1(TmpCoord(3)), Data4D%WvDir2(TmpCoord(3)) ) .AND. &
                  EqualRealNos( Data4D%WvDir1(TmpCoord(4)), Data4D%WvDir2(TmpCoord(4)) ) ) THEN
             IF ( .NOT. Data4D%DataMask( TmpCoord(2), TmpCoord(1), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) ) THEN
 
                   ! Equal stepsize check
                IF ( EqualRealNos( Data4D%WvFreq1(TmpCoord(1)), Data4D%WvFreq2(TmpCoord(1)) ) .AND. &
-                    EqualRealNos( Data4D%WvFreq1(TmpCoord(1)), Data4D%WvFreq2(TmpCoord(1)) )) THEN
+                    EqualRealNos( Data4D%WvFreq1(TmpCoord(2)), Data4D%WvFreq2(TmpCoord(2)) )) THEN
 
                      ! Value not filled in and the frequencies correspond, so we will now fill it in based
                      ! on what type of data this is (sum or difference).  Note that both the frequency
@@ -4373,7 +4518,8 @@ END SUBROUTINE WAMIT2_Init
             ! then there is another rule we can apply to fill in missing values of the wave direction matrix
             ! for this (omega_m,omega_m) pair.
             IF ( EqualRealNos(Data4D%WvFreq1(TmpCoord(1)), Data4D%WvFreq2(TmpCoord(2))) ) THEN
-                  ! Only wave direction elements not on the wave direction diagonal
+                  ! Only wave direction elements not on the wave direction diagonal, whose mirror heading indices exist in both sets
+               IF ( TmpCoord(4) <= Data4D%NumWvDir1 .AND. TmpCoord(3) <= Data4D%NumWvDir2 ) THEN
                IF ( .NOT. EqualRealNos( Data4D%WvDir1(TmpCoord(3)), Data4D%WvDir2(TmpCoord(4)) ) ) THEN
 
                      ! See if WvDir1(J) == WvDir2(J) and WvDir1(K) == WvDir2(K), because
@@ -4384,14 +4530,20 @@ END SUBROUTINE WAMIT2_Init
 
                         ! See if the diagonal mirror one (WvDir2,WvDir1) value is not filled, set it and its flag
                      IF ( .NOT. Data4D%DataMask(TmpCoord(1), TmpCoord(2), TmpCoord(4), TmpCoord(3), TmpCoord(5))  ) THEN
-                        Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = &
-                              Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) )
+                        IF ( Data4D%IsSumForce ) THEN
+                           Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = &
+                                 Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) )
+                        ELSE  ! Difference force: complex conjugate, as in the rule above with omega_m = omega_n
+                           Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = &
+                                 CONJG( Data4D%DataSet(TmpCoord(1), TmpCoord(2), TmpCoord(3), TmpCoord(4), TmpCoord(5) ) )
+                        ENDIF
                         Data4D%DataMask(TmpCoord(1), TmpCoord(2), TmpCoord(4), TmpCoord(3), TmpCoord(5) ) = .TRUE.
                      ENDIF
 
                   ENDIF ! Check that wave directions will pair.
 
                ENDIF
+               ENDIF ! heading indices exist in both sets
 
             ENDIF    ! WvFreq1(TmpCoord(1)) == WvFreq2(TmpCoord(2))
 
@@ -4560,7 +4712,13 @@ END SUBROUTINE WAMIT2_Init
          ! Initialize things
       ErrStat     =  ErrID_None
       ErrMsg      =  ""
+      NumUnique   =  0
 
+         ! An empty array means no usable data rows were found in the file
+      IF ( SIZE(DataArrayIn,1) < 1 ) THEN
+         CALL SetErrStat( ErrID_Fatal, ' No usable data rows found.', ErrStat, ErrMsg, RoutineName )
+         RETURN
+      ENDIF
 
          ! Allocate the temporary array
       CALL AllocAry( TmpRealArray, SIZE(DataArrayIn,1), 'Temporary array for data sorting', ErrStatTmp, ErrMsgTmp )
@@ -4745,6 +4903,13 @@ END SUBROUTINE WAMIT2_Init
             !> Read all the words on the line into the array called 'Words'.  Only the first words will be encountered
             !! will be stored.  The others are empty (i.e. only three words on the line, so the remaining 17 are empty).
          CALL GetWords( TextLine, Words, size(Words), NumWords )
+
+            !> A blank line before the data is skipped with the header lines.  A blank line within the data is
+            !! not counted, because the list-directed reads of the data rows skip it.
+         IF ( NumWords == 0 ) THEN
+            IF ( .NOT. HaveReadData ) NumHeaderLines = NumHeaderLines + 1
+            CYCLE
+         ENDIF
 
 
             !> Now cycle through the first 'NumWords' of non-empty values stored in 'Words'.  Words should contain
@@ -5420,7 +5585,7 @@ SUBROUTINE CheckWvHdg(InitInp,NumWAMITWvDir,WAMITWvDir,WvDirName,ErrStat,ErrMsg)
 
    ! If we are using multidirectional waves, then we should have more than 1 wave direction in the WAMIT file.
    IF ( InitInp%WaveField%WaveMultiDir .AND. (NumWAMITWvDir == 1) ) THEN
-      CALL SetErrStat( ErrID_Fatal,' only contains one '//WvDirName//' wave direction at '//TRIM(Num2LStr(WAMITWvDir(1)))//' degrees'// &
+      CALL SetErrStat( ErrID_Fatal,' only contains one '//WvDirName//' wave direction at '//TRIM(Num2LStr(WAMITWvDir(1)))//' degrees. '// &
                   'It cannot be used with multidirectional waves.  Set WaveDirMod to 0 to use this file.', &
                   ErrStat,ErrMsg,'')
    ELSE
@@ -5435,6 +5600,9 @@ SUBROUTINE CheckWvHdg(InitInp,NumWAMITWvDir,WAMITWvDir,WvDirName,ErrStat,ErrMsg)
       MaxAllowedWvDir = MAXVAL(WAMITWvDir)+RotateZdegOffset+InitInp%PtfmRefY*R2D
       ! For robustness, check every single incident wave direction
       DO I = 0,InitInp%WaveField%NStepWave2
+            ! Skip components with exactly zero amplitude: their direction is not meaningful (e.g., WaveMod=7 leaves the
+            !   zero-frequency component and every frequency not listed in the wave-component file at WaveDirArr = 0)
+         IF ( (InitInp%WaveField%WaveElevC0(1,I) == 0.0_SiKi) .AND. (InitInp%WaveField%WaveElevC0(2,I) == 0.0_SiKi) ) CYCLE
          IF (.NOT. GetAngleInRange(InitInp%WaveField%WaveDirArr(I),MinAllowedWvDir,MaxAllowedWvDir,unusedReal)) THEN
             CALL SetErrStat( ErrID_Fatal,' does not contain the range of wave directions covering '//TRIM(Num2LStr(InitInp%WaveField%WaveDirArr(I)))//' deg for the '//WvDirName//' wave direction.', &
                ErrStat, ErrMsg, '')
@@ -5458,12 +5626,12 @@ FUNCTION GetAngleInRangeR8(inAngle,minAngle,maxAngle,outAngle)
       GetAngleInRangeR8 = .TRUE.
       outAngle = inAngle
    else if (inAngle < minAngle ) then
-      outAngle = inAngle + ceiling((minAngle-inAngle)/360.0)*360.0
+      outAngle = inAngle + ceiling((minAngle-Tol-inAngle)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle < (maxAngle+Tol) ) then
          GetAngleInRangeR8 = .TRUE.
       end if
    else ! inAngle > maxAngle
-      outAngle = inAngle - ceiling((inAngle-maxAngle)/360.0)*360.0
+      outAngle = inAngle - ceiling((inAngle-maxAngle-Tol)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle > (minAngle-Tol) ) then
          GetAngleInRangeR8 = .TRUE.
       end if
@@ -5484,12 +5652,12 @@ FUNCTION GetAngleInRangeR4(inAngle,minAngle,maxAngle,outAngle)
       GetAngleInRangeR4 = .TRUE.
       outAngle = inAngle
    else if (inAngle < minAngle ) then
-      outAngle = inAngle + ceiling((minAngle-inAngle)/360.0)*360.0
+      outAngle = inAngle + ceiling((minAngle-Tol-inAngle)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle < (maxAngle+Tol) ) then
          GetAngleInRangeR4 = .TRUE.
       end if
    else ! inAngle > maxAngle
-      outAngle = inAngle - ceiling((inAngle-maxAngle)/360.0)*360.0
+      outAngle = inAngle - ceiling((inAngle-maxAngle-Tol)/360.0)*360.0  ! smallest number of turns that brings the angle within the tolerance of the range
       if ( outAngle > (minAngle-Tol) ) then
          GetAngleInRangeR4 = .TRUE.
       end if

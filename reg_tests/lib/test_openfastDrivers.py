@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 #*********************************************************************************************************************************
 # LICENSING
 # Copyright (C) 2026  National Laboratory of the Rockies
@@ -16,6 +17,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #*********************************************************************************************************************************
+=======
+>>>>>>> OpenFAST/main
 import os
 from pathlib import Path
 import shlex

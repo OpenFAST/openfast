@@ -23,7 +23,7 @@
 ! - VTK XML format (header and footer, the rest is found in ModMesh for now)
 module VTK
 
-   use Precision, only: IntKi, SiKi, ReKi
+   use Precision, only: IntKi, SiKi, ReKi, B4Ki
    use NWTC_Base, only: ErrID_None, ErrID_Fatal, ErrID_Warn, AbortErrLev, ErrMsgLen
    use NWTC_IO, only: GetNewUnit, NewLine, WrScr, ReadStr, OpenFOutFile
    use NWTC_IO, only: OpenFinpFile, ReadCom, Conv2UC, num2lstr, AllocAry
@@ -33,6 +33,7 @@ module VTK
 
    character(*), parameter :: RFMT='E17.8E3'
    character(*), parameter :: IFMT='I7'
+   character(1), parameter :: VTK_LF = achar(10)    ! line feed: ends each header line of a legacy vtk BINARY file
 
    ! Internal type to ensure the same options are used in between calls for the functions vtk_*
    TYPE, PUBLIC :: VTK_Misc
@@ -671,32 +672,72 @@ contains
    end subroutine ReadVTK_until
 
 !=======================================================================
-!> This routine writes out the heading for an vtk, ascii, structured_points dataset file .
-!! It tries to open a text file for writing and returns the Unit number of the opened file.
-   SUBROUTINE WrVTK_SP_header( FileName, descr, Un, ErrStat, ErrMsg ) 
+!> This routine writes out the heading for a legacy vtk, structured_points dataset file, ASCII by default.
+!! It tries to open a file for writing and returns the Unit number of the opened file.
+!!
+!! With Binary = .true. the file is a legacy vtk BINARY file: the header lines are the same text, and the data that
+!! WrVTK_SP_vectors3D writes (called with the same Binary value) are raw big-endian 32-bit floats. Unlike the ASCII form,
+!! this lets readers such as ParaView load values that are NaN.
+   SUBROUTINE WrVTK_SP_header( FileName, descr, Un, ErrStat, ErrMsg, Binary ) 
    
       CHARACTER(*)    , INTENT(IN   )        :: FileName             !< Name of output file     
       CHARACTER(*)    , INTENT(IN   )        :: descr                !< Line describing the contents of the file
       INTEGER(IntKi)  , INTENT(  OUT)        :: Un                   !< unit number of opened file
       INTEGER(IntKi)  , INTENT(  OUT)        :: ErrStat              !< error level/status of OpenFOutFile operation
       CHARACTER(*)    , INTENT(  OUT)        :: ErrMsg               !< message when error occurs
-   
-      !$OMP critical(fileopenNWTCio_critical)
-      CALL GetNewUnit( Un, ErrStat, ErrMsg )      
-      CALL OpenFOutFile ( Un, TRIM(FileName), ErrStat, ErrMsg )
-      !$OMP end critical(fileopenNWTCio_critical)
-         if (ErrStat >= AbortErrLev) return
+      LOGICAL, OPTIONAL, INTENT(IN  )        :: Binary               !< write a legacy BINARY file (default: ASCII)
+
+      LOGICAL                                :: IsBinary
+      INTEGER(IntKi)                         :: IOS                  ! status of the OPEN statement
+
+      IsBinary = .false.
+      if (present(Binary)) IsBinary = Binary
+
+      if (IsBinary) then
+
+         !$OMP critical(fileopenNWTCio_critical)
+         CALL GetNewUnit( Un, ErrStat, ErrMsg )
+         ! STATUS='REPLACE': a stream file opened over a longer existing file would otherwise keep its old tail
+         OPEN( Un, FILE=TRIM(FileName), STATUS='REPLACE', FORM='UNFORMATTED', ACCESS='STREAM', ACTION='WRITE', IOSTAT=IOS )
+         !$OMP end critical(fileopenNWTCio_critical)
+         if (IOS /= 0) then
+            ErrStat = ErrID_Fatal
+            ErrMsg  = 'WrVTK_SP_header: Cannot open file "'//TRIM(FileName)//'" for writing.'
+            Un      = -1
+            return
+         end if
+         ErrStat = ErrID_None
+         ErrMsg  = ''
+
+         ! The file is an unformatted stream: each line is written as its characters followed by a line feed.
+         ! The description line of a legacy vtk file is limited to 256 characters.
+         WRITE(Un)  '# vtk DataFile Version 3.0'//VTK_LF
+         WRITE(Un)  descr(1:min(len_trim(descr),255))//VTK_LF
+         WRITE(Un)  'BINARY'//VTK_LF
+         WRITE(Un)  'DATASET STRUCTURED_POINTS'//VTK_LF
+
+      else
+
+         !$OMP critical(fileopenNWTCio_critical)
+         CALL GetNewUnit( Un, ErrStat, ErrMsg )      
+         CALL OpenFOutFile ( Un, TRIM(FileName), ErrStat, ErrMsg )
+         !$OMP end critical(fileopenNWTCio_critical)
+            if (ErrStat >= AbortErrLev) return
       
-      WRITE(Un,'(A)')  '# vtk DataFile Version 3.0'
-      WRITE(Un,'(A)')  trim(descr)
-      WRITE(Un,'(A)')  'ASCII'
-      WRITE(Un,'(A)')  'DATASET STRUCTURED_POINTS'
+         WRITE(Un,'(A)')  '# vtk DataFile Version 3.0'
+         WRITE(Un,'(A)')  trim(descr)
+         WRITE(Un,'(A)')  'ASCII'
+         WRITE(Un,'(A)')  'DATASET STRUCTURED_POINTS'
+
+      end if
       
       RETURN
    END SUBROUTINE WrVTK_SP_header
    
    
-   SUBROUTINE WrVTK_SP_vectors3D( Un, dataDescr, dims, origin, gridSpacing, gridVals, ErrStat, ErrMsg ) 
+!> This routine writes the grid description and the vector data of a legacy vtk structured_points file opened by
+!! WrVTK_SP_header, then closes the file. Binary must have the value given to WrVTK_SP_header.
+   SUBROUTINE WrVTK_SP_vectors3D( Un, dataDescr, dims, origin, gridSpacing, gridVals, ErrStat, ErrMsg, Binary ) 
    
       INTEGER(IntKi)  , INTENT(IN   )        :: Un                   !< unit number of previously opened file (via call to WrVTK_SP_header)
       CHARACTER(*)    , INTENT(IN   )        :: dataDescr            !< Short label describing the vector data
@@ -706,8 +747,15 @@ contains
       REAL(SiKi)      , INTENT(IN   )        :: gridVals(:,:,:,:)      !< 3D array of data, size (nX,nY,nZ)
       INTEGER(IntKi)  , INTENT(  OUT)        :: ErrStat              !< error level/status of OpenFOutFile operation
       CHARACTER(*)    , INTENT(  OUT)        :: ErrMsg               !< message when error occurs
+      LOGICAL, OPTIONAL, INTENT(IN  )        :: Binary               !< the file was opened as a legacy BINARY file (default: ASCII)
  
       INTEGER(IntKi)                         :: nPts                 ! Total number of grid points 
+      LOGICAL                                :: IsBinary
+      LOGICAL                                :: LittleEndian         ! byte order of this machine
+      INTEGER(IntKi)                         :: k                    ! index of the last dimension of gridVals
+      INTEGER(IntKi)                         :: nBuf                 ! number of values in one slab of gridVals
+      INTEGER(B4Ki), ALLOCATABLE             :: Buf(:)               ! bit patterns of one slab of gridVals
+      CHARACTER(200)                         :: Line                 ! one header line
       
       if ( .not. (Un > 0) ) then
          ErrStat = ErrID_Fatal
@@ -718,14 +766,57 @@ contains
       ErrStat = ErrID_None
       ErrMsg  = ''
       nPts    = dims(1)*dims(2)*dims(3)
+
+      IsBinary = .false.
+      if (present(Binary)) IsBinary = Binary
+
+      if (IsBinary) then
+
+         ! Header lines, as text followed by a line feed. The origin and spacing carry full precision.
+         WRITE(Line,'(A,3(1X,I0))')           'DIMENSIONS',  dims;          WRITE(Un) trim(Line)//VTK_LF
+         WRITE(Line,'(A,3(1X,ES22.14E3))')    'ORIGIN'    ,  origin;        WRITE(Un) trim(Line)//VTK_LF
+         WRITE(Line,'(A,3(1X,ES22.14E3))')    'SPACING'   ,  gridSpacing;   WRITE(Un) trim(Line)//VTK_LF
+         WRITE(Line,'(A,1X,I0)')              'POINT_DATA',  nPts;          WRITE(Un) trim(Line)//VTK_LF
+         WRITE(Un) 'VECTORS '//trim(dataDescr)//' float'//VTK_LF
+
+         ! Data: 32-bit floats, most significant byte first (legacy vtk binary data are big endian), in array order
+         ! (X fastest). The values go out as bit patterns, so NaN and every other value are written exactly. They are
+         ! written one slab of the last dimension at a time, to keep the copy needed for the byte swap small.
+         LittleEndian = ( iachar(transfer(1_B4Ki, 'a')) == 1 )
+         nBuf = size(gridVals,1)*size(gridVals,2)*size(gridVals,3)
+         allocate(Buf(nBuf), stat=ErrStat)
+         if (ErrStat /= 0) then
+            ErrStat = ErrID_Fatal
+            ErrMsg  = 'WrVTK_SP_vectors3D: could not allocate the buffer for binary output.'
+            !$OMP critical(fileopenNWTCio_critical)
+            close(Un)
+            !$OMP end critical(fileopenNWTCio_critical)
+            return
+         end if
+         ErrStat = ErrID_None
+         do k = 1, size(gridVals,4)
+            Buf = transfer(gridVals(:,:,:,k), Buf, nBuf)
+            if (LittleEndian) then
+               Buf = ior( ior( ishft(iand(Buf, 255_B4Ki), 24),            ishft(iand(ishft(Buf, -8), 255_B4Ki), 16) ), &
+                          ior( ishft(iand(ishft(Buf, -16), 255_B4Ki), 8),  iand(ishft(Buf, -24), 255_B4Ki) ) )
+            end if
+            WRITE(Un) Buf
+         end do
+         WRITE(Un) VTK_LF
+         deallocate(Buf)
+
+      else
       
-      ! Note: gridVals must be stored such that the left-most dimension is X and the right-most dimension is Z
-      WRITE(Un,'(A,3(i5,1X))')    'DIMENSIONS ',  dims
-      WRITE(Un,'(A,3(f10.2,1X))') 'ORIGIN '    ,  origin
-      WRITE(Un,'(A,3(f10.2,1X))') 'SPACING '   ,  gridSpacing
-      WRITE(Un,'(A,i15)')         'POINT_DATA ',  nPts
-      WRITE(Un,'(A)')            'VECTORS '//trim(dataDescr)//' float'
-      WRITE(Un,'(3(f10.2,1X))')   gridVals
+         ! Note: gridVals must be stored such that the left-most dimension is X and the right-most dimension is Z
+         WRITE(Un,'(A,3(i5,1X))')    'DIMENSIONS ',  dims
+         WRITE(Un,'(A,3(f10.2,1X))') 'ORIGIN '    ,  origin
+         WRITE(Un,'(A,3(f10.2,1X))') 'SPACING '   ,  gridSpacing
+         WRITE(Un,'(A,i15)')         'POINT_DATA ',  nPts
+         WRITE(Un,'(A)')            'VECTORS '//trim(dataDescr)//' float'
+         WRITE(Un,'(3(f10.2,1X))')   gridVals
+
+      end if
+
       !$OMP critical(fileopenNWTCio_critical)
       close(Un)
       !$OMP end critical(fileopenNWTCio_critical)

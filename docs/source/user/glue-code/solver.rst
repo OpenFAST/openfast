@@ -49,7 +49,8 @@ All solver parameters are set in the main OpenFAST input file
        Range [0, 1]; 1 = no numerical damping (second-order accurate), 0 =
        maximum damping (first-order accurate).  Typical value: **0.9**.
        Reducing ``RhoInf`` below 1 damps high-frequency numerical noise at the
-       cost of slightly reduced accuracy.
+       cost of slightly reduced accuracy and period elongation, especially
+       of the higher-frequency modes.
    * - ``MaxConvIter``
      - integer
      - Maximum number of Newton convergence iterations per time step before the
@@ -62,7 +63,9 @@ All solver parameters are set in the main OpenFAST input file
      - real
      - Convergence tolerance.  The iteration stops when the root-mean-square
        of the Newton update vector (its `L2`-norm divided by the square root
-       of the number of values) falls below this value.
+       of the number of values) falls below this value.  The state part of
+       the update vector contains acceleration increments (m/s², rad/s²), not
+       displacements, so ``ConvTol`` should be chosen on that scale.
        Typical value: ``1.0e-4``.  Tighter tolerances increase
        computational cost but may be needed for stiff problems.
    * - ``NumCrctn``
@@ -94,8 +97,9 @@ All solver parameters are set in the main OpenFAST input file
        is ``True``, default value is **0.3**.
    * - ``DT_UJac``
      - real
-     - Time interval (seconds) between Jacobian rebuilds when
-       ``ModCoupling=2``.
+     - Time interval (seconds) between scheduled Jacobian rebuilds.  Applies
+       for all values of ``ModCoupling``; with ``ModCoupling=3`` the Jacobian
+       is additionally rebuilt when convergence fails.
 
        * If ``DT_UJac < DT``: the Jacobian is rebuilt at a fraction of the
          convergence-iteration budget.
@@ -109,27 +113,34 @@ All solver parameters are set in the main OpenFAST input file
      - Conditioning scale factor applied to load rows and columns of the
        Jacobian.  Force and moment variables are divided by this factor before
        the linear solve and multiplied back afterwards, equalising the magnitude
-       of load entries relative to displacement/velocity entries.  Typical
-       value: **1.0e5** for offshore systems; may need adjustment for very
-       large or very small turbines.
+       of load entries relative to acceleration entries.  A good starting value
+       is the full-system mass (total mass of rotor + nacelle + tower +
+       substructure), e.g. **1.0e6** kg, which is used in most of the
+       regression tests; may need adjustment for very large or very small
+       turbines.
    * - ``CompElast``
      - integer
      - Select the structural dynamics module: ``1`` = ElastoDyn,
        ``2`` = BeamDyn (blades only, ElastoDyn still handles the tower/platform),
-       ``3`` = Simplified ElastoDyn.  The chosen modules become TC members when
-       ``ModCoupling ≥ 2``.
+       ``3`` = Simplified ElastoDyn.  ElastoDyn and BeamDyn become TC members
+       when ``ModCoupling ≥ 2``.  Simplified ElastoDyn is never a TC member;
+       it is an Option 1 module.
    * - ``CompSub``
      - integer
-     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm,
-       ``3`` = SlD (SoilDyn).  SubDyn joins the TC set when
-       ``ModCoupling ≥ 2``.
+     - Sub-structural module: ``0`` = none, ``1`` = SubDyn, ``2`` = ExtPtfm.
+       SubDyn and ExtPtfm join the TC set when ``ModCoupling ≥ 2``.
+   * - ``CompSoil``
+     - integer
+     - Soil-structure interaction module: ``0`` = none, ``1`` = SoilDyn.
+       SoilDyn requires SubDyn (``CompSub = 1``) and is an Option 2 module.
    * - ``CompHydro``
      - integer
      - ``0`` = none, ``1`` = HydroDyn.  HydroDyn is always Option 1.
    * - ``CompMooring``
      - integer
      - ``0`` = none, ``1`` = MAP++, ``2`` = FEAMooring, ``3`` = MoorDyn,
-       ``4`` = OrcaFlex.  Mooring modules are always Option 1.
+       ``4`` = OrcaFlex.  MoorDyn and OrcaFlex are Option 1; MAP++ and
+       FEAMooring are Option 2 (explicit loose coupling).
    * - ``CompAero``
      - integer
      - Aerodynamics module: ``0`` = none, ``1`` = AeroDisk, ``2`` = AeroDyn.
@@ -147,7 +158,7 @@ The tight-coupling solver integrates second-order ODEs of the form
 
 .. math::
 
-   \mathbf{M}\,\ddot{\mathbf{q}} + \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t) = 0
+   \mathbf{M}\,\ddot{\mathbf{q}} = \mathbf{f}(\mathbf{q}, \dot{\mathbf{q}}, t)
 
 using the **generalized-alpha method** (Chung & Hulbert, 1993).  Given the
 spectral radius ρ∞ specified by ``RhoInf``, the method parameters are:
@@ -215,6 +226,7 @@ At the initial time, after the initial input-output solve, the accelerations
 continuous state derivatives and the algorithmic accelerations are set to
 :math:`a_0 = \dot{v}_0`.
 
+<<<<<<< HEAD
 Module ordering
 ---------------
 
@@ -309,8 +321,10 @@ The right-hand side (XB) contains the residuals:
 The loads portion (rows ``iJL``) is pre-divided by ``UJacSclFact`` before the
 factorization to improve conditioning.
 
+=======
+>>>>>>> OpenFAST/main
 Jacobian update strategy
-~~~~~~~~~~~~~~~~~~~~~~~~
+------------------------
 
 ``ModCoupling = 2`` (fixed updates)
    The Jacobian is rebuilt if either of these counters reaches zero:
@@ -342,7 +356,7 @@ Jacobian update strategy
 .. _glue-repeated-time-step:
 
 Module time steps when a time step can be repeated
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+--------------------------------------------------
 
 A correction pass (``NumCrctn > 0``) and a restart (``ModCoupling = 3``) both
 repeat a time step: the module states are reset to the start of the step and
@@ -362,6 +376,7 @@ Both conditions hold when these time steps are left at their default values
 and the modules use the glue-code time step.  ``DTAero`` and the ServoDyn
 ``DT`` may still be smaller than ``DT``.
 
+<<<<<<< HEAD
 Per-module Jacobian contributions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -665,8 +680,10 @@ message is printed.  The parameter ``LinSolveMethod`` in ``FAST_Solver.f90`` can
 be set to ``BTS_Method_Dense`` at compile time to always use the dense
 factorization, for example for comparison.
 
+=======
+>>>>>>> OpenFAST/main
 Convergence check
-~~~~~~~~~~~~~~~~~
+-----------------
 
 After each Newton step the convergence error is the root-mean-square of the
 update vector:
@@ -675,12 +692,20 @@ update vector:
 
    e = \frac{\|\Delta \mathbf{z}\|_2}{\sqrt{N_J}}
 
-where :math:`\Delta \mathbf{z}` combines state and input updates (with the
-load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
+where :math:`\Delta \mathbf{z}` combines the state updates, which are
+acceleration increments :math:`\Delta\dot{v}` of the tight-coupling states,
+and the input updates (with the load updates divided by ``UJacSclFact``).  Dividing by :math:`\sqrt{N_J}`
 makes the error independent of the size of the model.  The loop
 exits if ``e < ConvTol`` (``ErrID_None``) or the iteration count reaches
 ``MaxConvIter`` (``ErrID_Fatal`` or ``ErrID_Warn`` depending on
 ``ModCoupling``).
+
+Implementation details
+----------------------
+
+How modules are ordered and categorised for the solve, how the Jacobian is
+constructed, and how the linear system is solved are described in
+:ref:`dev-glue-code-solver`.
 
 Output channels from the solver
 --------------------------------

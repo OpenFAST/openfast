@@ -2033,7 +2033,7 @@ subroutine AD_UpdateStates( t, n, u, utimes, p, x, xd, z, OtherState, m, errStat
       if (Failed()) return
 
       ! Calculate wind using uInterp
-      call AD_CalcWind(utimes(i),uInterp, p%FLowField, p, m, OtherState, m%Inflow(1), ErrStat2, ErrMsg2)
+      call AD_CalcWind(BEMT_utimes(i),uInterp, p%FLowField, p, m, OtherState, InflowInterp, ErrStat2, ErrMsg2)
       if (Failed()) return
 
       do iR = 1,size(p%rotors)
@@ -7626,8 +7626,9 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CalcWind_GS(t, u, p_AD%FlowField, p_AD%GS, p_AD, m_AD, GSInflow, StartNode, ErrStat, ErrMsg)
    if (ErrStat >= AbortErrLev) return
    
-   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables)
-   if (iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) then
+   ! If flow field will need to be perturbed (HWindSpeed, PLexp, or PropagationDir variables).
+   ! Without a flow field (e.g., CompInflow=0), there is no wind to perturb, so these inputs have no effect.
+   if ((iVarHWindSpeed > 0 .or. iVarPLexp > 0 .or. iVarPropagationDir > 0) .and. associated(p_AD%FlowField)) then
       ! Copy the flow field (Uniform type, which as minimal data)
       call IfW_FlowField_CopyFlowFieldType(p_AD%FlowField, FF_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
       FF_ptr => FF_perturb
@@ -7664,9 +7665,16 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
    call AD_CopyRotInputType(u, u_perturb, MESH_UPDATECOPY, ErrStat2, ErrMsg2); if (Failed()) return
    call AD_VarsPackInput(Vars, u, m%Jac%u)
 
+<<<<<<< HEAD
    ! Copy rotor and GS inflow types for perturbation (shared by the dYdu and dXdu loops below)
    call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
    call AD_CopyElemInflowType(GSInflow, GSInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+=======
+   ! Copy rotor inflow type for perturbation (used by both the dYdu and dXdu calculations)
+   if (present(dYdu) .or. (present(dXdu) .and. (Vars%Nx > 0))) then
+      call AD_CopyRotInflowType(RotInflow, RotInflow_perturb, MESH_NEWCOPY, ErrStat2, ErrMsg2); if (Failed()) return
+   end if
+>>>>>>> OpenFAST/main
 
    ! Calculate the partial derivative of the output functions (Y) with respect to the inputs (u) here:
    if (present(dYdu)) then
@@ -7675,7 +7683,11 @@ SUBROUTINE AD_JacobianPInput(Vars, iRotor, t, u_AD, p_AD, x_AD, xd_AD, z_AD, Oth
       if (.not. allocated(dYdu)) then
          call AllocAry(dYdu, Vars%Ny, Vars%Nu, 'dYdu', ErrStat2, ErrMsg2); if (Failed()) return
       end if
+<<<<<<< HEAD
 
+=======
+   
+>>>>>>> OpenFAST/main
       ! Loop through input variables
       do i = 1, size(Vars%u)
 
@@ -8337,7 +8349,11 @@ subroutine AD_VarsPackExtInput(Vars, t, p, ValAry)
             ValAry(Var%iLoc(1)) = op%ShrV
          case (AD_u_PropagationDir)
             call CalcExtOP()
-            ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            if (associated(p%FlowField)) then
+               ValAry(Var%iLoc(1)) = op%AngleH + p%FlowField%PropagationDir
+            else
+               ValAry(Var%iLoc(1)) = op%AngleH
+            end if
          end select
       end associate
    end do
@@ -8345,7 +8361,12 @@ contains
    subroutine CalcExtOP()
       if (.not. first) return
       first = .false.
-      if (p%FlowField%FieldType == Uniform_FieldType) then
+      ! No flow field (e.g., CompInflow=0): the extended inputs have no wind to describe, so report zero
+      if (.not. associated(p%FlowField)) then
+         op%VelH = 0.0_ReKi
+         op%ShrV = 0.0_ReKi
+         op%AngleH = 0.0_ReKi
+      else if (p%FlowField%FieldType == Uniform_FieldType) then
          if (P%FlowField%VelInterpCubic) then
             op = UniformField_InterpCubic(p%FlowField%Uniform, t)
          else

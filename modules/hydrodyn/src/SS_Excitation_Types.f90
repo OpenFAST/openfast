@@ -41,6 +41,8 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: ExctnDisp = 0_IntKi      !< 0: use undisplaced position, 1: use displaced position, 2: use low-pass filtered displaced position) [only used when PotMod=1 and ExctnMod>0] [-]
     REAL(R8Ki) , DIMENSION(:), ALLOCATABLE  :: PtfmRefztRot      !< The rotation about zt of the body reference frame(s) from xt/yt [radians]
     TYPE(SeaSt_WaveFieldType) , POINTER :: WaveField => NULL()      !< Pointer to SeaState wave field [-]
+    REAL(ReKi)  :: WvDirOffset = 0      !< Angle subtracted from the SeaState wave direction to give the wave direction the excitation file must be for (reference yaw PtfmRefY, plus PtfmRefztRot for NBodyMod=2) [deg]
+    REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: WaveElev0      !< Incident wave elevation at the body reference point, used instead of WaveField%WaveElev0 when allocated (ExctnDisp=0, NBodyMod=2 with an offset body) [m]
   END TYPE SS_Exc_InitInputType
 ! =======================
 ! =========  SS_Exc_InitOutputType  =======
@@ -88,6 +90,7 @@ IMPLICIT NONE
     INTEGER(IntKi)  :: numStates = 0      !< Number of states [-]
     REAL(DbKi)  :: Tc = 0.0_R8Ki      !< Time shift [s]
     TYPE(SeaSt_WaveFieldType) , POINTER :: WaveField => NULL()      !< Pointer to SeaState wave field [-]
+    REAL(SiKi) , DIMENSION(:), ALLOCATABLE  :: WaveElev0      !< Incident wave elevation at the body reference point, used instead of WaveField%WaveElev0 when allocated (ExctnDisp=0) [m]
   END TYPE SS_Exc_ParameterType
 ! =======================
 ! =========  SS_Exc_InputType  =======
@@ -136,6 +139,19 @@ subroutine SS_Exc_CopyInitInput(SrcInitInputData, DstInitInputData, CtrlCode, Er
       DstInitInputData%PtfmRefztRot = SrcInitInputData%PtfmRefztRot
    end if
    DstInitInputData%WaveField => SrcInitInputData%WaveField
+   DstInitInputData%WvDirOffset = SrcInitInputData%WvDirOffset
+   if (allocated(SrcInitInputData%WaveElev0)) then
+      LB(1:1) = lbound(SrcInitInputData%WaveElev0)
+      UB(1:1) = ubound(SrcInitInputData%WaveElev0)
+      if (.not. allocated(DstInitInputData%WaveElev0)) then
+         allocate(DstInitInputData%WaveElev0(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstInitInputData%WaveElev0.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstInitInputData%WaveElev0 = SrcInitInputData%WaveElev0
+   end if
 end subroutine
 
 subroutine SS_Exc_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
@@ -151,6 +167,9 @@ subroutine SS_Exc_DestroyInitInput(InitInputData, ErrStat, ErrMsg)
       deallocate(InitInputData%PtfmRefztRot)
    end if
    nullify(InitInputData%WaveField)
+   if (allocated(InitInputData%WaveElev0)) then
+      deallocate(InitInputData%WaveElev0)
+   end if
 end subroutine
 
 subroutine SS_Exc_PackInitInput(RF, Indata)
@@ -170,6 +189,8 @@ subroutine SS_Exc_PackInitInput(RF, Indata)
          call SeaSt_WaveField_PackSeaSt_WaveFieldType(RF, InData%WaveField) 
       end if
    end if
+   call RegPack(RF, InData%WvDirOffset)
+   call RegPackAlloc(RF, InData%WaveElev0)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -205,6 +226,8 @@ subroutine SS_Exc_UnPackInitInput(RF, OutData)
    else
       OutData%WaveField => null()
    end if
+   call RegUnpack(RF, OutData%WvDirOffset); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpackAlloc(RF, OutData%WaveElev0); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine SS_Exc_CopyInitOutput(SrcInitOutputData, DstInitOutputData, CtrlCode, ErrStat, ErrMsg)
@@ -602,6 +625,18 @@ subroutine SS_Exc_CopyParam(SrcParamData, DstParamData, CtrlCode, ErrStat, ErrMs
    DstParamData%numStates = SrcParamData%numStates
    DstParamData%Tc = SrcParamData%Tc
    DstParamData%WaveField => SrcParamData%WaveField
+   if (allocated(SrcParamData%WaveElev0)) then
+      LB(1:1) = lbound(SrcParamData%WaveElev0)
+      UB(1:1) = ubound(SrcParamData%WaveElev0)
+      if (.not. allocated(DstParamData%WaveElev0)) then
+         allocate(DstParamData%WaveElev0(LB(1):UB(1)), stat=ErrStat2)
+         if (ErrStat2 /= 0) then
+            call SetErrStat(ErrID_Fatal, 'Error allocating DstParamData%WaveElev0.', ErrStat, ErrMsg, RoutineName)
+            return
+         end if
+      end if
+      DstParamData%WaveElev0 = SrcParamData%WaveElev0
+   end if
 end subroutine
 
 subroutine SS_Exc_DestroyParam(ParamData, ErrStat, ErrMsg)
@@ -626,6 +661,9 @@ subroutine SS_Exc_DestroyParam(ParamData, ErrStat, ErrMsg)
       deallocate(ParamData%C)
    end if
    nullify(ParamData%WaveField)
+   if (allocated(ParamData%WaveElev0)) then
+      deallocate(ParamData%WaveElev0)
+   end if
 end subroutine
 
 subroutine SS_Exc_PackParam(RF, Indata)
@@ -650,6 +688,7 @@ subroutine SS_Exc_PackParam(RF, Indata)
          call SeaSt_WaveField_PackSeaSt_WaveFieldType(RF, InData%WaveField) 
       end if
    end if
+   call RegPackAlloc(RF, InData%WaveElev0)
    if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
@@ -690,6 +729,7 @@ subroutine SS_Exc_UnPackParam(RF, OutData)
    else
       OutData%WaveField => null()
    end if
+   call RegUnpackAlloc(RF, OutData%WaveElev0); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
 
 subroutine SS_Exc_CopyInput(SrcInputData, DstInputData, CtrlCode, ErrStat, ErrMsg)

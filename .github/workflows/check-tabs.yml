@@ -21,6 +21,12 @@ on:
 
   pull_request:
     types: [opened, synchronize, reopened]
+    # Only run when the PR changes Fortran source or this check
+    paths:
+      - '**.f90'
+      - '**.F90'
+      - '.github/workflows/check-tabs.yml'
+      - '.github/scripts/check_tabs.sh'
 
 jobs:
   check-tabs:

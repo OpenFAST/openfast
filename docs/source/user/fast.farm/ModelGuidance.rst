@@ -62,8 +62,8 @@ The values that must be computed using this information are:
    - high- and low-resolution spatial discretization values (**DS_High** and **DS_Low**);
    - number of grid points in the high- and low-resolution domains (**NS_High** and **NS_Low**);
    - actual mean inflow hub-height wind velocity (:math:`V_\text{hub}`);
-   - additional wake dynamics properties (**dr**, **NumRadii**, and
-     **NumPlanes**).
+   - additional wake dynamics properties (**dr**, **NumRadii**,
+     **NumDFull**, and **NumDBuff**).
 
 With this information, inflow generation can begin. Though not required, it is
 recommended to complete inflow generation before setting up the FAST.Farm
@@ -167,8 +167,8 @@ domain discretization criteria, discussed in :numref:`FF:sec:DiscRecs`.
 Additional wake dynamics quantities are needed when specifying the FAST.Farm
 input file, as discussed further in :numref:`FF:wake-dynamics-parameters`.
 It is recommended to set **dr** to :math:`\le D^\text{Rotor} / 15`;
-**NumRadii** on wake diameter and **dr**; and **NumPlanes** on **DT_Low**,
-inflow hub-height velocity, and the distance between turbine locations.
+**NumRadii** on wake diameter and **dr**; and **NumDFull** and **NumDBuff**
+on the distance between turbine locations.
 
 A sample turbine layout and domain locations are shown in
 :numref:`FF:FFarmLayout`.
@@ -856,63 +856,41 @@ Equation 20 of the following `paper <https://doi.org/10.5194/wes-6-555-2021>`__)
 
 
 
--  **NumPlanes** -- To ensure the wake deficits are accurately captured by
-   FAST.Farm, **NumPlanes** should be set so that the wake planes
-   propagate a sufficient distance downstream, preferably until the wake
-   deficit decays away (:math:`x_\text{dist}`), with typical values
-   between :math:`10-20\times D^{Rotor}`. The following value is
-   suggested:
-
-   .. only:: html
-
-      .. math::
-         \textbf{NumPlanes} \ge \frac{x_\text{dist}}
-            {\textbf{DT_Low}\overline{V}}
-
-
-   .. only:: not html
-
-      .. math::
-         \textbf{NumPlanes} \ge \frac{x_\text{dist}}
-            {\textbf{DT\_Low}\overline{V}}
-
-
-   where :math:`\overline{V}` is the average convection speed of the
-   wake, which can be approximated as
+-  **NumDFull** and **NumDBuff** -- To ensure the wake deficits are
+   accurately captured by FAST.Farm, **NumDFull** should be set so that
+   the wake planes propagate a sufficient distance downstream, preferably
+   until the wake deficit decays away (:math:`x_\text{dist}`), with
+   typical values between :math:`10-20\times D^{Rotor}`. The following
+   value is suggested:
 
    .. math::
-      \overline{V} = V_\text{Hub}\left( 1-\frac{\overline{a}}{2}\right)
+      \textbf{NumDFull} \ge \frac{x_\text{dist}}{\textbf{RotorDiamRef}}
 
-   where :math:`\overline{a}` is the time- and spatial-temporal-average
-   of the axial induction at the rotor disk. :math:`\overline{a}` is
-   expected to be around :math:`1/3` below rated wind speed (for optimal
-   aerodynamic efficiency) and decreases above rated wind speed to near
-   zero before the cut-out wind speed.
+   **NumDBuff** sets the length of the buffer region that follows, over
+   which the wake deficit is reduced linearly to zero. The default values
+   are 15 for **NumDFull** and 5 for **NumDBuff**.
 
+Note that because new wake planes are added each time step as the
+simulation begins, increasing **NumDFull** or **NumDBuff** will also
+increase the initial transient time of the simulation. The start-up
+transient time is approximately the time the wake takes to reach the end
+of the buffer region, estimated by Equation :eq:`eq:startup`.
 
+.. math::
+   t_\text{startup}=\frac{\left(\textbf{NumDFull}+\textbf{NumDBuff}\right)\textbf{RotorDiamRef}}{\overline{V}}
+   :label: eq:startup
 
-.. only:: html
+where :math:`\overline{V}` is the average convection speed of the
+wake, which can be approximated as
 
-   Note that because new wake planes are added each time step as the
-   simulation begins, increasing **NumPlanes** will also increase the
-   initial transient time of the simulation. The start-up transient time is
-   estimated by Equation :eq:`eq:startup:a`.
+.. math::
+   \overline{V} = V_\text{Hub}\left( 1-\frac{\overline{a}}{2}\right)
 
-   .. math::
-      t_\text{startup}=\textbf{DT_Low}(\textbf{NumPlanes}-2)
-      :label: eq:startup:a
-
-
-.. only:: not html
-
-   Note that because new wake planes are added each time step as the
-   simulation begins, increasing **NumPlanes** will also increase the
-   initial transient time of the simulation. The start-up transient time is
-   estimated by Equation :eq:`eq:startup:b`.
-
-   .. math::
-      t_\text{startup}=\textbf{DT\_Low}(\textbf{NumPlanes}-2)
-      :label: eq:startup:b
+where :math:`\overline{a}` is the time- and spatial-temporal-average
+of the axial induction at the rotor disk. :math:`\overline{a}` is
+expected to be around :math:`1/3` below rated wind speed (for optimal
+aerodynamic efficiency) and decreases above rated wind speed to near
+zero before the cut-out wind speed.
 
 
 -  **Mod_WakeDiam** -- A value of **1** is recommended. For further details
